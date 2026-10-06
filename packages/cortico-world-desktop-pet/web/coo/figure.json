@@ -1,0 +1,762 @@
+{
+  "manifest": 2,
+  "api": 2,
+  "id": "coo",
+  "version": "1.0.0",
+  "name": {
+    "zh": "Coo",
+    "en": "Coo"
+  },
+  "about": {
+    "zh": "一个小桌宠,C 形的身体,开口是嘴,两只 0 形的眼睛,底下两条短腿",
+    "en": "a little desktop pet: a C-shaped body whose opening is its mouth, two 0-shaped eyes and two short legs underneath"
+  },
+  "author": "Pal-AI-Lab",
+  "entry": "figure.js",
+  "export": "createCooBody",
+  "axes": [
+    {
+      "id": "palette",
+      "name": {
+        "zh": "配色",
+        "en": "Colours"
+      },
+      "options": [
+        {
+          "id": "mint",
+          "name": {
+            "zh": "薄荷绿"
+          }
+        },
+        {
+          "id": "mono",
+          "name": {
+            "zh": "单色"
+          }
+        },
+        {
+          "id": "navigator",
+          "name": {
+            "zh": "领航员"
+          }
+        },
+        {
+          "id": "claude",
+          "name": {
+            "zh": "克劳德"
+          }
+        },
+        {
+          "id": "fox",
+          "name": {
+            "zh": "红狐狸"
+          }
+        },
+        {
+          "id": "purple",
+          "name": {
+            "zh": "虚式茈"
+          }
+        },
+        {
+          "id": "lemon",
+          "name": {
+            "zh": "柠檬黄"
+          }
+        }
+      ]
+    },
+    {
+      "id": "head",
+      "name": {
+        "zh": "头顶",
+        "en": "Head"
+      },
+      "options": [
+        {
+          "id": "none",
+          "name": {
+            "zh": "无"
+          }
+        },
+        {
+          "id": "cat",
+          "name": {
+            "zh": "猫耳"
+          }
+        },
+        {
+          "id": "bear",
+          "name": {
+            "zh": "熊耳"
+          }
+        },
+        {
+          "id": "bunny",
+          "name": {
+            "zh": "兔耳"
+          }
+        },
+        {
+          "id": "antenna",
+          "name": {
+            "zh": "天线"
+          }
+        },
+        {
+          "id": "halo",
+          "name": {
+            "zh": "光环"
+          }
+        },
+        {
+          "id": "tophat",
+          "name": {
+            "zh": "礼帽"
+          }
+        },
+        {
+          "id": "party",
+          "name": {
+            "zh": "派对帽"
+          }
+        },
+        {
+          "id": "sailor",
+          "name": {
+            "zh": "水手帽"
+          }
+        }
+      ]
+    },
+    {
+      "id": "side",
+      "name": {
+        "zh": "耳侧配件",
+        "en": "Side"
+      },
+      "options": [
+        {
+          "id": "none",
+          "name": {
+            "zh": "无"
+          }
+        },
+        {
+          "id": "headphones",
+          "name": {
+            "zh": "耳机"
+          }
+        },
+        {
+          "id": "feather",
+          "name": {
+            "zh": "耳羽"
+          }
+        },
+        {
+          "id": "earring",
+          "name": {
+            "zh": "耳环"
+          }
+        },
+        {
+          "id": "clip",
+          "name": {
+            "zh": "发夹"
+          }
+        },
+        {
+          "id": "bow",
+          "name": {
+            "zh": "蝴蝶结"
+          }
+        }
+      ]
+    },
+    {
+      "id": "glasses",
+      "name": {
+        "zh": "眼镜",
+        "en": "Glasses"
+      },
+      "options": [
+        {
+          "id": "none",
+          "name": {
+            "zh": "无"
+          }
+        },
+        {
+          "id": "round",
+          "name": {
+            "zh": "圆框"
+          }
+        },
+        {
+          "id": "square",
+          "name": {
+            "zh": "方框"
+          }
+        },
+        {
+          "id": "monocle",
+          "name": {
+            "zh": "单片镜"
+          }
+        }
+      ]
+    },
+    {
+      "id": "neck",
+      "name": {
+        "zh": "颈饰",
+        "en": "Neck"
+      },
+      "options": [
+        {
+          "id": "none",
+          "name": {
+            "zh": "无"
+          }
+        },
+        {
+          "id": "bowtie",
+          "name": {
+            "zh": "领结"
+          }
+        },
+        {
+          "id": "bell",
+          "name": {
+            "zh": "铃铛"
+          }
+        },
+        {
+          "id": "scarf",
+          "name": {
+            "zh": "围巾"
+          }
+        }
+      ]
+    }
+  ],
+  "presets": [],
+  "vocab": [
+    {
+      "id": "neutral",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "平静"
+        ]
+      },
+      "about": {
+        "zh": "默认的脸"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "happy",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "开心",
+          "高兴"
+        ]
+      },
+      "about": {
+        "zh": "眼睛弯成 ^ ^"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "wink",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "眨眼"
+        ]
+      },
+      "about": {
+        "zh": "一只眼 ^"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "love",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "喜欢",
+          "爱心"
+        ]
+      },
+      "about": {
+        "zh": "眼睛变心形,冒小心心"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "shy",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "害羞"
+        ]
+      },
+      "about": {
+        "zh": "脸红,眼神躲开"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "surprised",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "惊讶",
+          "吃惊"
+        ]
+      },
+      "about": {
+        "zh": "眼睛放大,头顶感叹号"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "angry",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "生气"
+        ]
+      },
+      "about": {
+        "zh": "皱眉,头顶怒气符号,身体发抖"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "sad",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "难过",
+          "伤心"
+        ]
+      },
+      "about": {
+        "zh": "八字眉,掉眼泪"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "sleepy",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "犯困",
+          "困"
+        ]
+      },
+      "about": {
+        "zh": "眯眼打哈欠"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "thinking",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "思考",
+          "想想"
+        ]
+      },
+      "about": {
+        "zh": "眼睛往上看,头顶冒圈"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "smug",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "得意",
+          "嘚瑟"
+        ]
+      },
+      "about": {
+        "zh": "眯眼斜看,嘴角带笑"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "pout",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "嘟嘴",
+          "哼"
+        ]
+      },
+      "about": {
+        "zh": "嘴嘟起来,脸红,扭头不看你"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "worried",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "担心",
+          "着急"
+        ]
+      },
+      "about": {
+        "zh": "八字眉,冒冷汗"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "determined",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "认真",
+          "坚定"
+        ]
+      },
+      "about": {
+        "zh": "眼神压低,一脸认真"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "flustered",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "慌张",
+          "窘"
+        ]
+      },
+      "about": {
+        "zh": "眼睛变成 > <,满脸通红冒汗"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "scared",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "害怕",
+          "吓到"
+        ]
+      },
+      "about": {
+        "zh": "眼睛瞪大,冒汗,身体发抖"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "excited",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "期待",
+          "星星眼"
+        ]
+      },
+      "about": {
+        "zh": "眼睛里闪着星星"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "cry",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "大哭",
+          "哭"
+        ]
+      },
+      "about": {
+        "zh": "闭眼大哭,眼泪直流"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "confused",
+      "kind": "expression",
+      "names": {
+        "zh": [
+          "疑惑",
+          "问号"
+        ]
+      },
+      "about": {
+        "zh": "一脸不解,头顶问号"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "stand",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "站起",
+          "站"
+        ]
+      },
+      "about": {
+        "zh": "站起来(坐着、睡着时)"
+      },
+      "seconds": 1.2
+    },
+    {
+      "id": "jump",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "跳",
+          "跳起来"
+        ]
+      },
+      "about": {
+        "zh": "原地起跳"
+      },
+      "seconds": 1.2
+    },
+    {
+      "id": "hop",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "小跳",
+          "蹦"
+        ]
+      },
+      "about": {
+        "zh": "小小蹦一下"
+      },
+      "seconds": 0.9
+    },
+    {
+      "id": "look",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "张望",
+          "看看"
+        ]
+      },
+      "about": {
+        "zh": "左右张望"
+      },
+      "seconds": 2.7
+    },
+    {
+      "id": "turn",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "转身"
+        ]
+      },
+      "about": {
+        "zh": "转向另一边"
+      },
+      "seconds": 0.4
+    },
+    {
+      "id": "nod",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "点头"
+        ]
+      },
+      "about": {
+        "zh": "点两下头"
+      },
+      "seconds": 0.8
+    },
+    {
+      "id": "shake",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "摇头"
+        ]
+      },
+      "about": {
+        "zh": "摇头"
+      },
+      "seconds": 0.8
+    },
+    {
+      "id": "spin",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "转圈"
+        ]
+      },
+      "about": {
+        "zh": "原地转一圈"
+      },
+      "seconds": 0.8
+    },
+    {
+      "id": "sit",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "坐下",
+          "坐"
+        ]
+      },
+      "about": {
+        "zh": "坐下"
+      },
+      "seconds": 0.8,
+      "lasting": true
+    },
+    {
+      "id": "sleep",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "睡觉",
+          "睡"
+        ]
+      },
+      "about": {
+        "zh": "坐着打盹"
+      },
+      "seconds": 0.8,
+      "lasting": true
+    },
+    {
+      "id": "dizzy",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "晕",
+          "转晕"
+        ]
+      },
+      "about": {
+        "zh": "头晕眼花几秒"
+      },
+      "seconds": 3.2
+    },
+    {
+      "id": "walk",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "走走",
+          "散步"
+        ]
+      },
+      "about": {
+        "zh": "随便走一段"
+      },
+      "seconds": 12
+    },
+    {
+      "id": "run",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "跑",
+          "跑起来"
+        ]
+      },
+      "about": {
+        "zh": "跑到屏幕另一头"
+      },
+      "seconds": 12
+    },
+    {
+      "id": "wave",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "招手",
+          "打招呼"
+        ]
+      },
+      "about": {
+        "zh": "笑着打招呼"
+      },
+      "seconds": 1.7
+    },
+    {
+      "id": "bow",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "鞠躬"
+        ]
+      },
+      "about": {
+        "zh": "闭眼鞠一躬"
+      },
+      "seconds": 1.7
+    },
+    {
+      "id": "shiver",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "发抖",
+          "哆嗦"
+        ]
+      },
+      "about": {
+        "zh": "缩着身子抖一会儿"
+      },
+      "seconds": 1.9
+    },
+    {
+      "id": "flap",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "扑腾",
+          "激动"
+        ]
+      },
+      "about": {
+        "zh": "开心地蹦起来扑腾"
+      },
+      "seconds": 1.5
+    },
+    {
+      "id": "dance",
+      "kind": "motion",
+      "names": {
+        "zh": [
+          "跳舞",
+          "摇摆"
+        ]
+      },
+      "about": {
+        "zh": "原地踩着节拍摇摆三秒,冒音符"
+      },
+      "seconds": 3.4
+    }
+  ],
+  "sounds": {},
+  "can": {
+    "walk": true
+  }
+}
