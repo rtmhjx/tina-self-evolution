@@ -56,7 +56,7 @@ const SOUND_GROUP = 'world:desktop-pet:sound';
 const STATS_GROUP = 'companion';
 const STATS_KEY = 'companion.telemetry';
 const AUTO_UPDATE_KEY = 'companion.autoUpdate';
-const STATS_DOC = 'https://github.com/Pal-AI-Lab/Coopanion/blob/main/docs/TELEMETRY.md';
+const STATS_DOC = 'https://github.com/rtmhjx/tina-self-evolution/blob/main/docs/TELEMETRY.md';
 /** Whether the Chat page shows its context ring (features/chat/context.ts), in the `companion` group; off by default. */
 const RING_KEY = 'companion.contextRing';
 /** The app language: a key of the `companion` group, its choices from the Core. */

@@ -13,7 +13,7 @@
 !include "program-files.nsh"
 
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\Coopanion"
+InstallDir "$LOCALAPPDATA\Programs\Tina Self Evolution"
 
 Var appExe
 
@@ -63,7 +63,7 @@ Function .onInit
   ${AndIfNot} ${isUpdated}
   ${AndIf} $0 == ""
   ${AndIf} $perUserInstallationFolder == ""
-    StrCpy $INSTDIR "$PROFILE\Coopanion"
+    StrCpy $INSTDIR "$PROFILE\Tina Self Evolution"
   ${EndIf}
   !ifdef APP_ARM64_UNPACKED_SIZE
     SectionSetSize 0 ${APP_ARM64_UNPACKED_SIZE}

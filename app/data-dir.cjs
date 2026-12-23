@@ -2,7 +2,7 @@
  * Where the Windows installed build keeps its data, and the record that ties the program to it.
  *
  * The data directory is `data\` beside the program. An update or a reinstall can put the program in another
- * directory, which has no data of its own. Each start writes the record (`%LOCALAPPDATA%\Coopanion\data-location.json`:
+ * directory, which has no data of its own. Each start writes the record (`%LOCALAPPDATA%\Tina Self Evolution\data-location.json`:
  * the data directory, the program directory, and when it started), so a program that finds no data beside it
  * knows which data was used last. It then asks whether to take that data over or start a new one, and the
  * answer binds the record to the new program directory. Data beside the program always wins: a folder copied

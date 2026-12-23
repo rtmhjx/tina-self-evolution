@@ -1,0 +1,42 @@
+# Changelog
+
+## 0.1.6
+
+- 为挂载 World 补充只读 `host.store` 代理，暴露 `latestCursor` / `get` / `range` / `around` / `grep` 五个同步方法，不暴露 `append` 等写入接口；租约失效后调用会被拦截并返回安全空值。
+- 子进程宿主在 `world/init`、`world/call` 与事件推送后同步最新游标，子进程 Worker 维护只读游标与空结果兜底；修复扩展在 `start(host)` 调用 `host.store.latestCursor()` 时的未定义报错。
+
+## 0.1.5
+
+- **只读扩展市场阅览与推荐（`src/market.mjs`）**：新增 `loadMarketCatalog`、`browseMarketCatalog` 与受控 `fetchMarketTarball`（`--ignore-scripts` 暂存，不自动执行安装脚本），透传 `sticky` 风险标签并默认过滤 `unsafe`。
+- **`world_hot_change` 动作扩展**：新增 `market` 只读阅览/推荐动作与「找现成优先」规则同步至 `ENV_PROMPT.md` / `README.md`。
+
+## 0.1.4
+
+- **免空闲回收 Hold 租约**：`world_hot_change` 的 `mount` 新增 `hold` / `holdMaxMs` 可选参数。hold 期间空闲 TTL 不触发自动卸载；`holdMaxMs`（默认 30 分钟，可用 `worlds.hot-change.holdMaxMs` 全局配置）到点自动解除 hold 并回到普通 TTL 回收；`unmount(force:true)` 仍可随时强拆。
+- **子 World 活跃租约（busy）**：托管进程内 World 在 `start(host)` 里调 `host.setBusy(true/false)`，或实现可选 `isBusy()` hook；IPC 子进程 Worker 侧同样调 `host.setBusy(...)`（经 `worker/busy` 通知回传）。busy 期间空闲 TTL 暂停，终局释放后自动恢复普通 TTL 倒计时。无此接口的 World 100% 向后兼容。
+- **status 可观测**：`listMounted()` / `status` 的 `mounted[]` 新增 `held`、`holdMaxMs`、`holdExpiresAt`、`holdRemainingMs`、`busy` 字段。
+- 新增 `test/hold-lease.test.mjs` 覆盖：hold 期间 TTL 不卸载、busy 终局释放后按 TTL 回收、`maxHoldMs` 兑底释放、`force:true` 强拆、IPC busy/release 透传。
+
+## 0.1.3
+
+- 将 `package.json` 简介（`description`）统一更新为中文。
+
+## 0.1.2
+
+- 修复 WebUI 双面板（「规矩与池化」「实时挂载」）调用 `ui.statgrid()` 误传 `{ label, value }` 导致 `appendChild` 类型报错的问题：改为符合 Cortico WebUI 契约的 `{ k, v }`。
+- 补充严格校验 `ui.statgrid()` `{ k, v }` 契约的回归单测。
+
+## 0.1.1
+
+- 修复 Node 24（含 Windows 宿主环境）下按需挂载 `.ts` 入口或依赖 `cortico/*` 框架模块的子 World 时触发 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` 的问题：子进程宿主自动继承父进程 loader 参数并按需定位宿主 `tsx` 与 `runtime.ts`。
+- 补充 TypeScript 子 World 挂载报错指引与对应单测。
+
+## 0.1.0
+
+- 首发独立包 `cortico-world-hot-change`（中文显示名「World扩展自由热加载」，英文显示名 `Hot World Change`，World ID `hot-change`）。
+- 提供 Cortico World API 6 单入口工具 `world_hot_change`（`catalog` / `mount` / `call` / `exec` / `unmount` / `status`），保持顶层 `tools[]` 与 `system[0]` 稳定，保护大模型 KV Cache 前缀命中。
+- 内置 Cortico WebUI 双页签可视化面板（`dist/webui.js` + `dist/webui.css`）：
+  - 「规矩与池化」（`rules`）：图形化管理常驻 System 保护名单、本机已安装 World 三态归属（留在 System / 动态按需池 / 未纳管）、自定义模块入口，以及全局与单 World 独立的空闲卸载时长（`ttlMs`）。
+  - 「实时挂载」（`runtime`）：实时查看活跃挂载子进程、剩余空闲倒计时、引用与调用次数，支持一键测试挂载、手动卸载与清理到期实例。
+- 支持规则持久化与零重启热重读（`src/rules-store.mjs`，默认原子写入 `dataDir/hot-change-rules.json`），以及本机 `extensions/` 已装 World 自动扫描（`src/discovery.mjs`，自动排除自身与同类热加载桥防套娃）。
+- 支持 JSON-RPC 2.0 子进程沙箱隔离（`ipc` / `stdio`）、跨平台进程树回收（Linux / macOS / Windows）、在途调用保护、提前租约撤销，并自带 6 张蒸馏经验卡与三段式字符预算挂载回执。

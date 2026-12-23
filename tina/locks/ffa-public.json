@@ -1,0 +1,237 @@
+{
+  "format": 1,
+  "checkedAt": "2026-12-23T22:48:00Z",
+  "ffaHub": {
+    "home": {
+      "url": "https://ffahub.net/",
+      "sha256": "37302783c911c98a96d2b3cc526830ef2885d50970f38f47b9872cd74db2f5ae",
+      "checkedAt": "2026-12-23T22:46:19Z"
+    },
+    "issuer": "https://ffahub.net",
+    "discovery": {
+      "url": "https://ffahub.net/.well-known/openid-configuration",
+      "sha256": "265ede9c580e93f3651eae09ffd5c759d53af95df287a03e269f8c12db5aea4e",
+      "checkedAt": "2026-12-23T22:46:19Z"
+    },
+    "publicEndpoints": {
+      "authorization_endpoint": "https://ffahub.net/auth",
+      "end_session_endpoint": "https://ffahub.net/session/end",
+      "jwks_uri": "https://ffahub.net/jwks",
+      "token_endpoint": "https://ffahub.net/token",
+      "pushed_authorization_request_endpoint": "https://ffahub.net/request",
+      "userinfo_endpoint": "https://ffahub.net/me",
+      "introspection_endpoint": "https://ffahub.net/token/introspection",
+      "revocation_endpoint": "https://ffahub.net/token/revocation"
+    },
+    "integrationGuide": {
+      "url": "https://ffahub.net/integration-guide.md",
+      "sha256": "f71c660fb95fef77e6262ba4879e6968156d622c25f3eb2e39180d3814bb18a2",
+      "checkedAt": "2026-12-23T22:46:19Z"
+    },
+    "developerApi": {
+      "url": "https://ffahub.net/developer-api.md",
+      "sha256": "738c2718a6fc48a014922a00e56361d4365570abdc829c5f491f41b0a927ebf8",
+      "checkedAt": "2026-12-23T22:46:21Z"
+    },
+    "miniAppGuide": {
+      "url": "https://ffahub.net/starpost-miniapps.md",
+      "sha256": "d6b0c9d308a9d0917f48871023e35cb4190f7db14ee8ad38f9510418a101d6a7",
+      "checkedAt": "2026-12-23T22:46:21Z"
+    },
+    "regressionGuide": {
+      "url": "https://ffahub.net/regression-guide.md",
+      "sha256": "ab91035b9004040441320e1bd3dea6e47800648d538a964a7cff57daa5f33cf8",
+      "checkedAt": "2026-12-23T22:46:22Z"
+    },
+    "publicWebClient": {
+      "url": "https://ffahub.net/app.js?v=697e3bd5241d8a76",
+      "sha256": "697e3bd5241d8a76cdde14159454923fd70e2209f87c790275565ac68266f829",
+      "checkedAt": "2026-12-23T22:46:23Z"
+    },
+    "servicesPage": "https://ffahub.net/?page=services"
+  },
+  "starpost": {
+    "homepage": {
+      "url": "https://www.starpost.com.cn/",
+      "sha256": "e357a0a5c5fcfb459f66e302e6f391772cb7522ae1636cad939f2423c3e82f83",
+      "checkedAt": "2026-12-23T22:46:16Z",
+      "lastModified": "2026-12-17T07:38:43Z"
+    },
+    "web": {
+      "app": {
+        "url": "https://www.starpost.com.cn/app/social",
+        "sha256": "e357a0a5c5fcfb459f66e302e6f391772cb7522ae1636cad939f2423c3e82f83",
+        "checkedAt": "2026-12-23T22:46:16Z",
+        "lastModified": "2026-12-17T07:38:43Z"
+      },
+      "games": {
+        "url": "https://www.starpost.com.cn/app/games",
+        "sha256": "e357a0a5c5fcfb459f66e302e6f391772cb7522ae1636cad939f2423c3e82f83",
+        "checkedAt": "2026-12-23T22:46:16Z",
+        "lastModified": "2026-12-17T07:38:43Z"
+      },
+      "owner": {
+        "url": "https://www.starpost.com.cn/app/owner",
+        "sha256": "e357a0a5c5fcfb459f66e302e6f391772cb7522ae1636cad939f2423c3e82f83",
+        "checkedAt": "2026-12-23T22:46:16Z",
+        "lastModified": "2026-12-17T07:38:43Z"
+      },
+      "appScript": {
+        "url": "https://www.starpost.com.cn/app.js?v=83b70ef8ba430672",
+        "sha256": "83b70ef8ba430672957370078c1785de7cfe81fe5e4cc41c01b0d1a28831c4bf",
+        "checkedAt": "2026-12-23T22:46:16Z",
+        "lastModified": "2026-12-17T06:58:49Z"
+      },
+      "miniAppHost": {
+        "url": "https://www.starpost.com.cn/addon-host.js?v=6b91631281964ead",
+        "sha256": "6b91631281964eadd7080edb61894ed914aa27fdac05c22b377ec67cd033dc95",
+        "checkedAt": "2026-12-23T22:46:17Z",
+        "lastModified": "2026-11-24T15:28:18Z"
+      },
+      "catalogLoader": {
+        "url": "https://www.starpost.com.cn/service-catalog.js?v=813eb51afaed81d8",
+        "sha256": "813eb51afaed81d80dc50588789f3f06a972cbecf80bc88852795e47fa8d9dc4",
+        "checkedAt": "2026-12-23T22:46:17Z",
+        "lastModified": "2026-11-19T03:25:50Z"
+      }
+    },
+    "clientDownloads": {
+      "android": {
+        "url": "https://8.137.59.209/downloads/ffa/apps/starpost/android/1.19.0/starpost-android.apk",
+        "version": "1.19.0",
+        "lastModified": "2026-12-17T07:00:23Z",
+        "checkedAt": "2026-12-23T22:48:00Z"
+      },
+      "ios": {
+        "url": "https://8.137.59.209/downloads/ffa/apps/starpost/ios/0.2.4/starpost-ios-0.2.4-unsigned.ipa",
+        "version": "0.2.4",
+        "lastModified": "2026-12-06T05:57:56Z",
+        "checkedAt": "2026-12-23T22:48:00Z"
+      },
+      "neko": {
+        "url": "https://8.137.59.209/downloads/ffa/apps/starpost/neko/0.2.3/starpost-0.2.3.neko-plugin",
+        "version": "0.2.3",
+        "lastModified": "2026-12-17T07:38:00Z",
+        "checkedAt": "2026-12-23T22:48:00Z"
+      }
+    },
+    "publicSources": {
+      "cortico": {
+        "url": "https://github.com/insomnic-Evan/cortico-world-starpost/tree/793888a6c599c0233e3dd1fca268d00818bdec62",
+        "version": "0.36.3",
+        "gitRevision": "793888a6c599c0233e3dd1fca268d00818bdec62",
+        "snapshotTime": "2026-12-17T15:30:05Z"
+      },
+      "corticoMirror": {
+        "url": "https://github.com/hth768/cortico-world-starpost/tree/ab26fad9e8b0eab5105cc93ff2cd73f1e2c050ac",
+        "version": "0.36.3",
+        "gitRevision": "ab26fad9e8b0eab5105cc93ff2cd73f1e2c050ac",
+        "snapshotTime": "2026-12-17T15:30:34Z"
+      },
+      "deepseekHarness": {
+        "url": "https://github.com/insomnic-Evan/dsh-plugin-starpost/tree/eec309db6cf52393e8f0fff061621c555e445e1c",
+        "version": "0.6.0",
+        "gitRevision": "eec309db6cf52393e8f0fff061621c555e445e1c",
+        "snapshotTime": "2026-12-23T07:04:46Z"
+      },
+      "neko": {
+        "url": "https://github.com/insomnic-Evan/N.E.K.O_plugin_starpost/tree/e11255b0ece24bafc6a755f68960bb767de04d3b",
+        "version": "0.2.3",
+        "gitRevision": "e11255b0ece24bafc6a755f68960bb767de04d3b",
+        "snapshotTime": "2026-12-17T15:30:05Z"
+      }
+    },
+    "signedDirectory": {
+      "catalog": {
+        "url": "https://8.137.59.209/downloads/ffa/addons/starpost/v2/catalog.json",
+        "sha256": "6bdfc5f7f174c4b18da5ccff04340089f8eaf4a644714c1fbc5d44f6c749afc4",
+        "checkedAt": "2026-12-23T22:46:22Z",
+        "lastModified": "2026-11-25T16:04:51Z"
+      },
+      "verificationKey": {
+        "url": "https://www.starpost.com.cn/addon-catalog.spki",
+        "sha256": "0d4ad72cf6af69e4593012c7412198617bb12ed923e31f5ccb35a8993d452b7a",
+        "checkedAt": "2026-12-23T22:46:17Z",
+        "lastModified": "2026-11-19T03:25:50Z"
+      },
+      "publicKeySha256Der": "945122c2e7702a1f27f461144f161758699d1412bb74fe43a76fae4784d2d13f",
+      "channel": "starpost-stable",
+      "serial": 5,
+      "payloadSha256": "0ec5102898f4046798b274fed2133ac7744f4e183e229a039d361a9a6f3c9959",
+      "services": [
+        {
+          "id": "coodock",
+          "version": "1.1.0",
+          "size": 423,
+          "sha256": "3d795e651763efc378b6bcebf84919e2f7d5c99af57fcf32f2af80372cf61594",
+          "platforms": [
+            "web",
+            "android"
+          ],
+          "permissions": [],
+          "url": "https://8.137.59.209/downloads/ffa/addons/starpost/v2/coodock/1.1.0/panel.json"
+        },
+        {
+          "id": "mystery",
+          "version": "1.0.1",
+          "size": 293,
+          "sha256": "2f14c7edb4bd08dcfcb157f5ca1aa08992b44b256a9e60590efa455e7d6aa274",
+          "platforms": [
+            "web",
+            "android"
+          ],
+          "permissions": [],
+          "url": "https://8.137.59.209/downloads/ffa/addons/starpost/v2/mystery/1.0.1/panel.json"
+        },
+        {
+          "id": "werewolf",
+          "version": "1.1.0",
+          "size": 509,
+          "sha256": "8176cd48dd3ed70ac97e39f724d66c7dd91028ef51c8be793d29fb7139d597c9",
+          "platforms": [
+            "web",
+            "android"
+          ],
+          "permissions": [],
+          "url": "https://8.137.59.209/downloads/ffa/addons/starpost/v2/werewolf/1.1.0/panel.json"
+        }
+      ]
+    }
+  },
+  "cortico": {
+    "registry": {
+      "url": "https://github.com/Pal-AI-Lab/cortico-extensions/blob/52033842d898471b98cb0015fafc78e42fe06657/catalog.json",
+      "sha256": "67c4acd6d496d5a28fd991e944c650cd2efe2020f7cdc7381a22364157efcad8"
+    },
+    "relatedNpmReleases": [
+      {
+        "name": "cortico-world-avatar-workshop",
+        "version": "0.3.0",
+        "url": "https://registry.npmjs.org/cortico-world-avatar-workshop/-/cortico-world-avatar-workshop-0.3.0.tgz",
+        "integrity": "sha512-6w1yk///HiFyMiwVMQ1HfPitw5JpcK5otNcz2f5LO2a0dqNfS/cJ8qpLNrkHyBwpcGH+fxS89I4APA6ps5nzZg==",
+        "published": "2026-12-04T23:26:10.176Z"
+      },
+      {
+        "name": "cortico-world-bloom-kpect",
+        "version": "2.6.1",
+        "url": "https://registry.npmjs.org/cortico-world-bloom-kpect/-/cortico-world-bloom-kpect-2.6.1.tgz",
+        "integrity": "sha512-KL+uuZacXeSXloRK3xQo5kRDXZ2VGAH933F2zaTcRVikTRh2HFA1OH70yb2lUxvzdgxGk58OxF4mRY+sIuBIiw==",
+        "published": "2026-12-22T16:33:29.682Z"
+      },
+      {
+        "name": "cortico-world-milkcoo-app",
+        "version": "0.6.0-beta.1",
+        "url": "https://registry.npmjs.org/cortico-world-milkcoo-app/-/cortico-world-milkcoo-app-0.6.0-beta.1.tgz",
+        "integrity": "sha512-ablm6IT8Cz6IVOnCSH3HUnvAagECRNcD1AvcUTYJp0rnyz20iuZusbZ/jUhy9x5XdEFBfFhdnckzP4kPvysltQ==",
+        "published": "2026-11-27T07:02:40.184Z"
+      },
+      {
+        "name": "cortico-world-starpost",
+        "version": "0.36.3",
+        "url": "https://registry.npmjs.org/cortico-world-starpost/-/cortico-world-starpost-0.36.3.tgz",
+        "integrity": "sha512-bJZsSTcz3zN457b8rMKWVfC7O58sAK7UWnd562eelksfW6fe1vkiEx+kgytGp4Eb6Ajw04uz9cmX5HAjw2HClw==",
+        "published": "2026-12-17T07:04:22.866Z"
+      }
+    ]
+  }
+}

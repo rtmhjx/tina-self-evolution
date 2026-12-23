@@ -1,0 +1,39 @@
+{
+  "snapshotDate": "2026-12-24",
+  "desktop": {
+    "name": "Coopanion",
+    "repository": "https://github.com/Pal-AI-Lab/Coopanion",
+    "version": "0.2.30",
+    "commit": "d24a554b89ce1a5509cc1782e1e059a7ceadc67a",
+    "filteredParent": "73bd2fc6fa55c9b5036d75b8d45c08038c7ddf4c",
+    "license": "AGPL-3.0-or-later",
+    "omitted": [
+      "web/whale/**/*.png",
+      "web/kitten/**/*.png",
+      "web/little-gemini/**/*.png"
+    ]
+  },
+  "framework": {
+    "name": "Cortico",
+    "version": "0.2.22",
+    "repository": "https://github.com/Pal-AI-Lab/Cortico",
+    "commit": "70d4be946119ba896eead05bf225c64e4948c9f6",
+    "directory": "vendor/cortico",
+    "license": "MIT"
+  },
+  "mobileWorld": {
+    "name": "cortico-world-milkcoo-app",
+    "repository": "https://github.com/rtmhjx/cortico-world-milkcoo-app",
+    "commit": "101fcaa3458da08a5125dd66fea2a8b664b14d2f",
+    "version": "0.6.0-beta.1",
+    "directory": "packages/cortico-world-milkcoo-app",
+    "license": "MIT"
+  },
+  "advisory": {
+    "name": "cortico-world-step45-advisory",
+    "version": "0.1.0-tina.1",
+    "directory": "packages/cortico-world-step45-advisory",
+    "source": "rtmhjx local Step 4/5 advisory, API 6 adaptation",
+    "license": "MIT"
+  }
+}

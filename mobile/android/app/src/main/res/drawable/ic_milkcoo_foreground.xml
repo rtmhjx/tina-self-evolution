@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Subtle outer orbital dock arc -->
+    <path android:pathData="M24,36 A36,36 0 1,0 82,74"
+        android:strokeColor="#4D9FF5D0" android:strokeWidth="1.4" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <!-- Top starlight dock antenna growing from outer top of C -->
+    <path android:pathData="M53,21 L56,14"
+        android:strokeColor="#FF9FF5D0" android:strokeWidth="2.6" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <path android:pathData="M57,10 a4.2,4.2 0,1 0,0 8.4 a4.2,4.2 0,1 0,0 -8.4" android:fillColor="#4D7CC8FF" />
+    <path android:pathData="M57,12 a2.3,2.3 0,1 0,0 4.6 a2.3,2.3 0,1 0,0 -4.6" android:fillColor="#FFE8FFF8" />
+    <!-- Two cute rounded feet growing outward from bottom of C (y=80..88, never inside inner circle) -->
+    <path android:pathData="M43,80 L42,88 M58,80 L59,88"
+        android:strokeColor="#FF9FF5D0" android:strokeWidth="7.5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <!-- Luminous Mint-Aqua C-Dock Body -->
+    <path android:pathData="M74,35 C65,25 51,23 40,28 C27,34 22,45 24,57 C26,70 36,79 50,80 C61,81 69,77 74,71"
+        android:strokeColor="#FF9FF5D0" android:strokeWidth="12" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <!-- Expressive Twin Emerald-Aqua Eyes -->
+    <path android:pathData="M51,44 a8.2,8.2 0,1 0,0 16.4 a8.2,8.2 0,1 0,0 -16.4 M68,44 a8.2,8.2 0,1 0,0 16.4 a8.2,8.2 0,1 0,0 -16.4" android:fillColor="#FF52E5D2" />
+    <path android:pathData="M51.5,48.2 a4.2,4.2 0,1 0,0 8.4 a4.2,4.2 0,1 0,0 -8.4 M68.5,48.2 a4.2,4.2 0,1 0,0 8.4 a4.2,4.2 0,1 0,0 -8.4" android:fillColor="#FF081624" />
+    <!-- Starlight Catchlights -->
+    <path android:pathData="M53.2,48.5 a1.7,1.7 0,1 0,0 3.4 a1.7,1.7 0,1 0,0 -3.4 M70.2,48.5 a1.7,1.7 0,1 0,0 3.4 a1.7,1.7 0,1 0,0 -3.4" android:fillColor="#FFFFFFFF" />
+</vector>

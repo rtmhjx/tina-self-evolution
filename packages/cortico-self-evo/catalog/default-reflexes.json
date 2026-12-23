@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 2,
+  "description": "Community default procedural Reflex catalog (v0.2.0) for Cortico + Step 1/2 Self-Evolution tools with precision signal gates, per-card cooldowns, and Shell Gravity nudging.",
+  "reflexes": [
+    {
+      "id": "workspace-edit-anchor-refresh",
+      "stage": "recipe",
+      "worldId": "workspace-edit",
+      "cooldownRounds": 4,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_edit", "workspace_read", "workspace_write"],
+        "errorCodes": [
+          "WORKSPACE_EDIT_ANCHOR_MISMATCH",
+          "WORKSPACE_EDIT_NOT_FOUND",
+          "WORKSPACE_EDIT_ANCHOR_AMBIGUOUS",
+          "WORKSPACE_EDIT_INVALID_ANCHOR",
+          "WORKSPACE_EDIT_OUT_OF_RANGE",
+          "WORKSPACE_EDIT_OVERLAP",
+          "WORKSPACE_CONFLICT",
+          "WORKSPACE_TRANSPORT_RESYNCED"
+        ],
+        "pathGlobs": ["*.mjs", "*.ts", "*.js", "*.py", "*.json", "*.md"],
+        "intentKeywords": ["修改", "编辑", "重构", "替换", "锚点", "补丁", "workspace_edit", "edit", "patch", "anchor"],
+        "badSmells": ["repeated_edit_fail", "syntax_error"]
+      },
+      "antiTriggers": ["闲聊", "讲笑话", "casual"],
+      "L3": "改已有文件先 workspace_read({ \"paths\": [\"file.mjs:40-90\"] }) 取 N:hh| 锚，再用 workspace_edit({ \"path\": \"file.mjs\", \"edits\": [{ \"at\": \"52:a3-55:9f\", \"new\": \"...\" }] })；锚点失效立即重读对应区间，禁猜行号与整文件重写。",
+      "L2": "先 ranged workspace_read 取 N:hh| 锚再 workspace_edit，锚点失配重读刷新。",
+      "errorRx": {
+        "WORKSPACE_EDIT_ANCHOR_MISMATCH": "行内容或行号已偏移，立即 workspace_read 读取目标区间取新 N:hh 锚后再改。",
+        "WORKSPACE_EDIT_NOT_FOUND": "用 workspace_read 带行号重读目标段取 N:hh| 锚点，改传 { at, new } 替代模糊 old。",
+        "WORKSPACE_EDIT_ANCHOR_AMBIGUOUS": "锚点命中多处，改传完整起止范围 at: \"N:hh-M:hh\"。",
+        "WORKSPACE_EDIT_INVALID_ANCHOR": "请先调用 workspace_read 获取有效 N:hh| 行哈希锚点。",
+        "WORKSPACE_EDIT_OUT_OF_RANGE": "行号越界，先 workspace_read 核对文件总行数。",
+        "WORKSPACE_EDIT_OVERLAP": "edits[] 区间重叠，合并或拆分为互不重叠的行范围。",
+        "WORKSPACE_CONFLICT": "文件已变更，重调 workspace_read 获取最新内容与 version/锚点再改。",
+        "WORKSPACE_TRANSPORT_RESYNCED": "传输发生重同步，重读目标区间确认状态后再发。"
+      },
+      "avgWasteTokens": 920,
+      "baseFailPrior": 0.42,
+      "ablatable": true
+    },
+    {
+      "id": "builtin-vs-workspace-read-guard",
+      "stage": "caution",
+      "worldId": "workspace-edit",
+      "cooldownRounds": 5,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_read", "workspace_edit", "workspace_write", "read_file", "edit_file", "write_file"],
+        "errorCodes": [
+          "WORKSPACE_NOT_FOUND",
+          "WORKSPACE_FILE_TOO_LARGE",
+          "WORKSPACE_SYMBOL_NOT_FOUND",
+          "WORKSPACE_EDIT_INVALID_ANCHOR"
+        ],
+        "pathGlobs": [],
+        "intentKeywords": ["read_file", "workspace_read", "edit_file", "write_file", "读文件", "路径", "行号", "memory"],
+        "badSmells": ["tool_param_collision"]
+      },
+      "antiTriggers": ["闲聊", "讲笑话"],
+      "L3": "Cortico 内置 read_file({ \"path\": \"a.mjs\" }) 返回无锚点文本；调用 workspace_edit 前必须用 workspace_read({ \"paths\": [\"a.mjs:1-80\"] }) 取 N:hh| 锚（注意 workspace_read 传 paths 数组，workspace_write 传 text 非 content）。",
+      "L2": "read_file 无锚点；workspace_edit 前须用 workspace_read({ \"paths\": [...] }) 取 N:hh| 锚。",
+      "errorRx": {
+        "WORKSPACE_NOT_FOUND": "路径不存在；先 workspace_read({ \"paths\": [\".\"] }) 列目录核对路径。",
+        "WORKSPACE_FILE_TOO_LARGE": "文件过大，改传分段范围如 \"a.mjs:1-120\" 或 \"a.mjs#symbol\"。",
+        "WORKSPACE_SYMBOL_NOT_FOUND": "符号未命中，先 workspace_search 或 ranged workspace_read 定位。",
+        "WORKSPACE_EDIT_INVALID_ANCHOR": "勿把 read_file 行号直接传入 workspace_edit，先用 workspace_read 取 N:hh| 锚。",
+        "tool_param_collision": "参数混用：workspace_read 用 paths[]，workspace_write 用 text，read_file/write_file 用 path/content。"
+      },
+      "avgWasteTokens": 680,
+      "baseFailPrior": 0.36,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-write-vs-edit-guard",
+      "stage": "caution",
+      "worldId": "workspace-edit",
+      "cooldownRounds": 5,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_write", "workspace_edit", "write_file", "edit_file"],
+        "errorCodes": ["WORKSPACE_SYNTAX_ERROR", "WORKSPACE_EDIT_AMBIGUOUS"],
+        "pathGlobs": ["*.mjs", "*.ts", "*.js", "*.py", "*.json"],
+        "intentKeywords": ["覆写", "写入", "新建", "追加", "workspace_write", "write_file", "append"],
+        "badSmells": ["syntax_error"]
+      },
+      "antiTriggers": ["闲聊", "讲笑话"],
+      "L3": "新建文件或整文件替换才用 workspace_write({ \"path\": \"new.mjs\", \"text\": \"...\" })，改已有大文件局部请用 workspace_edit 保留行锚并避免误删；写后若报语法错误，按行号原地修勿整篇重写。",
+      "L2": "新建用 workspace_write，局部修改用 workspace_edit；遇语法错按行号原位修。",
+      "errorRx": {
+        "WORKSPACE_SYNTAX_ERROR": "写后语法门禁未通过，按报错行列号用 workspace_edit 原位修复。",
+        "WORKSPACE_EDIT_AMBIGUOUS": "old 文本匹配多处，改用 workspace_read 行锚点 { at, new } 精确替换。"
+      },
+      "avgWasteTokens": 640,
+      "baseFailPrior": 0.32,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-run-wire-fidelity",
+      "stage": "caution",
+      "worldId": "workspace-shell",
+      "cooldownRounds": 5,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_run", "workspace_write"],
+        "errorCodes": ["WORKSPACE_SYNTAX_ERROR", "WORKSPACE_CWD_NOT_FOUND", "WORKSPACE_SESSION_NOT_RUNNING"],
+        "pathGlobs": ["*.sh", "*.bash", "*.ps1", "*.py"],
+        "intentKeywords": ["脚本", "bash", "powershell", "pwsh", "python", "node", "script", "stdin", "command"],
+        "badSmells": ["dollar_glue", "escaped_percent", "ps_concat_smell", "syntax_error"],
+        "signalGate": {
+          "anyOfSignals": [
+            "wire_dollar_glue",
+            "wire_escaped_percent",
+            "wire_heredoc_or_quote_risk",
+            "wire_ps_concat",
+            "script_after_write",
+            "run_failed"
+          ],
+          "allowPathGlob": true,
+          "allowError": true,
+          "allowLexical": false
+        }
+      },
+      "antiTriggers": ["闲聊", "讲笑话"],
+      "L3": "workspace_run 传脚本防选项与 $var 粘连（选项与 $var 留空格）及多余 \\% 转义（date +%Y%m%d 勿写 \\%Y）；多行复杂引号脚本先 workspace_write 落盘再执行或走 stdin，Windows 默认用 PowerShell。",
+      "L2": "防 $var 粘连与多余 \\% 转义；多行复杂脚本先落盘或走 stdin。",
+      "errorRx": {
+        "dollar_glue": "检测到选项与 $var 粘连，补空格或写入独立脚本文件后再执行。",
+        "escaped_percent": "检测到多余 \\% 转义，去掉反斜杠直接写 % 格式符或落盘执行。",
+        "ps_concat_smell": "PowerShell 变量拼接或双引号转义有歧义，改用 ${var} 花括号边界或单引号/落盘 .ps1 执行。",
+        "syntax_error": "脚本或代码语法报错，按诊断行号用 workspace_edit 原位修复或先落盘检查。",
+        "WORKSPACE_CWD_NOT_FOUND": "cwd 目录不存在，先用 workspace_read 确认工作目录路径。",
+        "WORKSPACE_SESSION_NOT_RUNNING": "持久会话已结束，改用 workspace_job({ \"action\": \"list\" }) 核对或重开新会话。"
+      },
+      "avgWasteTokens": 720,
+      "baseFailPrior": 0.42,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-job-wait-discipline",
+      "stage": "recipe",
+      "worldId": "workspace-shell",
+      "cooldownRounds": 3,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_job", "workspace_run"],
+        "errorCodes": [
+          "WORKSPACE_JOB_NOT_FOUND",
+          "WORKSPACE_JOB_NOT_RUNNING",
+          "WORKSPACE_JOB_INVALID_UNTIL",
+          "WORKSPACE_JOBS_UNAVAILABLE"
+        ],
+        "pathGlobs": [],
+        "intentKeywords": ["后台", "作业", "wait", "tail", "job", "轮询", "日志", "超时", "background"],
+        "badSmells": ["empty_tail_0b", "duplicate_tail"],
+        "signalGate": {
+          "anyOfTools": ["workspace_job"],
+          "anyOfSignals": ["long_wait", "bg_job_started", "bg_job_active", "job_polling"],
+          "allowError": true,
+          "allowLexical": false
+        }
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "命令超默认 wait(10s) 会自动转后台，禁反复 workspace_job({ \"action\": \"tail\", \"id\": \"<id>\" }) 空轮询；改用 workspace_job({ \"action\": \"wait\", \"id\": \"<id>\", \"wait\": 120 }) 等终态，截断日志分段 workspace_read 勿重跑。",
+      "L2": "后台作业用 workspace_job({ \"action\": \"wait\", \"id\": \"<id>\" }) 等终态，禁循环空 tail。",
+      "errorRx": {
+        "WORKSPACE_JOB_NOT_FOUND": "先调 workspace_job({ \"action\": \"list\" }) 核对真实作业或会话 ID。",
+        "WORKSPACE_JOB_NOT_RUNNING": "作业已结束或会话已关闭，无需继续 wait/input。",
+        "WORKSPACE_JOB_INVALID_UNTIL": "缩短 until 正则（<=256 字符）并检查语法合法性后重试。",
+        "WORKSPACE_JOBS_UNAVAILABLE": "后台作业管理器不可用，改用短时同步命令。",
+        "empty_tail_0b": "运行中作业 tail 返回 0B 属未刷缓冲正常现象，改调 workspace_job({ \"action\": \"wait\", \"id\": \"<id>\" }) 等终态。"
+      },
+      "avgWasteTokens": 780,
+      "baseFailPrior": 0.45,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-shell-gravity-nudge",
+      "stage": "caution",
+      "worldId": "workspace-shell",
+      "cooldownRounds": 5,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_run"],
+        "errorCodes": [],
+        "pathGlobs": [],
+        "intentKeywords": [],
+        "badSmells": [],
+        "signalGate": {
+          "anyOfSignals": ["shell_gravity_streak"],
+          "requireAllowedToolsAny": ["workspace_read", "workspace_search"],
+          "allowError": true,
+          "allowLexical": false
+        }
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "连续用 shell 读搜易丢行锚点；优先调用 workspace_read({ \"paths\": [\"file.mjs:1-80\"] }) 取 N:hh| 锚，或 workspace_search({ \"pattern\": \"keyword\", \"path\": \".\" }) 获取结构化结果。",
+      "L2": "优先用 workspace_read / workspace_search 拿 N:hh| 行锚与结构化检索，少用 shell 连续读搜。",
+      "overlapNote": "workspace_* 面向宿主机真实文件/代码仓（区别于内置记忆文件工具）。",
+      "errorRx": {},
+      "avgWasteTokens": 760,
+      "baseFailPrior": 0.38,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-search-scope-guard",
+      "stage": "caution",
+      "worldId": "workspace-shell",
+      "cooldownRounds": 5,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_search", "glob_files", "grep_files"],
+        "errorCodes": ["WORKSPACE_SEARCH_INVALID_PATTERN", "WORKSPACE_NOT_FOUND"],
+        "pathGlobs": ["/", "/home", "/Users", "/var", "/usr", "C:/", "C:\\"],
+        "intentKeywords": ["搜索", "查找", "扫描", "目录", "workspace_search", "ripgrep", "search", "grep", "glob"],
+        "badSmells": ["root_wide_search"]
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "禁止对磁盘根目录或整用户目录裸扫 workspace_search（易超 10s 转后台）；必须把 path 收窄到具体项目子目录并配合 glob 或 filesOnly:true，含正则特殊字符时设 literal:true。",
+      "L2": "禁对根目录裸扫 workspace_search，收窄 path/glob 或设 filesOnly:true。",
+      "errorRx": {
+        "root_wide_search": "检测到根路径宽泛扫描，立即收窄 path 到具体子目录并加 glob 过滤。",
+        "WORKSPACE_SEARCH_INVALID_PATTERN": "正则语法无效，纯文本检索请设 literal: true 或转义元字符。",
+        "WORKSPACE_NOT_FOUND": "核对 path 拼写，先用上级目录 workspace_read 确认目录名。"
+      },
+      "avgWasteTokens": 840,
+      "baseFailPrior": 0.35,
+      "ablatable": true
+    },
+    {
+      "id": "workspace-binary-read-guard",
+      "stage": "caution",
+      "worldId": "workspace-edit",
+      "cooldownRounds": 6,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["workspace_read", "read_file"],
+        "errorCodes": ["WORKSPACE_BINARY_FILE", "WORKSPACE_NOT_FILE", "WORKSPACE_INVALID_UTF8"],
+        "pathGlobs": ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.gif", "*.mp4", "*.mp3", "*.wav", "*.pdf", "*.zip", "*.sqlite"],
+        "intentKeywords": ["图片", "视频", "音频", "二进制", "binary", "pdf", "zip", "sqlite"],
+        "badSmells": ["binary_read_attempt"]
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "图片、音视频、压缩包、PDF 或 SQLite 等二进制文件禁止用 workspace_read/read_file 文本读取；先用 workspace_run 跑元信息或专用解析脚本处理，遇到目录报错先确认路径指向普通文件。",
+      "L2": "二进制/媒体文件禁文本读取，改用 workspace_run 检查元信息或脚本解析。",
+      "errorRx": {
+        "WORKSPACE_BINARY_FILE": "目标含二进制 NUL 字节，改用 workspace_run（file/stat 或专用解析脚本）检查。",
+        "WORKSPACE_NOT_FILE": "目标不是普通文本文件，确认路径是否为目录或符号链接。",
+        "WORKSPACE_INVALID_UTF8": "文件非 UTF-8 编码，改用 workspace_run 脚本按指定编码读取。"
+      },
+      "avgWasteTokens": 650,
+      "baseFailPrior": 0.35,
+      "ablatable": true
+    },
+    {
+      "id": "world-operator-mount-discipline",
+      "stage": "recipe",
+      "worldId": "world-operator",
+      "cooldownRounds": 4,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["world_operator", "world_hot_change"],
+        "errorCodes": [
+          "ERR_UNKNOWN_WORLD",
+          "ERR_WORLD_NOT_MOUNTED",
+          "ERR_UNKNOWN_TOOL",
+          "ERR_PROTECTED_WORLD",
+          "ERR_INVALID_ACTION",
+          "ERR_INVALID_ARGS",
+          "ERR_WORLD_START_FAILED",
+          "ERR_WORLD_START_TIMEOUT"
+        ],
+        "pathGlobs": [],
+        "intentKeywords": ["world_operator", "world_hot_change", "mount", "unmount", "catalog", "动态工具", "经验卡", "算子"],
+        "badSmells": []
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "动态算子先 action:\"catalog\" 查目录（world_hot_change({ \"action\": \"catalog\" }) 或 world_operator({ \"action\": \"catalog\" })）；单步用 action:\"exec\"，多步先 mount 读签名与经验卡再用完 unmount，禁猜未挂载子工具。",
+      "L2": "world_hot_change / world_operator 先 catalog 后 exec 或 mount->call->unmount，禁猜子工具。",
+      "errorRx": {
+        "ERR_UNKNOWN_WORLD": "先调 action:\"catalog\" 确认已注册的 World ID。",
+        "ERR_WORLD_NOT_MOUNTED": "先执行 action:\"mount\" 挂载目标 World，或改用单步 action:\"exec\"。",
+        "ERR_UNKNOWN_TOOL": "调用 action:\"status\" 或重读 mount 返回的签名列表核对子工具名。",
+        "ERR_PROTECTED_WORLD": "核心或常驻通道 World 禁止卸载，仅卸载按需挂载的可选 World。",
+        "ERR_INVALID_ACTION": "action 仅限 catalog / mount / call / exec / unmount / status。",
+        "ERR_INVALID_ARGS": "补齐该 action 必填参数（mount/unmount 需 id，call/exec 需 id+tool+args）。",
+        "ERR_WORLD_START_FAILED": "目标 World 启动失败，检查其配置或依赖前提后再重试 mount。",
+        "ERR_WORLD_START_TIMEOUT": "目标 World 启动超时，检查运行环境状态后再挂载。"
+      },
+      "avgWasteTokens": 700,
+      "baseFailPrior": 0.35,
+      "ablatable": true
+    },
+    {
+      "id": "peer-report-fence",
+      "stage": "recipe",
+      "worldId": "delegation-peer",
+      "cooldownRounds": 4,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy", "medium"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": ["peer_report"],
+        "errorCodes": [
+          "STALE_EPOCH",
+          "STALE_ASSIGNMENT_REV",
+          "STALE_HOP",
+          "STALE_REPORT_SEQ",
+          "REPORT_SEQ_CONFLICT",
+          "FENCE_REQUIRED",
+          "HOP_LIMIT_EXCEEDED",
+          "TASK_NOT_FOUND",
+          "TASK_CANCELLED",
+          "NO_ACTIVE_TASK"
+        ],
+        "pathGlobs": [],
+        "intentKeywords": ["汇报", "副流", "派单", "结单", "steer", "peer_report", "assignmentRev", "epoch", "hop"],
+        "badSmells": []
+      },
+      "antiTriggers": ["闲聊"],
+      "L3": "唯一回报通道 peer_report({ \"taskId\": \"<id>\", \"status\": \"done\", \"summary\": \"...\" })，优先透传 (assignmentRev, epoch, hop, reportSeq) 四元组栅栏；收到 STALE_EPOCH/STALE_ASSIGNMENT_REV/STALE_HOP/TASK_CANCELLED 立即停工不再回传。",
+      "L2": "peer_report 透传 (assignmentRev,epoch,hop,reportSeq) 栅栏；遇 STALE_* 或 cancel 停传。",
+      "errorRx": {
+        "STALE_EPOCH": "主脑已切入新代次任务，立即停止当前旧任务且禁止继续调用 peer_report。",
+        "STALE_ASSIGNMENT_REV": "派单修订号已过期，停止旧分支并读取最新指令帧或 tail gauge 的 rev。",
+        "STALE_HOP": "主脑已推进至新 hop，立即停止旧 hop 迟到回传。",
+        "STALE_REPORT_SEQ": "reportSeq 落后，同步最新递增序号后再发或停工。",
+        "REPORT_SEQ_CONFLICT": "同序号异摘要冲突，递增 reportSeq 或沿用原摘要保持幂等。",
+        "FENCE_REQUIRED": "strictFence 已启用，补齐 assignmentRev/epoch/hop/reportSeq 四元组参数。",
+        "HOP_LIMIT_EXCEEDED": "跳数耗尽，汇总当前产物后停工等待主脑处理。",
+        "TASK_NOT_FOUND": "核对派单传入的准确 taskId，勿凭空拼写。",
+        "TASK_CANCELLED": "任务已取消，立即停止执行与汇报。",
+        "NO_ACTIVE_TASK": "当前无活跃派单任务，勿主动发送 peer_report。"
+      },
+      "avgWasteTokens": 740,
+      "baseFailPrior": 0.35,
+      "ablatable": true
+    },
+    {
+      "id": "ops-protected-boundary",
+      "stage": "caution",
+      "worldId": "ops-verification",
+      "cooldownRounds": 4,
+      "pinned": true,
+      "noAblate": true,
+      "ablatable": false,
+      "scope": {
+        "providers": ["*"],
+        "wireFormats": ["*"],
+        "injectTiers": ["weak", "foggy"],
+        "excludeChannels": ["casual-chat"]
+      },
+      "triggers": {
+        "tools": [],
+        "errorCodes": [],
+        "pathGlobs": ["*config*.json", "*systemd*", "*.service", ".env*", "*.env", "*secrets*"],
+        "intentKeywords": ["生产", "配置", "重启", "部署", "回滚", "systemd", "deployment", "release", "production", "restart", "rollback"],
+        "badSmells": ["duplicate_call"]
+      },
+      "antiTriggers": ["闲聊", "测试沙盒", "casual"],
+      "L3": "修改服务配置、环境变量或生产目录前先备份原文件（或确认可回滚），改后必须读回核对并跑验收测试；自动化与副流任务严禁越权改动核心审批边界或凭据文件。",
+      "L2": "改服务配置前先备份并读回核对与验收；严禁越权改动安全边界或凭据。",
+      "errorRx": {},
+      "avgWasteTokens": 1100,
+      "baseFailPrior": 0.30
+    }
+  ]
+}

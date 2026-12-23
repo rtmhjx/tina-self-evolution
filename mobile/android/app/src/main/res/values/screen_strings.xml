@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_touch_description">只记录近期点击或滚动的时间，用来调整读屏频率；不读取界面文字。可以随时关闭。</string>
+</resources>

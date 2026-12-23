@@ -1,37 +1,11 @@
-# Security Policy
+# 安全与隐私
 
-## Reporting a vulnerability
+本项目使用独立数据目录。请把模型密钥、FFA 会话、设备配对材料、聊天内容、笔记、日志和个人安装包保留在自己的设备上。不要通过公开 issue 或讨论发布敏感信息。
 
-Report it through [private vulnerability reporting](https://github.com/Pal-AI-Lab/Coopanion/security/advisories/new).
-Only the maintainers can read the report. Do not open a public issue for it.
+若你发现需私下反馈的问题，请通过仓库所有者在 GitHub 提供的私密报告渠道联系维护者。公开版本信息、受影响模块和潜在影响通常足以发起沟通。第三方服务的账号问题应向相应服务方反馈。
 
-Include the affected Coopanion version, your operating system, the steps that reproduce it, and
-what an attacker gains.
+应用默认关闭自动更新。源码用户可查看本库提交和版本说明，备份数据后再升级。运行工作区、动态扩展或局域网服务之前，请阅读[运行手册](tina/RUNBOOK.md)。
 
-## Supported versions
+## Reporting
 
-Fixes land on `main` and ship in the next release, which installed copies pick up through
-automatic update. Earlier versions are not patched.
-
-## Scope
-
-In scope: everything in this repository, including the app, the settings window, the bundled
-Worlds and figures, the installers and the update channel.
-
-Out of scope:
-
-- The Cortico framework itself. Report it to [Cortico](https://github.com/Pal-AI-Lab/Cortico/security/advisories/new).
-- External extension packages. Report those to their own repository.
-- A key leaked from your own machine. Revoke it with its provider.
-
-## 中文
-
-发现安全问题请通过[私密漏洞报告](https://github.com/Pal-AI-Lab/Coopanion/security/advisories/new)提交,
-只有维护者能看到内容。不要开公开 issue。
-
-报告里写明受影响的 Coopanion 版本、操作系统、复现步骤、攻击者能得到什么。
-
-修复合进 `main`,随下一个版本发布,已安装的通过自动更新拿到;旧版本不单独打补丁。
-
-范围是本仓库的全部内容。框架 Cortico 本身的问题报给 [Cortico](https://github.com/Pal-AI-Lab/Cortico/security/advisories/new);
-外部扩展包的问题报给它自己的仓库;自己电脑上泄露的密钥请到对应服务商处吊销。
+Please contact the maintainer privately for sensitive reports. Include the version, module and impact. Keep credentials, transcripts, private memories, pairing material and personalized builds out of public issues. Automatic updates are disabled by default.

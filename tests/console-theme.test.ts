@@ -1,3 +1,4 @@
+import '../packages/cortico-world-desktop-pet/tests/helpers/extra-pack-fixtures.ts';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

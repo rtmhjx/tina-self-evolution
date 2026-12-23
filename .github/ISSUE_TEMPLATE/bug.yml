@@ -23,20 +23,18 @@ body:
   - type: input
     id: version
     attributes:
-      label: Coopanion version / Coopanion 版本
-      description: Shown under the Coopanion wordmark at the top left of the settings window. / 设置窗口左上角 Coopanion 字标下面。
-      placeholder: v0.1.19
+      label: Tina Self Evolution version / Tina Self Evolution 版本
+      description: Shown under the Tina Self Evolution wordmark at the top left of the settings window. / 设置窗口左上角 Tina Self Evolution 字标下面。
+      placeholder: 0.2.30-tina.1
     validations:
       required: true
   - type: textarea
     id: release-diff
     attributes:
-      label: Diff against the release / 与对应 Release 的 diff
+      label: Local changes / 本地修改
       description: |
-        If you run from source, run this at the repository root against the Pal-AI-Lab/Coopanion release of the version above, for example `git diff --submodule=diff v0.1.22 > release-diff.txt`, and drop the file here. Write `none` if you use an unmodified installer.
-        从源码运行的,在仓库根目录对上面那个版本的 Pal-AI-Lab/Coopanion Release 跑 diff,例如 `git diff --submodule=diff v0.1.22 > release-diff.txt`,把文件拖进来。用没改过的安装包就写「无」。
-    validations:
-      required: true
+        For a source build, give the commit ID and a brief summary of local changes. Leave out credentials and personal notes.
+        源码运行时，请写明提交号及本地改动概要。不要附上个人笔记、连接凭据或会话内容。
   - type: input
     id: environment
     attributes:
@@ -48,7 +46,7 @@ body:
     id: figure
     attributes:
       label: Figure in use / 当前形象
-      placeholder: Coo / 大肥鱼
+      placeholder: Coo
   - type: input
     id: provider
     attributes:

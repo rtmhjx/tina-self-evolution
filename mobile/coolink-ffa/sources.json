@@ -1,0 +1,626 @@
+{
+  "format": 1,
+  "integrated": "2026-12-24",
+  "version": "0.1.0-beta.8",
+  "androidVersionCode": 10009,
+  "upstreams": {
+    "CooLink": {
+      "url": "https://github.com/Pal-AI-Lab/CooLink/tree/8e4be9ede6562b21ed3acbe95f536b95ca8f6227",
+      "revision": "8e4be9ede6562b21ed3acbe95f536b95ca8f6227",
+      "license": "AGPL-3.0-or-later"
+    },
+    "Coopanion": {
+      "url": "https://github.com/Pal-AI-Lab/Coopanion/tree/fdde74038cec0f08992e8eefea76af32373ee3d9",
+      "revision": "fdde74038cec0f08992e8eefea76af32373ee3d9",
+      "license": "AGPL-3.0-or-later"
+    },
+    "Cortico": {
+      "url": "https://github.com/Pal-AI-Lab/Cortico/tree/7fc77528646fadf6638d1d64d8d0c901da30faf1",
+      "revision": "7fc77528646fadf6638d1d64d8d0c901da30faf1",
+      "license": "MIT"
+    }
+  },
+  "files": {
+    ".gitattributes": {
+      "sha256": "d60f352d0db1404c70afb4bb8b2ca3fd1c610572aa40720e8a0b7baa7885418c",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "91c171a7f4e295966f6e40aba83b0a11a56b4c99b59b9c55fcf54f15df207bc0"
+    },
+    ".gitignore": {
+      "sha256": "72198aa98162581e94ccfb7fef0864a3cc1dd349f7d7172aff350af31750f8de",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "7dde6b4c0be0e4f4a0c21fa638d0029ac6ac1397db62fc8ff92a0a41216b81cb"
+    },
+    "LICENSE": {
+      "sha256": "8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed",
+      "source": "CooLink"
+    },
+    "README.md": {
+      "sha256": "bba2cf75d5cf4b3b50eac678df884e40fbc46b3966c8dfc9c313fbf6d18ac4da",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "f9d93a88f3d8d308b370d2b7cabbcf3af2d00f936a0fec8647c5dedab55d3f68"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "sha256": "9ffaec34740fd1f2d23a02b086ff8e50cf5a068e71b92fe6c39e5f571cdd7bef",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "0dbb83f9bfc2142823c9499db6a491368e0fc01d8d292e86f8f3e9be13e33fd7"
+    },
+    "android/AndroidManifest.xml": {
+      "sha256": "c3318c58a8da7d68087fd4d01a273bf3f0ef9a0515bb31b5dcddfea6bf316b6f",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "a894b715bb74ff6af321a786cff4c095b05b301c6e41787c1bc40b4b60ec714e"
+    },
+    "android/res/drawable/coo.xml": {
+      "sha256": "c5656a019a6a042e0b99e2a5467558aa1792c5620ccaef84a1c1fae160d80bd3",
+      "source": "CooLink"
+    },
+    "android/res/drawable/notice.xml": {
+      "sha256": "dd794cddedd9abd995768ff2675c106d95d69e1f32c483df0aa0582697f0ca24",
+      "source": "CooLink"
+    },
+    "android/res/mipmap-anydpi/icon.xml": {
+      "sha256": "3e127025d72127c803112d8327ae4988d64978b771f85e3a77a7a9f7ebe1ef93",
+      "source": "CooLink"
+    },
+    "android/res/values/strings.xml": {
+      "sha256": "999f4f787a0cdc2bedb8641d419599a9be7c2e388b1c0235f1a7762f479b76b0",
+      "source": "CooLink"
+    },
+    "android/res/values/styles.xml": {
+      "sha256": "b21a211bb24a03c6fce88bbb1d6a3cb17774f208422b4d8dfcbae55bbeb0d24a",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "fc5f5d2ea357767227a711d931ba4c58528d8b1889a14ccaa53e3f7586f53d37"
+    },
+    "android/res/xml/network_security_config.xml": {
+      "sha256": "8d4fe74bea63ae5b394e40383c2efb1d1957d03fe55cd69b49be8f4016a475aa",
+      "source": "Tina"
+    },
+    "android/res/xml/ota_file_paths.xml": {
+      "sha256": "4fb2fb281b2c0e26f17311e579eba3a4803f21121ff77a2beab39013df986c0b",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/Body.java": {
+      "sha256": "c3cfd3a58387889464e3e9841a0a156a48955f0b63a342f604785189b2a15019",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "e88fbe3f316e155c33e562e5941f8923e463fa9cb04ddb12cbe46cceb39dd99f"
+    },
+    "android/src/net/tina/selfevolution/coolink/CrashLog.java": {
+      "sha256": "801ccbfa9413f7c12e87560da6e3841c31c256ac004f1dee1e3ae2083e523b79",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/Ears.java": {
+      "sha256": "30b7f932a96d58527259aca37c58db433510f42e2c2b1e2b50ae11ab69564065",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "8eece5e2948f1fb3f6010de2e669c6c59531ca568ae9f95221fd5c4465d32293"
+    },
+    "android/src/net/tina/selfevolution/coolink/FfaBridge.java": {
+      "sha256": "84098d08d9bb8e1a60b0835e91fbbd3ed6b5d27e9e72040da3af429d87887699",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/Finder.java": {
+      "sha256": "ccdad20312d8667921f7d3c307a7ec9388ef7f2ccbab2f0639f87c8c0f5efc15",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "42d4a6c7a390d2dc10a47e0f2f7ce3c7b46d86186a91d4b887c0fec2a4267efa"
+    },
+    "android/src/net/tina/selfevolution/coolink/Floating.java": {
+      "sha256": "2f1847f2d0c1082f6e19067cd952cbb02b3a89ab080b1ed25dd33b5086da4d50",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "0a2cc22126cb912ea2702de39695e75c4c4d07a40a19b9e9c10d1f0ca4277284"
+    },
+    "android/src/net/tina/selfevolution/coolink/FloatingInput.java": {
+      "sha256": "86c99a0000e5777d17424b2f540a70f794341f26b878e3a5c856aefe3884c5b1",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/Host.java": {
+      "sha256": "d1fb6a116b704e7537c519e38dfab50dab8b67358d8236ef8d2e47a5274f58c7",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "67613678a3e01b7dddb6b7a1b15e9ffc46e34d13cd7f64f7352b12c6a2239e17"
+    },
+    "android/src/net/tina/selfevolution/coolink/KeyboardInsetsTracker.java": {
+      "sha256": "2777e57c4543aaf59c091c528fb232322ebef3e24917477e8c5fbe6d7305898c",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/MainActivity.java": {
+      "sha256": "5b2ac4ff1cb19f5e9be61f2573647aeae766538605ab1da1583a4296cd051774",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "945e7c430578320ed4b61c73d2f0825da8b02e141e300fed4cafc1b3b14d55c4"
+    },
+    "android/src/net/tina/selfevolution/coolink/Notices.java": {
+      "sha256": "6fefdd5a9179ea8954a0bae0f81d60af072d6d9c0f0f8a97db795450ef97cea5",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "7eed3c2597f5cfd41a01f13e76ec15c03b87787c5c3a899906841b5036280c00"
+    },
+    "android/src/net/tina/selfevolution/coolink/OtaBridge.java": {
+      "sha256": "e1325f221eae247bb54a7570671efad07dff3ba8ab899cbab8021bb36a030b44",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/OtaFileProvider.java": {
+      "sha256": "deb40c917059474deb4f05d3adbc4d0552e73af8d1a1cd507cf68ab81d2d0a8d",
+      "source": "Tina"
+    },
+    "android/src/net/tina/selfevolution/coolink/Packs.java": {
+      "sha256": "6c3248743b1c7d2b14f40ae1813c16b5d0f3da91da09fcb8e08745bb7937abab",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "b398141ca211f1a7165016580f026a1696d53a5886e81641affa9a1a7827f174"
+    },
+    "android/src/net/tina/selfevolution/coolink/Pages.java": {
+      "sha256": "c96b344c4b5df03d00d2f189bd1114ec5d6693b6ea90034a7bad2272c73e0011",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "da777b3f97dd6381b834f13e19506c277a6c649bf3026de32fada2071b3c13f5"
+    },
+    "android/src/net/tina/selfevolution/coolink/StayService.java": {
+      "sha256": "259a1b58a5ccac20c3dbc09bc5a20b337bf29f7428bbf536fa9c73ca8c590523",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "4ad6ae9f11c283ef641177ba8d9c96fb26c65ced23eec7e02cc9fb46f6ef23b8"
+    },
+    "android/src/net/tina/selfevolution/coolink/VoiceActivity.java": {
+      "sha256": "49e39ba279945b8116511aeee00e10f4ed63b4d52c411fda8865d181c660e220",
+      "source": "Tina"
+    },
+    "app/buttons.js": {
+      "sha256": "f4f644ffd752c51c3ef0551835597a33120223e585909ff0551682012a2ddec9",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "14bc52c5ba132b2dde5ae51f220ce490a0046d6ea2f6ef23c9e5cc636f5bf2d8"
+    },
+    "app/chat.js": {
+      "sha256": "86e0c21107b02823004a081664ed95aa90d119ee8f423760df2020013b4fb00d",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "f27591f91e200d1d10ddb2505737eddc215d63ab0c29260f76d9b2e0304a159d"
+    },
+    "app/dress.js": {
+      "sha256": "a1a74f059120e4b713d57caee39f088b7cb3d6b037704e1930e118aa1c982dfa",
+      "source": "CooLink"
+    },
+    "app/endpoint.js": {
+      "sha256": "4c41bce69b315d5e6d924114b7e2ca424f9f175f0fa793a578d747f5f8c67e80",
+      "source": "Tina"
+    },
+    "app/ffa.js": {
+      "sha256": "e2e1eeb27590c4ee99ebcc00807a2ba4d99571c0ddf2fd0b5d6250ad9f541dfd",
+      "source": "Tina"
+    },
+    "app/float.js": {
+      "sha256": "ab21e5bca2f0a5c627229dc23ffc7644addad1cb95786e66e4ba5f16eb5f50fc",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "2de10050b20392f058a69d7477290a5730fbf433520291c6c214e212a10d0191"
+    },
+    "app/home.js": {
+      "sha256": "7a2f15817c14eb43359c468c9171345ff7fb9a862f99cad8c0e309850925eccf",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "af050882e5ad7c8cd2d45cdadd2512a8ab7ab32647353dc454d436f84a52d4ad"
+    },
+    "app/index.html": {
+      "sha256": "9e1affa5612c107b3fa9943cc6ac63d16a1fffb061b9e4cdb306a39217d7f43f",
+      "source": "CooLink"
+    },
+    "app/link.js": {
+      "sha256": "8bbc15cca5deaa0a584526d463cd61ae10c2741247b109e4c210c1fb84c7a07a",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "ef18d3dcdc69703da362f9920b8611d7d5029d985e8b0518408d6df50ad7167e"
+    },
+    "app/main.js": {
+      "sha256": "1b80241b394d67640f4e191e26b940d690f5c96e3c4b6dfbee0c84ba1626884f",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "e585ca5d68badd8eddc6789a4c8cfabe3e1d529009da7f5263a13d8fef1887f8"
+    },
+    "app/market.js": {
+      "sha256": "7826168b36e811d6c119bc89818787d730aeff063ce51b2502da4bfe1aceb758",
+      "source": "Tina"
+    },
+    "app/mock.js": {
+      "sha256": "fc3eee537fc7d51b64aaf6639d3c28ccb7013e015b1f8ffbf158a5a44090afe6",
+      "source": "CooLink"
+    },
+    "app/ota.js": {
+      "sha256": "cf2412cd1b8de6affbb04be32b5c66da79c2d868b39a367742c5346a7ab28827",
+      "source": "Tina"
+    },
+    "app/panel.js": {
+      "sha256": "1a51006906c56a2b7885a6e48af05eed69b620f01f8b4e9253a08cbb6357dd74",
+      "source": "CooLink"
+    },
+    "app/scan.js": {
+      "sha256": "d951cd9b61bf890e36559be272286de5ccd200b79259c8908cd6a28edb8a3ded",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "a0fc5ca2cb123c5d71ee2450a54889d7b0539caba372a393e403a7434252020c"
+    },
+    "app/sea.js": {
+      "sha256": "412673effb2bec22ae31a587cbb88d272f49edced697a64fc0cf25fb152002ef",
+      "source": "CooLink"
+    },
+    "app/sections.js": {
+      "sha256": "6d709a440ee1e428b21538e6590c2ddf17604959056bdedaaa5019606e56bd05",
+      "source": "CooLink"
+    },
+    "app/settings.js": {
+      "sha256": "806bd728d71084788cd66e1b0610480f3d94cde8b658d78191bf35a8bb07450a",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "a015763393ac9f5d807cf5eab824d903563169b0557b0e4a57f873e64fdac7fc"
+    },
+    "app/shell.js": {
+      "sha256": "01e897b1222dced75262ac94bd93aaaede40d030dcd1889dd6b6d92776a8644a",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "f60ca6f0c950a0b2b9b5f04debab31cbdb5104e5fa083dbfc1def0a3df3cb9a1"
+    },
+    "app/stage.js": {
+      "sha256": "bf85eaa4f6fc7bc92ec337da5c595b424cae768b77f235e16c546f8d2efb86da",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "43441cd99c7b27aea163dbbca6805f38f1c62b46a69906c26bf9f115f6c2364e"
+    },
+    "app/style.css": {
+      "sha256": "0b4a1e4c72302f0914379101fbf11db49033aea5e3969e1c145a63b2b272d25d",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "97d1df84c039be4fe45fdd6657a7a9874a6ff997cd1d0bafd811ae2ab99c7fa7"
+    },
+    "app/talk.js": {
+      "sha256": "6be33f07f658822a1a5ca2cfd15d93b9b3c35c5b2090f1877f92fd546a8155d1",
+      "source": "CooLink"
+    },
+    "app/text.js": {
+      "sha256": "69a59fca9aed588051cddad1f6cd77ed4a665785beb2fcf648869890cd7c32ba",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "3b76364c44efdc6989f10fc467c3c2c08871dd6989360f4d6ef06754ad568d1e"
+    },
+    "app/voice.js": {
+      "sha256": "877950e1395e3337c269fa7b7f5bc6495386e6168562384c188b40c9c5722b55",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "020a19ca0795c5fc2378ef4ae2053df16cc9df753f6f9ed36295749e1b1acb32"
+    },
+    "docs/design.md": {
+      "sha256": "47f0e5945fd7fe7794a81673e72f429ce896d6a8f4184992689b30266c020779",
+      "source": "CooLink"
+    },
+    "docs/features.md": {
+      "sha256": "05bebe6d032b86567db9d013493bc487844eddf4b1c607aab0e379dbf27a4630",
+      "source": "CooLink"
+    },
+    "licenses/fflate-LICENSE": {
+      "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551",
+      "source": "npm:fflate"
+    },
+    "licenses/jsqr-LICENSE": {
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+      "source": "npm:jsqr"
+    },
+    "package-lock.json": {
+      "sha256": "fe91e042bbd3c87cd76128015e2b61d84d5e695c77b6178631870703e85c636d",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "aebb1f26636f242d2a41240cc96fb50e35e2e3449068c071b55de589f03c5837"
+    },
+    "package.json": {
+      "sha256": "db1dbfd5b3836241d1e47ad023215b706cfd417829635156dbe1fcfa5c5551c0",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "5bbd6e9b25d597c7e2e2f9afe0e7d9628adb39975a7fc515cdbe194ef42d8f93"
+    },
+    "preview/index.html": {
+      "sha256": "8fd8bc85aa0cef2a1f11abd57238ad06ce10d1dd0743394a14251050f3253893",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "ebc0a6cbfbbb7b972e2329c222bc2e9202d47fbe919cce2efa728182f288fa96"
+    },
+    "scripts/KeyboardInsetsTrackerTest.java": {
+      "sha256": "e4cd5d78ea1e0c0e939d2132091a1853aa8ad4d30498636627761d8b7992da46",
+      "source": "Tina"
+    },
+    "scripts/build-android.mjs": {
+      "sha256": "885ebc45825804c93b78b0e2748ada83a72fbaa088b36d35d35116c028187344",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "a1c8ebf1178ed3f821d0ccadab39ff4cde34977a09ee8278bfc943ab1ec34a2a"
+    },
+    "scripts/build-preview.mjs": {
+      "sha256": "55e2402fe109fff35fb3bb62e4c9f5888ec78fdf05924008ad440f98d3a6a0c9",
+      "source": "CooLink"
+    },
+    "scripts/check-source.mjs": {
+      "sha256": "f340dda6a114759620600cf636c416e0fbf72b9e24a509c5741dc5d647fa0970",
+      "source": "Tina"
+    },
+    "scripts/checkouts.mjs": {
+      "sha256": "c9f88281cd4fc3e9ac7b63fc6b77dc1290523fd2c89ba6381ba74f421ab02a64",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "e48183d327cb217a293cc6646a4cab2fc93d564013c18804a5528ae4458ab0ed"
+    },
+    "scripts/serve.mjs": {
+      "sha256": "cf5156f4e8c1e65ffdefaf4b7cdc5a2d543a3436882995eeac469a74939156cb",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "1a8818194e715e5a7eab2874863a1a3aa48749e6559331aa8ff57faf9991dc26"
+    },
+    "scripts/sync-link.mjs": {
+      "sha256": "09515c57b8502493e0bb517db531841185c0b5755ab0fb6380e85a8dd24e4b7b",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "84ecdfcbb6488060baba9f0cd7792fe1e3cca61279e0a0d57e322ebc27608907"
+    },
+    "scripts/sync-pet.mjs": {
+      "sha256": "5464525cde015cbf2b82d84786777f130c1d1c91740fd3bc885016bc8130c64b",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "85bfb1f1fcfe09f2a0b6f7a509ab3b62e17bf8240383836fe4ee9f92173c7794"
+    },
+    "scripts/test-ime.mjs": {
+      "sha256": "435c94392cade74fcff52ef30e4719b49f7eb67b5860448530eae5d4c42eda10",
+      "source": "Tina"
+    },
+    "scripts/test-overlay.mjs": {
+      "sha256": "e363b40a2f50ba573c74262fbbde26c5c0fbfedeef40d42380a4a1b74eb7a3e0",
+      "source": "Tina"
+    },
+    "scripts/test-wave1.mjs": {
+      "sha256": "d01e90d495de3184a30de66032106c35597b3172ddbe1d42697beb89cfa37ede",
+      "source": "Tina"
+    },
+    "test/boundary.test.mjs": {
+      "sha256": "4b27afe842c3932ce0407061b44abd457b4305bf4d5e4aaabd81c3cc941106e3",
+      "source": "Tina"
+    },
+    "test/ffa.test.mjs": {
+      "sha256": "0966ac0d9a10e329aceea1dbf32256ee13250ed15ff49f82f54f323872a9ad10",
+      "source": "Tina"
+    },
+    "vendor/coopanion/LICENSE": {
+      "sha256": "c4743c9a7a0ec2a655254fb778da6eef8687e8a85bcc1393d704836eac1b3795",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/REVISION": {
+      "sha256": "03f16f300ce9c873c849c84b18eaeb3c1b31d5fd8bc03c7c99dad782f381954e",
+      "source": "revision"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/LICENSE": {
+      "sha256": "8d56b405468aad11f87ab5763f901e276e08d9646ff5c8481b1762b6b789e9ed",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/THIRD_PARTY_NOTICES.md": {
+      "sha256": "852afd3400a365ed1a94050601e9e962b3b5dd351319b22e34be114358dd5adc",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/chat.ts": {
+      "sha256": "3b1f1b45f6b131c96b8d981b32e1c003dc17d43b05efe6484e2db40ee76c7ee4",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/de.ts": {
+      "sha256": "4db19618d8cc6efa204fc75df1c8ba5dfe64c923007d285aa3d3cb482ec02422",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/en.ts": {
+      "sha256": "b4ceea1f88c41c6ad87d8b3c2d63dd5520c352ce41b8d3700c113fa0ad3c74bf",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/es-419.ts": {
+      "sha256": "f89d328dc2ea02f64a37f4010548ecc94b92904a5071aa92437b730763023a3f",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/fr.ts": {
+      "sha256": "866d8ad5c11c651d52c42ff6cbd4d9f1983c0429e3523ace24a44914d0b8b3b3",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/index.ts": {
+      "sha256": "d2bfdf772ec781852eac840a370ae7bb8af81c3833eec4d89445537cf917df6b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/it.ts": {
+      "sha256": "effdfbb8cd1dae61f176c2558fe8320d30a867e5ec40fa20f38854f7c61c8f5b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/ja.ts": {
+      "sha256": "249d8b2590b31c315d4151d023b8b1fff6a93624653ef33ff70bbbfd4081c55e",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/ko.ts": {
+      "sha256": "8526e74e1ba2abf685c6c877ed0204927a8199f55e09ce5ec8786c19b89ca676",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/pt-BR.ts": {
+      "sha256": "1fb0fd54a1abf296439396b5121b7044e167c8001d6f7c878ace45251dd237e2",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/ru.ts": {
+      "sha256": "17d6e70c7fc74796c7ccef2391d5a8ce9bd8a8cdb85835f3f37860f06c0510d4",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/zh-Hant.ts": {
+      "sha256": "0efc3aa929d7a53e6a4c2a33380810914676cb893767d22aa35cfb2dd0fafa02",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/i18n/zh.ts": {
+      "sha256": "64f17ea616752a34593eda72e4cada120dc45a2aa018572c899f2c536450464c",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/pack-import.ts": {
+      "sha256": "486138ff20594890238d73bb1efd35506ac3b902aaa53280b4cab86da4cd34e1",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/packs.ts": {
+      "sha256": "98898d096298ebcdcf81630b639917ad8426124daa213eb4ff11e58fbe8bcada",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/script.ts": {
+      "sha256": "1035004e4c6e99730d316d6d27b4b9f52a16bcd152986fffb34e357d3d76d152",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/src/status.ts": {
+      "sha256": "63f072ac297c110c217a8b71eb4716e9904e0ee667d62a2ffcca477e07d6a128",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/body-host.js": {
+      "sha256": "07dc4071b87bd3184983ee519e520d8aa2fe2c86723c003ff0a54060d2c83d45",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/coo/coo.js": {
+      "sha256": "955730070ba32484484e2b580840b83cfea09c6ae4a5bed4f278d5c920d9ee97",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/coo/figure.js": {
+      "sha256": "80a881e3bd7872da65a2904ce27fb41b81b0197ffa4e77961a88e8176bc948bb",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/coo/figure.json": {
+      "sha256": "050944a4da40767d93a30a2ce3bd0de0b45d6ebe44b73122d5e8c6ab729e5e9b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/figure-frame.html": {
+      "sha256": "a81ffe0604e5d9c77e102863525019a548dd1419af4bbd161addfaa637091554",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/figure-frame.js": {
+      "sha256": "ef5c303ef4116bd4d57138c1c2bbc9b6c22e7cefa7d7247f3e7477d7e583aaf8",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/frame-loop.js": {
+      "sha256": "e6292647219715ae7d17e5762116db6bdd608f76ccddf66b845775dacfd1e156",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/de.js": {
+      "sha256": "41db113cbe6988af023fef6e839cb203dd1dbaf8e1c4f27d38b48d21d35a78f6",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/en.js": {
+      "sha256": "612fc65003ee3d1db8443d95964fccaf506254ec6833bdb61f9b7f1979161ba9",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/es-419.js": {
+      "sha256": "8292ef0aedc95c00716a53c01c2907da953557950bd3424b5e5db1d35c2044a2",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/fr.js": {
+      "sha256": "3699ea29ab6f3289a92cd905eef4808c1d3210c9ba605bc2a24eac9329720d4f",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/it.js": {
+      "sha256": "632c7e95c52699a17c1fa736fbf90a38f33bd33362f31053b642c2dabd91320f",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/ja.js": {
+      "sha256": "f246858b0aef92339bfd7e43e965d1440c41a4420133a347f6e23761e67bd1a5",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/ko.js": {
+      "sha256": "7080e07a67b660e8d708a037c9da63097b559a0aa8b90e6fdd881637a5067e5c",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/pt-BR.js": {
+      "sha256": "035c8d7a3ea9ed64c09df489c2b48d33eb0ab524e852fce0ab05424f7c18ea7e",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/ru.js": {
+      "sha256": "8920c5e9afbb9880fb30ce62726417a82aa55a35501ebc15ddfcb6855893281a",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/zh-Hant.js": {
+      "sha256": "33fb0149a081a4cb30a776fa4a87899ae9d324d22d09c979756f4b254bc7452b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n/zh.js": {
+      "sha256": "73102c15d8b08f397f75df26bf29d16cca0be0e572dc57735bfebddacfb3b2ad",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/i18n.js": {
+      "sha256": "f885012064a87e15b42f159012b1b66bf0a53f6140b509d5be3559718bda28d0",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/kit/body.js": {
+      "sha256": "006699706c924c1b23b2486a66b43e2954a3cdd334a03879366e9e5dfd4e7e26",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/kit/rig.js": {
+      "sha256": "9751ad311707423a0899c4f45a412d1496173fda7c0a1c694546125c4f6ad00b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/motion-frames.js": {
+      "sha256": "85af5142902b754be28d51cd52b14335e95314e40c77c35e8087af8ab3f3f07b",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/motion-level.js": {
+      "sha256": "5df5206386852577b669c31fba851d022ed328e03be1aaefbeb7494dddc91d6d",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/pet.css": {
+      "sha256": "856799adc9acd5a113852da1cd52f3bfd7c77411838a229104833893709ce532",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/sound.js": {
+      "sha256": "55928abf42c1ba2bd9c4ee00be3f86988b53a31b04a4deac471e6c915e8cabb7",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/stage.js": {
+      "sha256": "af2dd4e670627879e60a4f5946da0ff47113efbfcd2db2167e7a89d568493572",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/swap-motion.js": {
+      "sha256": "9bc77f08c74aa8acacb8c01fcd171ab0aa011aa80e12816b58e98cb7a47bff7d",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/packages/cortico-world-coopanion/web/ui.js": {
+      "sha256": "b26dc012ffd60e88ab8e4a5b6038a5917c1a93d57bebcd7f1dce66dbbe723362",
+      "source": "Coopanion"
+    },
+    "vendor/coopanion/vendor/cortico/LICENSE": {
+      "sha256": "b8b2d2aa3b247cd0862b19df2030545859223934a5cad7321fe6ec97eaea725d",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/REVISION": {
+      "sha256": "23310f42456dc9c834522aaf195deeb1f07114677c431569c2df581beafe39ec",
+      "source": "revision"
+    },
+    "vendor/coopanion/vendor/cortico/src/core/describe.ts": {
+      "sha256": "7389423894b4aed5085f4f5d91cfdbf0ef3d730ee0a4534d0b2222668926583e",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/core/language.ts": {
+      "sha256": "bfb75c307c2b9b0bacf27291a1a1a573932e069199fe34ade05f5a2749b9c935",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/link/body.ts": {
+      "sha256": "c62d76ca4d75dd0cf22d912e9fadec67b00e829bc1aa899fc5c8e22de684df54",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/link/declare.ts": {
+      "sha256": "517f15afbd3f4ee56f59fc7ee43a0c8798fb3a4ed63891c482c2f957e43ec756",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/link/peer.ts": {
+      "sha256": "d27cd3ec300d196959cedd57c313b29fa354ac0d77e87ba0a470e356480bc6e3",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/link/protocol.ts": {
+      "sha256": "61f5cddb34d9987f84f0a8d4871ffe5862e5ec4cab2ba5f6b79fc92da057f58b",
+      "source": "Cortico"
+    },
+    "vendor/coopanion/vendor/cortico/src/link/transport-ws.ts": {
+      "sha256": "86bc7db06989760be7edfc5cbd40fb41cc952dee2bea85d1f095d1579cf60f68",
+      "source": "Cortico"
+    },
+    "world/ENV_PROMPT.en.md": {
+      "sha256": "fb1f2d1ef9f6fff81bca2eb9d5f30176fca58c22dc7107c1a16be16e58f5da0c",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "5047e0fe8f2d4d008a1eea77110a370a0d3ae96aef674870dac981c4f14b995c"
+    },
+    "world/ENV_PROMPT.md": {
+      "sha256": "2a55acf012fb1fb81eb83e95a0fb8057b6c148055ec4e004d1f22beb842d43c7",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "8a0544ef323b59e9ea5af659fb3e454d64fbbc092ba52d9ba98a1bda8fc0be0e"
+    },
+    "world/conversation.ts": {
+      "sha256": "727eea7a57903cb31336d00cb36e6247e1eade638cca615bb229c2b2b7472070",
+      "source": "CooLink"
+    },
+    "world/index.ts": {
+      "sha256": "a270f2845eb30163f0512849e1ba1f935eea007be4220db37b121af8c293d81f",
+      "source": "CooLink"
+    },
+    "world/md.d.ts": {
+      "sha256": "caeef1ddba2990f2b33a0082339d23795b3b05e6802031048e0636a4a3a546f5",
+      "source": "CooLink"
+    },
+    "world/status.ts": {
+      "sha256": "caaa74ec6700cd01bef026ce66d0393932f47d8ec931a08000b6f9076900bb61",
+      "source": "CooLink"
+    },
+    "world/text.ts": {
+      "sha256": "a4e33953e21cd23a9336aa2cd063067fe04b2b7fb1bd4aaccf73a257984c2013",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "0073a769237536c40c71253efba3e61e6915a7db1b092961f0d6b2852a7bb0be"
+    },
+    "world/world.ts": {
+      "sha256": "da811e79792da4fdbac3f26257d76937a60a176832cf0dbf6a6cce2f8a5f77bc",
+      "source": "CooLink+Tina",
+      "upstreamSha256": "91b27e9cf5a77351c50e03063cccdfeeb357223a63b52ee1b69851b8ba5b6eea"
+    }
+  }
+}

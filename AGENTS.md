@@ -1,13 +1,12 @@
 # AGENTS.md
 
-Rules for working in this repository. Coopanion is a desktop app assembled from
+Rules for working in this repository. Tina Self Evolution is a desktop derivative of Coopanion assembled from
 [Cortico](vendor/cortico); [vendor/cortico/PHILOSOPHY.md](vendor/cortico/PHILOSOPHY.md) says what
 Cortico is, and [vendor/cortico/AGENTS.md](vendor/cortico/AGENTS.md) governs every change to
-Cortico itself. This file says how work in Coopanion is done. When a request conflicts with
+Cortico itself. This file describes the desktop development conventions. When a request conflicts with
 either, say so before building.
 
-Read vendor/cortico/PHILOSOPHY.md before starting any work here. The submodule is empty in a
-fresh clone or a new worktree until `git submodule update --init` runs.
+Read vendor/cortico/PHILOSOPHY.md before starting any work here. This distribution includes the pinned sources in Git. See `tina/locks/base.json` for the revision.
 
 ## 1. Design stance
 
@@ -32,7 +31,7 @@ given memory or handed context:
 | Coo's bot: its Persona, defaults and the self-descriptions it starts from | `packages/cortico-bot-coo/` | `bot-coo` |
 | Build, staging and packing | `scripts/`, `installer/`, `electron-builder.yml` | `scripts`, `installer` |
 | Telemetry service | `telemetry-server/` | `telemetry-server` |
-| Cortico | `vendor/cortico` (submodule) | `vendor` for a submodule bump |
+| Cortico | `vendor/cortico` (vendored source) | `vendor` for a framework update |
 
 The World, provider and bot packages are Cortico extensions: their tools, events, config keys, types
 and verbs follow vendor/cortico/AGENTS.md section 2. Chinese UI text keeps Core, Persona, Memory
@@ -43,7 +42,7 @@ is unavoidable.
 ## 3. Boundaries
 
 1. **Cortico changes go to Cortico.** `vendor/cortico` is never patched in place. A change the
-   settings window or a package needs from Cortico is a Cortico pull request; the submodule then
+   settings window or a package needs from Cortico is a Cortico pull request; the vendored snapshot then
    moves to a Cortico commit on its main branch.
 2. **The settings window uses Core through the WebUI HTTP API only.** It depends on nothing of
    Cortico's own WebUI (its pages, DOM, class names or `src/web/client/` modules) and takes types
@@ -51,7 +50,7 @@ is unavoidable.
    routes listed in Cortico's `docs/webui.md` and the panel contract; when they need more, that is a
    Cortico issue. `console/advanced/` is the one exception: its pages may call Cortico's internal
    routes. `tests/console-api.test.ts` locks the shape of every route the window calls, the internal
-   ones apart, so a submodule bump that changes one fails the tests.
+   ones apart, so a framework update that changes one fails the tests.
 3. **Vendor quirks stay in provider-coo.** How one model service deviates from its protocol is
    handled in `packages/cortico-provider-coo`, keyed by its base URL, and never in Cortico.
 4. **Text for the model and text for people are separate.** What Coo reads lives in each
@@ -136,7 +135,7 @@ keep it; the checklist still applies to what they say.
 
 - Before every commit: `pnpm run test`, `pnpm run test:worlds`, `pnpm run typecheck`,
   `pnpm run typecheck:web` and `pnpm run typecheck:worlds`, the same checks CI runs.
-- `pnpm run build:cortico` after changing `console/` or the submodule; reopen the settings window
+- `pnpm run build:cortico` after changing `console/` or the framework snapshot; reopen the settings window
   (`build/console`) or restart the app (`build/cortico`) afterwards.
 - Never verify against the operator's installed app or its data, and leave it running. Use tests,
   a script under `scratch/`, or `pnpm run dev` with `CORTICO_COMPANION_DATA` pointing at an empty
@@ -186,7 +185,7 @@ Commits made before this rule do not follow it and are not rewritten.
 | `perf` | measured; the body carries the before and the after |
 | `docs` | `docs/`, a README, AGENTS.md, or comments alone |
 | `test` | tests alone |
-| `build` | package.json, the lockfile, tsconfig, bundling, a submodule bump |
+| `build` | package.json, the lockfile, tsconfig, bundling, a framework update |
 | `ci` | `.github/` |
 | `release` | a version bump with its release notes |
 | `chore` | what the list above misses and a reader needs nothing from; rare |

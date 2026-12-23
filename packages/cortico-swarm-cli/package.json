@@ -1,0 +1,61 @@
+{
+  "name": "cortico-swarm-cli",
+  "version": "3.5.1",
+  "license": "MIT",
+  "type": "module",
+  "description": "零依赖跨平台 Cortico 多流蜂群脚手架与编排 CLI：支持主脑+双副流+Self-Mem+Self-Evo 一键拉起、进程树管理、worktree 隔离与本地只读舰队看板。",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./platform": "./src/platform.mjs",
+    "./schema": "./src/schema.mjs",
+    "./process-tree": "./src/process-tree.mjs",
+    "./worktree": "./src/worktree.mjs",
+    "./board": "./src/board.mjs",
+    "./board-html": "./src/board-html.mjs",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "cortico-swarm": "./bin/cortico-swarm.mjs"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "keywords": [
+    "cortico",
+    "cortico-swarm",
+    "multi-stream",
+    "peer-stream",
+    "self-evolution",
+    "worktree"
+  ],
+  "files": [
+    "bin",
+    "src",
+    "presets",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "lint": "node -e \"import('./src/schema.mjs').then((m) => m.validateBuiltInPresets())\"",
+    "prepack": "node -e \"import('./src/schema.mjs').then((m) => m.validateBuiltInPresets())\""
+  },
+  "dependencies": {},
+  "author": "rtmhjx (https://github.com/rtmhjx)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "directory": "packages/cortico-swarm-cli"
+  },
+  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+  }
+}

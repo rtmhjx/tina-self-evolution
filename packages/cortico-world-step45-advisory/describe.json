@@ -1,0 +1,89 @@
+{
+  "tools": [
+    {
+      "name": "step45_brief",
+      "description": "Build a compact Step 4/5 candidate improvement brief from aggregated counters without echoing raw receipts.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stats": {
+            "type": "object",
+            "description": "Aggregated summary/repairLoop/waste counters."
+          }
+        },
+        "required": ["stats"]
+      },
+      "tags": ["read"],
+      "summary": {
+        "zh": "基于聚合计数生成精简改善简报，空窗返回 null，不回显原文。",
+        "en": "Build a compact candidate improvement brief from aggregated counters without echoing raw receipts."
+      }
+    },
+    {
+      "name": "step45_route",
+      "description": "Return non-blocking advisory routing action for chronological job events.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "type": "array",
+            "description": "Chronological job event objects."
+          }
+        },
+        "required": ["events"]
+      },
+      "tags": ["read"],
+      "summary": {
+        "zh": "按任务事件时间序给出只读路由建议（blocking=false）。",
+        "en": "Return non-blocking advisory routing action for chronological job events."
+      }
+    },
+    {
+      "name": "step45_measure",
+      "description": "Evaluate candidate metrics against baseline and return observe, withdraw, or request-review (human gate).",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "taskId": { "type": "string" },
+          "digest": { "type": "string" },
+          "topic": { "type": "string" },
+          "baseCalls": { "type": "number" },
+          "baseHits": { "type": "number" },
+          "baseFailures": { "type": "number" },
+          "calls": { "type": "number" },
+          "hours": { "type": "number" },
+          "hits": { "type": "number" },
+          "failures": { "type": "number" },
+          "minCalls": { "type": "number" },
+          "minHours": { "type": "number" }
+        },
+        "required": ["taskId", "digest", "topic", "baseCalls", "baseHits", "baseFailures", "calls", "hours", "hits", "failures"]
+      },
+      "tags": ["read"],
+      "summary": {
+        "zh": "评估候选指标相对基线的变化，返回 observe、withdraw 或需人工审核的 request-review。",
+        "en": "Evaluate candidate metrics against baseline and return observe, withdraw, or request-review (human gate)."
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "step45.started",
+      "description": {
+        "zh": "Step 4/5 只读建议 World 已挂载。",
+        "en": "Step 4/5 read-only advisory World mounted."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "key": "worlds.step45.envPrompt",
+      "title": "Step 4/5 · Advisory",
+      "role": "envPrompt",
+      "content": "Step 4/5 advisory world (read-only by default). Use `step45_brief` to summarize candidate improvement signals from telemetry counters without echoing raw receipts, `step45_route` for non-blocking advisory actions, and `step45_measure` to evaluate candidate metrics against a baseline before requesting human review."
+    }
+  ]
+}

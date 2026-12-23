@@ -1,6 +1,6 @@
 # 匿名使用统计（`core/telemetry.ts`）
 
-从 v0.1.10 起，Coopanion 会向项目自己的服务器 `https://survey.palailab.org` 发送匿名使用统计，用来了解有多少人在用、用得多久、哪些功能有人用。本页列出发送的全部字段。客户端代码在 [`core/telemetry.ts`](../core/telemetry.ts)，服务端代码在 [`telemetry-server/`](../telemetry-server/)。
+Tina Self Evolution 首次启动时将 `companion.telemetry` 设为 `false`。只有你在「习惯」页手动选择发送匿名统计，才会按下列 Coopanion 上游格式向 `https://survey.palailab.org` 发送数据。源代码见 [core/telemetry.ts](../core/telemetry.ts)。新项目不会导入原来的统计设置。
 
 **关掉**：设置窗口「习惯」页「通用」一节的「使用统计」，取消勾选「发送匿名使用统计」。关掉时会发最后一条 `telemetry_disabled`，没发出去的记录随即清空，之后不再计数也不再发送。重新勾上后沿用原来的安装编号。
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { mountRelease } from '../console/features/release.ts';
+import { isNewer, mountRelease } from '../console/features/release.ts';
 import { S } from '../console/features/strings.ts';
 
 /** The preload's bridge in a build that updates itself (app/settings-preload.cjs), driven by the test. */
@@ -14,6 +14,20 @@ function updater(first) {
 }
 
 afterEach(() => { delete window.coopanionUpdate; document.body.replaceChildren(); });
+
+describe('Tina release tags', () => {
+  it('orders numeric revisions, then the stable release, then the next patch', () => {
+    const tags = ['0.2.30-tina.1', '0.2.30-tina.2', '0.2.30-tina.10', '0.2.30', '0.2.31-tina.1', '0.2.31'];
+    for (const [i, current] of tags.entries()) {
+      for (const [j, tag] of tags.entries()) expect(isNewer('v' + tag, current)).toBe(j > i);
+    }
+  });
+  it('ignores unknown prereleases and malformed numbers', () => {
+    for (const tag of ['next', 'v0.2.31-beta.1', '0.3.0-tina.01', '0.3.0-tina.x', 'v0.3.0-tina.9007199254740992']) {
+      expect(isNewer(tag, '0.2.30-tina.1')).toBe(false);
+    }
+  });
+});
 
 describe('the version line of a build that updates itself', () => {
   it('shows the updater\'s step in place of a download link, and a link to the releases only once a download failed', () => {

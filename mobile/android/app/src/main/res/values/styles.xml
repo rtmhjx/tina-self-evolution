@@ -1,0 +1,32 @@
+<resources>
+    <style name="LaunchTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/coo_startup_background</item>
+        <item name="android:statusBarColor">#081624</item>
+        <item name="android:navigationBarColor">#081624</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#2FD59B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#121312</item>
+        <item name="android:navigationBarColor">#121312</item>
+        <item name="android:windowBackground">#121312</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="AppThemeLight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#236A52</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F8FAF3</item>
+        <item name="android:navigationBarColor">#F8FAF3</item>
+        <item name="android:windowBackground">#F8FAF3</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="TransparentActivity" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

@@ -1,0 +1,85 @@
+{
+  "name": "cortico-world-hot-change",
+  "version": "0.1.6",
+  "type": "module",
+  "description": "World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。",
+  "main": "./src/world.mjs",
+  "exports": {
+    ".": "./src/world.mjs",
+    "./manager": "./src/manager.mjs",
+    "./subprocess": "./src/subprocess-host.mjs",
+    "./experience-cards": "./src/experience-cards.mjs",
+    "./rules-store": "./src/rules-store.mjs",
+    "./discovery": "./src/discovery.mjs",
+    "./package.json": "./package.json",
+    "./market": "./src/market.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "hot-change",
+    "hot-load",
+    "dynamic-world",
+    "kv-cache",
+    "experience-card"
+  ],
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "World扩展自由热加载",
+    "describe": "describe.json",
+    "webUiClient": "dist/webui.js",
+    "webUiStyle": "dist/webui.css",
+    "tags": [
+      "internal-state"
+    ],
+    "locales": {
+      "zh": {
+        "displayName": "World扩展自由热加载",
+        "description": "World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。"
+      },
+      "en": {
+        "displayName": "Hot World Change",
+        "description": "On-demand Cortico World hot-loading bridge with visual WebUI rules & runtime panels, per-World idle TTL, zero-restart hot reload, subprocess isolation, and Experience Cards."
+      }
+    },
+    "icon": "assets/icon.png"
+  },
+  "files": [
+    "src",
+    "dist",
+    "experience-cards",
+    "examples",
+    "scripts",
+    "ENV_PROMPT.md",
+    "describe.json",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "assets"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "describe": "node scripts/gen-describe.mjs",
+    "describe:check": "node scripts/gen-describe.mjs --check",
+    "prepack": "npm run describe:check"
+  },
+  "license": "MIT",
+  "author": "rtmhjx (https://github.com/rtmhjx)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/cortico-world-hot-change.git"
+  },
+  "homepage": "https://github.com/rtmhjx/cortico-world-hot-change#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/cortico-world-hot-change/issues"
+  }
+}

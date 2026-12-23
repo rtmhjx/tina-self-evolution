@@ -1,11 +1,17 @@
 // Hashes the final Windows payload, including the executable after resource editing.
 const { createHash } = require('node:crypto');
-const { readFileSync, readdirSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 module.exports = ({ appOutDir, electronPlatformName, targets }) => {
   if (electronPlatformName !== 'win32' || !targets.some(({ name }) => name === 'nsis')) return;
 
+  // electron-builder leaves the version marker in its staging directory for a cached Electron zip.
+  // Drop the pinned runtime's marker here so the uninstaller never owns a generic file named "version".
+  const marker = join(appOutDir, 'version');
+  if (existsSync(marker) && readFileSync(marker, 'utf8').trim() === require('../package.json').devDependencies.electron) {
+    unlinkSync(marker);
+  }
   const ownership = readFileSync(join(__dirname, '..', 'installer', 'program-files.nsh'), 'utf8');
   const owned = new Set([...ownership.matchAll(/^\s+!insertmacro \$\{OP\} "([^"]+)"$/gm)].map((match) => match[1]));
   const manifest = new Map();
@@ -21,9 +27,11 @@ module.exports = ({ appOutDir, electronPlatformName, targets }) => {
   }
   collect(appOutDir, '');
   for (const required of [
-    'Coopanion.exe',
+    'Tina Self Evolution.exe',
+    'tina-swarm.cmd',
     'resources\\app-update.yml',
     'resources\\app\\core\\boot.ts',
+    'resources\\app\\scripts\\swarm.mjs',
     'resources\\app\\node_modules\\tsx\\dist\\loader.mjs',
   ]) {
     if (!manifest.has(required)) throw new Error(`Missing installer payload entry: ${required}`);

@@ -1,0 +1,33 @@
+{
+  "name": "cortico-world-milkcoo-app",
+  "version": "0.6.0-beta.1",
+  "url": "https://registry.npmjs.org/cortico-world-milkcoo-app/-/cortico-world-milkcoo-app-0.6.0-beta.1.tgz",
+  "integrity": "sha512-ablm6IT8Cz6IVOnCSH3HUnvAagECRNcD1AvcUTYJp0rnyz20iuZusbZ/jUhy9x5XdEFBfFhdnckzP4kPvysltQ==",
+  "assets": [
+    {
+      "path": "client/CooDock-0.6.0-beta.1-companion-debug.apk",
+      "size": 15968322,
+      "sha256": "ecb82a431eb7977e7ba3e18da8956b1558c1e86e3cf1a358ffe77239efb5f0e5"
+    },
+    {
+      "path": "client/CooDock-0.6.0-beta.1-workbench-debug.apk",
+      "size": 84315525,
+      "sha256": "f7f5d9631e577b0caf51458ea71f08950735be692be755c5fcb25ae172c0d46c"
+    },
+    {
+      "path": "client/Starpost.apk",
+      "size": 14397159,
+      "sha256": "9a12d726da5c185b5f078dfe073556834b1df02cf497b036df28d20d525069c5"
+    },
+    {
+      "path": "client/MilkCoo-unsigned-0.2.2.ipa",
+      "size": 1581327,
+      "sha256": "da46ba273dd6364861b9432bf293344bafbc64860783e4581d302bb2733bd6a7"
+    },
+    {
+      "path": "client/MilkCoo-iOS-0.2.2-source.zip",
+      "size": 365403,
+      "sha256": "32b18ef65c7652d23a77122b641b77d3334e89beb41e4e35fbf1e9eaac5b4cab"
+    }
+  ]
+}

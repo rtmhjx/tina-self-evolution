@@ -1,0 +1,10 @@
+.DS_Store
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.app/
+*.mobileprovision
+*.p12
+*.p8
+*.log

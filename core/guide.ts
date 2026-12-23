@@ -7,8 +7,8 @@
  *    language in force is picked (the system's on a first start); the rest speaks the one picked;
  * 1. hello, what to call the person (the desktop-pet World's `user`), and where they heard of
  *    Coopanion (for the usage statistics; one of the buttons skips it);
- * 2. who Coo is, while its self-description is still one the app ships (the bot package's PERSONAS, the whale's on the
- *    GitHub build only): each card dresses Coo in its colours while it is picked and has Coo say a line in that
+ * 2. who Coo is, while its self-description is still one the app ships (the bot package's PERSONAS, limited to available
+ *    figure packs): each card dresses Coo in its colours while it is picked and has Coo say a line in that
  *    voice; the pick becomes the self-description (the prefix is reloaded) and the look, which the dressing page changes later;
  * 3. how lively to be (`roam`): while the cards are up Coo shows each one, standing still,
  *    strolling, or running back and forth;
@@ -121,7 +121,7 @@ export interface GuideDeps {
   language: () => Language;
   /** Coo's workspace, where the persona picked is written. */
   workspace: string;
-  /** The whale's persona is offered (the GitHub build). */
+  /** The channel permits the whale and its pack is present. */
   whale: boolean;
   /** The language of the record's own words (who said a line, a close, a key typed in); Chinese when absent. */
   modelLanguage?: () => ModelLanguage;

@@ -14,7 +14,7 @@ import { fold, measureReflow, motionLevel } from '../../../base/motion.ts';
 import { matchRanges, matchRank, prepareFields, searchTerms, type MatchRank, type PreparedFields } from './search.ts';
 import { hideTip, showTip } from '../../../base/ui/tip.ts';
 import { extensionForWorld } from '../worlds/library.ts';
-import { BUILTIN_PACKAGES, isBuiltinPackage } from '../../../../core/builtin-list.ts';
+import { APP_PACKAGES, isBuiltinPackage } from '../../../../core/builtin-list.ts';
 
 /** 扩展类别。与 `ExtensionKind` 同形;这一页只用它分组与选关键字。 */
 export type ExtensionKindView = 'world' | 'provider' | 'bot';
@@ -440,7 +440,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
  */
 export function withBuiltinPackages(items: readonly ExtensionView[]): ExtensionView[] {
   let listed = items.map(item => isBuiltinPackage(item.name) ? { ...item, builtin: true } : item);
-  for (const pkg of BUILTIN_PACKAGES) {
+  for (const pkg of APP_PACKAGES) {
     const own = `builtin:${pkg.kind}:${pkg.id}`;
     if (listed.some(item => item.name === own)) listed = listed.filter(item => item.name !== pkg.name).map(item => item.name === own ? { ...item, name: pkg.name } : item);
   }

@@ -1,0 +1,104 @@
+{
+  "tools": [
+    {
+      "name": "coodock_use",
+      "tags": [
+        "flow"
+      ],
+      "description": "使用 CooDock。reply 的 JSON 参数含 device_id、in_reply_to 和 text 或 handle；其他操作用 help 查参数。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "help",
+              "reply",
+              "screen",
+              "camera",
+              "camera_say",
+              "camera_control",
+              "room_read",
+              "room_post",
+              "room_sticker_read",
+              "room_sticker_save",
+              "stickers",
+              "devices",
+              "status",
+              "device_request",
+              "device_result",
+              "pet_interrupt"
+            ]
+          },
+          "argsJson": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "参数 JSON 对象，无参数填 {}。help 可填 {\"action\":\"room_read\"}。"
+          }
+        },
+        "required": [
+          "action",
+          "argsJson"
+        ]
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "coo_mobile.message",
+      "description": {
+        "zh": "手机原始输入和可选媒体，保留设备与消息来源。",
+        "en": "Original phone input and optional media with device identity."
+      },
+      "trigger": "flush"
+    },
+    {
+      "type": "coo_mobile.pet_touch",
+      "description": {
+        "zh": "手机上的实际桌宠互动。",
+        "en": "A real touch on the phone pet."
+      },
+      "trigger": "piggyback"
+    },
+    {
+      "type": "coo_mobile.pet_control",
+      "description": {
+        "zh": "Cortico 明确请求中断指定手机的桌宠动作。",
+        "en": "An explicit Cortico request to interrupt a specific phone pet."
+      }
+    },
+    {
+      "type": "coo_mobile.screen",
+      "description": {
+        "zh": "用户开启主动查看时的手机屏幕画面。",
+        "en": "Phone screen frame when proactive viewing is enabled."
+      },
+      "trigger": "flush"
+    },
+    {
+      "type": "coo_mobile.camera",
+      "description": {
+        "zh": "用户开启主动观察时的手机摄像头画面。",
+        "en": "Phone camera frame when proactive viewing is enabled."
+      },
+      "trigger": "flush"
+    },
+    {
+      "type": "coo_mobile.world_chat",
+      "description": {
+        "zh": "主动开启收听后的公开世界群聊，外部参与者内容。",
+        "en": "External public-room participant messages after owner opt-in."
+      },
+      "trigger": "piggyback"
+    }
+  ],
+  "prompts": [
+    {
+      "key": "worlds.milkcoo-app.envPrompt",
+      "title": "移动前端coodock",
+      "role": "envPrompt",
+      "content": "手机私聊用 coodock_use 的 reply 回应，照抄事件的 device_id，用 message_id 填 in_reply_to；文本填 text，已有 log: 或 mem: 附件填 handle，也可在正文用 [表情包:文件名]。手机触碰是真实互动，可结合语境回应。屏幕和相机仅在用户开启时查看，注明采集时间。群聊是公开内容，须有用户授权才发言，私聊和记忆留在各自通道。公开发言状态未知时，沿用原 client_id 和内容核对或重试。不熟悉的操作先用 help 查所需参数，也可以保持安静。\n"
+    }
+  ]
+}

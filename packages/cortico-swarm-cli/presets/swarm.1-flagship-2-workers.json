@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "presetId": "1-flagship-2-workers",
+  "title": "1 Flagship + 2 Cheaper Workers + Self-Evo + Self-Mem",
+  "description": "Privacy-free default swarm fleet: 1 strong flagship brain + 2 bounded loopback worker streams with Self-Evo guardrails and Self-Mem WAL recall.",
+  "security": {
+    "bindHost": "127.0.0.1",
+    "requireLoopback": true,
+    "defaultMaxConcurrentNodes": 3,
+    "workerAllowSelfPatch": false,
+    "workerRounds": {
+      "soft": 24,
+      "hard": 30
+    }
+  },
+  "ports": {
+    "basePort": 4310,
+    "offsets": {
+      "selfMem": 0,
+      "flagshipWeb": 10,
+      "flagshipCallback": 11,
+      "workerPeerBase": 21,
+      "workerWebBase": 31
+    }
+  },
+  "selfMem": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "ledgerMode": "wal",
+    "tokenFile": ".secrets/self-mem.token",
+    "tokenEnv": "SELF_MEM_TOKEN"
+  },
+  "selfEvo": {
+    "enabled": true,
+    "flagshipMode": "active",
+    "workerMode": "shadow",
+    "maxTokensPerSession": 2400,
+    "maxCardsPerRound": 2
+  },
+  "flagship": {
+    "id": "flagship",
+    "role": "flagship",
+    "tier": "strong",
+    "provider": "openai-compatible",
+    "apiKeyEnv": "OPENAI_API_KEY",
+    "model": "gpt-4.1",
+    "allowSelfPatch": true,
+    "rounds": {
+      "soft": 48,
+      "hard": 64
+    }
+  },
+  "workerTemplates": [
+    {
+      "suffix": "a",
+      "aliases": ["a", "alpha"],
+      "tier": "cheap",
+      "provider": "deepseek",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "model": "deepseek-chat",
+      "allowSelfPatch": false,
+      "rounds": {
+        "soft": 24,
+        "hard": 30
+      },
+      "selfEvoMode": "shadow"
+    },
+    {
+      "suffix": "b",
+      "aliases": ["b", "beta"],
+      "tier": "cheap",
+      "provider": "gemini",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "model": "gemini-2.5-flash",
+      "allowSelfPatch": false,
+      "rounds": {
+        "soft": 24,
+        "hard": 30
+      },
+      "selfEvoMode": "shadow"
+    }
+  ],
+  "providers": {
+    "openai-compatible": {
+      "kind": "openai-responses",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY"
+    },
+    "gemini": {
+      "kind": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "apiKeyEnv": "GEMINI_API_KEY"
+    },
+    "deepseek": {
+      "kind": "openai-compatible",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "DEEPSEEK_API_KEY"
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "version": "0.2.2",
+  "title": "奶coo 使用指南",
+  "subtitle": "让手机连上你的 Coo。一步一步来。",
+  "intro": "这是一份苹果端的操作示意，图示不是真机截图。部分功能仍需苹果设备编译和实机验证。",
+  "chapters": [
+    {
+      "id": "connection", "number": "01", "title": "第一次连接", "subtitle": "先让手机找到你的 Coo", "icon": "link",
+      "scene": [{"icon":"computer","label":"运行 Coo 的主机"},{"icon":"qr","label":"一次性连接码"},{"icon":"phone","label":"奶coo"}],
+      "screen": {"title":"连接 Coo", "rows":[{"label":"扫描连接码","kind":"action"},{"label":"主机地址","kind":"field"},{"label":"一次性连接码","kind":"field"},{"label":"连接","kind":"action"}]},
+      "steps": [
+        {"title":"准备主机", "detail":"在电脑或服务器启动 Coo，安装并启用“本地奶coo” World。手机与主机要能互相访问；局域网使用时通常连接同一网络。"},
+        {"title":"生成连接码", "detail":"打开主机 Coo 的扩展页面，在本地奶coo 里选择“苹果设备扫码连接”。二维码和连接码有时效，过期后重新生成。"},
+        {"title":"在手机连接", "detail":"打开奶coo 侧边栏的“连接 Coo”，点“扫描连接码”并允许相机。也可以填写主机地址和一次性连接码，点击“连接”。"},
+        {"title":"确认状态", "detail":"页面显示“已连接 Coo”后，回到“对话”发送一句测试消息；连接成功不等于 Coo 已回复。"}
+      ],
+      "notes": ["局域网首次连接时，iOS 可能询问是否允许访问本地网络，请按需要在系统设置中允许。", "连接码不要分享给陌生人。跨公网访问应先配置 HTTPS 或可信 VPN。", "图片、语音、视频和文件需要主机具备对应能力；视频和文件需要本地奶coo 0.3.24 或更新版本。"],
+      "button": "前往连接 Coo", "page": "connection"
+    },
+    {
+      "id": "chat", "number": "02", "title": "对话与附件", "subtitle": "文字、照片、语音和文件", "icon": "chat",
+      "scene": [{"icon":"chat","label":"输入消息"},{"icon":"media","label":"选择附件"},{"icon":"send","label":"确认发送"}],
+      "screen": {"title":"对话", "rows":[{"label":"对话消息与小人","kind":"text"},{"label":"相册 · 拍照 · 录音 · 文件","kind":"action"},{"label":"说点什么…","kind":"field"},{"label":"向上箭头：发送","kind":"action"}]},
+      "steps": [
+        {"title":"发送文字", "detail":"在“对话”底部输入文字，点向上箭头。消息会先保存到本机待发队列，再尝试交给主机。"},
+        {"title":"发送照片", "detail":"点“相册”选图，或点“拍照”使用相机；准备好后在输入区上方点“发送”，也可以取消。"},
+        {"title":"发送语音和文件", "detail":"点“录音”完成录制并发送；点“文件”选择普通文件或短视频。文件入口不可用时，先检查主机版本。单个附件上限为 8 MiB。"},
+        {"title":"看懂发送状态", "detail":"“等待发送”表示还在本机队列；“主机已接收”表示主机收到；“已进入 Coo”表示消息进入对话，并不代表已经生成回复。"}
+      ],
+      "notes": ["图片会在对话里预览，语音可点击播放；视频和其他附件的可用打开方式由系统决定。", "离线期间应用可能暂存待发消息；重新打开应用并连上主机后再观察状态。", "首次使用相机或麦克风时，按系统提示授予对应权限。"],
+      "button": "前往对话", "page": "chat"
+    },
+    {
+      "id": "pet", "number": "03", "title": "对话里的小人", "subtitle": "让 Coo 的角色一起出现", "icon": "pet",
+      "scene": [{"icon":"computer","label":"主机桌宠"},{"icon":"sync","label":"读取角色与状态"},{"icon":"pet","label":"对话页小人"}],
+      "screen": {"title":"对话", "rows":[{"label":"小人显示区域","kind":"text"},{"label":"聊天消息","kind":"text"},{"label":"显示小人 / 隐藏小人","kind":"action"},{"label":"说点什么…","kind":"field"}]},
+      "steps": [
+        {"title":"先在主机准备", "detail":"在 Coo 主机启用并配置桌宠 World，再让手机连接这台主机。"},
+        {"title":"显示或隐藏", "detail":"回到“对话”，在输入区上方横向滑动工具栏，点“显示小人”或“隐藏小人”。"},
+        {"title":"互动与同步", "detail":"小人出现在应用内的对话页，可尝试点击互动；外观和状态来自所连主机，位置由手机单独处理。具体角色兼容性需要实机验证。"}
+      ],
+      "notes": ["苹果端的小人目前只在应用内展示，不是可覆盖其他应用的系统悬浮窗。", "如果看不到小人，先检查主机桌宠、手机连接，以及是否不小心点了“隐藏小人”。"],
+      "button": "前往对话", "page": "chat"
+    },
+    {
+      "id": "camera", "number": "04", "title": "摄像头观察", "subtitle": "自己决定何时让 Coo 看", "icon": "camera",
+      "scene": [{"icon":"camera","label":"允许相机"},{"icon":"sliders","label":"画质与频率"},{"icon":"eye","label":"开启观察"}],
+      "screen": {"title":"摄像头观察", "rows":[{"label":"相机预览","kind":"text"},{"label":"开启摄像头观察 / 停止观察","kind":"action"},{"label":"画质 · 间隔","kind":"field"},{"label":"允许 Coo 主动回应","kind":"toggle"}]},
+      "steps": [
+        {"title":"打开观察页", "detail":"在侧边栏点“摄像头观察”，确认连接正常，点击“开启摄像头观察”，按系统提示允许相机。"},
+        {"title":"选择镜头与频率", "detail":"观察开启后可切换前后摄。选择省流、均衡或清晰画质，调整采样间隔；可设置画面变化检测和是否允许 Coo 主动回应。"},
+        {"title":"应用或停止", "detail":"观察期间修改设置后点“应用设置”。点“停止观察”结束；离开页面或应用进入后台也会停止。"}
+      ],
+      "notes": ["这是一帧一帧提供画面的观察通道，不是连续双向视频通话。", "能否理解图片还取决于主机和模型；画质、间隔会影响流量、响应速度与模型消耗。"],
+      "button": "前往摄像头观察", "page": "camera"
+    },
+    {
+      "id": "worlds", "number": "05", "title": "查看 World", "subtitle": "扩展让 Coo 拥有不同能力", "icon": "world",
+      "scene": [{"icon":"world","label":"我的 World"},{"icon":"search","label":"查看详情"},{"icon":"computer","label":"在主机安装"}],
+      "screen": {"title":"World 扩展", "rows":[{"label":"我的 World / 扩展市场","kind":"action"},{"label":"搜索 World","kind":"field"},{"label":"刷新","kind":"action"},{"label":"点条目查看详情","kind":"text"}]},
+      "steps": [
+        {"title":"查看已安装扩展", "detail":"打开“World 扩展”，在“我的 World”查看名称和状态，点条目查看详情。"},
+        {"title":"浏览扩展市场", "detail":"切换到“扩展市场”搜索并查看介绍；若显示部分结果，说明本次市场结果不完整。"},
+        {"title":"安装或启停", "detail":"当前苹果端提供查看与提醒设置；World 的安装、启停仍需在主机 Coo 操作。"}
+      ],
+      "notes": ["如果列表空白或读取失败，先检查手机连接和主机上的本地奶coo World。"],
+      "button": "前往 World 扩展", "page": "worlds"
+    },
+    {
+      "id": "events", "number": "06", "title": "事件与提醒", "subtitle": "知道发生了什么，也决定怎样提醒", "icon": "bell",
+      "scene": [{"icon":"world","label":"主机上的事件"},{"icon":"list","label":"事件记录"},{"icon":"bell","label":"按来源提醒"}],
+      "screen": {"title":"World 提醒", "rows":[{"label":"允许系统通知","kind":"action"},{"label":"允许该来源提醒","kind":"toggle"},{"label":"小人气泡 · 系统通知","kind":"toggle"},{"label":"按重要通知展示","kind":"toggle"}]},
+      "steps": [
+        {"title":"查看事件", "detail":"打开“事件”，可按时间查看从主机同步到手机的记录；点条目查看原始事件。记录事件不等于自动把它作为一条新消息发给 Coo。"},
+        {"title":"调整提醒", "detail":"打开“World 提醒”，先按需要允许系统通知，再分别设置每个来源的小人气泡、系统通知、普通事件提醒和重要展示。"},
+        {"title":"理解运行范围", "detail":"当前手机端以前台同步为主。应用在后台时不能保证及时接收，尚未接入远程推送；历史事件不会重新逐条提醒。"}
+      ],
+      "notes": ["通知栏、横幅及锁屏能否显示，还由 iOS 的通知权限和系统设置决定。", "来源列表需要先从主机读取 World 或同步事件。"],
+      "button": "前往提醒设置", "page": "alerts"
+    },
+    {
+      "id": "model", "number": "07", "title": "模型与思考", "subtitle": "选择主机已配置的模型", "icon": "sliders",
+      "scene": [{"icon":"computer","label":"主机已配置"},{"icon":"sliders","label":"选择模型"},{"icon":"check","label":"应用并读取"}],
+      "screen": {"title":"模型与思考", "rows":[{"label":"读取当前配置","kind":"action"},{"label":"连接 · 模型名称","kind":"field"},{"label":"思考强度","kind":"field"},{"label":"应用到 Coo","kind":"action"}]},
+      "steps": [
+        {"title":"读取现有配置", "detail":"打开“模型与思考”，等待当前配置读取完成；也可点“读取当前配置”。"},
+        {"title":"选择并应用", "detail":"选择已准备好的连接、模型和可用思考强度，点击“应用到 Coo”。页面会重新读取配置。"}
+      ],
+      "notes": ["这会修改已连接主机的 Coo 配置，可能影响使用同一主机的其他窗口。", "模型声明支持图片并不保证每次都能正确理解，实际效果需验证。"],
+      "button": "前往模型设置", "page": "model"
+    },
+    {
+      "id": "diagnostics", "number": "08", "title": "查看与分享日志", "subtitle": "发现问题时，先看看再提交", "icon": "document",
+      "scene": [{"icon":"list","label":"选择记录"},{"icon":"eye","label":"预览明文"},{"icon":"share","label":"自行分享"}],
+      "screen": {"title":"诊断日志", "rows":[{"label":"选择记录","kind":"field"},{"label":"刷新预览","kind":"action"},{"label":"分享明文日志","kind":"action"},{"label":"日志内容预览","kind":"text"}]},
+      "steps": [
+        {"title":"复现问题", "detail":"尽量记录你做了什么，以及发生问题的大致时间。"},
+        {"title":"打开日志", "detail":"进入“诊断日志”，选择对应时间的记录，点“刷新预览”。如果应用闪退后重启，请选择闪退前那次运行的记录。"},
+        {"title":"看过再分享", "detail":"先阅读页面中的明文，再点“分享明文日志”，自行选择分享方式。导出前会读回核对快照；应用不会自动提交。"},
+        {"title":"补充描述", "detail":"告诉开发者手机型号、操作步骤、实际结果和期望结果；折叠屏请注明内屏或外屏。"}
+      ],
+      "notes": ["日志记录时间、版本、界面尺寸、连接结果、错误代码及媒体大小；不记录聊天正文、媒体内容、地址、连接码或密钥。", "日志从安装此功能后开始记录，不能补回旧版本未记录的内容。诊断日志不能代替系统崩溃报告。"],
+      "button": "前往诊断日志", "page": "diagnostics"
+    },
+    {
+      "id": "help", "number": "09", "title": "遇到问题", "subtitle": "先检查这几处", "icon": "question",
+      "scene": [{"icon":"link","label":"检查连接"},{"icon":"sliders","label":"检查权限"},{"icon":"document","label":"查看日志"}],
+      "screen": {"title":"侧边栏", "rows":[{"label":"连接 Coo","kind":"action"},{"label":"使用指南","kind":"action"},{"label":"诊断日志","kind":"action"}]},
+      "steps": [
+        {"title":"连不上主机", "detail":"确认 Coo 和本地奶coo World 正在运行，手机与主机网络互通，本地网络权限已允许；连接码过期时重新生成。"},
+        {"title":"发了消息没有回复", "detail":"先看消息状态，确认它是否已进入 Coo；再检查主机模型配置与网络。主机收到消息并不等于模型已完成回复。"},
+        {"title":"看不到小人或附件", "detail":"确认对应 World 已启用，手机端没有隐藏小人，主机支持该附件类型，并检查系统相机、麦克风或相册权限。"},
+        {"title":"仍然无法解决", "detail":"按“查看与分享日志”的步骤预览并提交记录，再附上操作步骤和你看到的现象。"}
+      ],
+      "notes": ["删除应用会删除其本机应用数据；需要保留对话或日志时，请先备份。", "目前这是源码候选功能说明；具体表现要以完成苹果设备编译和实机测试后的版本为准。"],
+      "button": "前往诊断日志", "page": "diagnostics"
+    }
+  ]
+}

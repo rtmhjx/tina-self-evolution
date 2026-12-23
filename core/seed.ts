@@ -44,7 +44,12 @@ export function seed(home: string, language: Language): void {
       activeProvider: endpointName(vendor, region),
       providerSchemaVersion: 3,
       web: { port: CONSOLE_PORT },
-      worlds: { 'desktop-pet': { cua: { permission: CUA_ASK } } },
+      worlds: {
+        'desktop-pet': { cua: { permission: CUA_ASK } },
+        'free-search': { enabled: true },
+        'step45': { enabled: true },
+        'milkcoo-app': { enabled: false, host: '127.0.0.1' },
+      },
     });
   }
   const configured = appLanguage((JSON.parse(readTextFile(config)) as { language?: unknown }).language);

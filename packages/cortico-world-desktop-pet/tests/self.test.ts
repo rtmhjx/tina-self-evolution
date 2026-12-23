@@ -1,3 +1,4 @@
+import './helpers/extra-pack-fixtures.ts';
 import { describe, expect, it } from 'vitest';
 import { DESKTOP_PET_DEFAULTS, PET_ACTIONS } from '../src/config.ts';
 import { PET_TEXT, petText } from '../src/i18n/index.ts';

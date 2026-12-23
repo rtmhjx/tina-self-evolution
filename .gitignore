@@ -5,3 +5,43 @@ scratch/
 *.log
 promo/assets/bgm.mp3
 packages/cortico-world-desktop-pet/scripts/speech-bank/.cache/
+
+# Required panels and the published Bloom client.
+!packages/cortico-world-starpost/dist/
+!packages/cortico-world-hot-change/dist/
+!packages/cortico-world-bloom-kpect/dist/
+**/.env
+**/.env.*
+**/.secrets/
+**/.runtime/
+.cortico-swarm/
+.tina-data/
+*.sqlite*
+*.db
+*.key
+*.pem
+*.jks
+*.keystore
+*.p12
+*.tgz
+*.ipa
+*.apk
+*.aab
+local.properties
+.gradle/
+.kotlin/
+.DS_Store
+*.tsbuildinfo
+
+# Keep original Cortico fixtures, including the empty configuration example.
+!vendor/cortico/.env.example
+!vendor/cortico/tests/fixtures/extensions/*/dist/
+# Local client distribution templates and developer data.
+packages/cortico-world-milkcoo-app/client/*.zip
+*.token
+*.sqlite-*
+*.pfx
+*.mobileprovision
+.envrc
+.tina-local/
+examples/hello-swarm-demo/demo-output/

@@ -1,0 +1,125 @@
+{
+  "repository": "https://github.com/hth768/cortico-world-starpost",
+  "commit": "eff2d7704e33d7ffacca5406065f1c495daef134",
+  "androidVersion": "1.10.3",
+  "excluded": [
+    "AppUpdater.kt",
+    "MainActivity.kt",
+    "SessionStore.java",
+    "UpdateProtocol.kt",
+    "UpdateRestart.kt",
+    "UpdateUi.kt"
+  ],
+  "files": [
+    {
+      "file": "AccountTitle.kt",
+      "upstreamSha256": "2fc7cb60807a87d2f5344918fbba4a05517111e78e9d72d237632d2cc506d700",
+      "adaptedSha256": "4b20a0faf52fb626e7b5008754c8c9608d2c1b7e06bc9754b380ca6c5a1319f0"
+    },
+    {
+      "file": "AvatarUi.kt",
+      "upstreamSha256": "14ef83fb5b08bde90d5a24caaefcc3c26ddd44c2dcce1fd6e5d30723d58a92c1",
+      "adaptedSha256": "f150d4923181d9bed533d6848aa57c8832472004470cac3494b3758b6b3dc103"
+    },
+    {
+      "file": "BackgroundUi.kt",
+      "upstreamSha256": "e525d239cb5e3575777b4c6441340a82dd742b34617bc7ffcaa8a62e53592c09",
+      "adaptedSha256": "93d76a840ead67b1019612f817362e4fa81744164d9a726b3d86f4c5b032b562"
+    },
+    {
+      "file": "CapsuleScreens.kt",
+      "upstreamSha256": "ed2713c0940b7391e22f1661de9e0689aa1e96214c48ef85b3b076d023e4ba01",
+      "adaptedSha256": "285210ff2fc8c33516150262a4960f1e51e0f8a9cd63fe80dde27a7fb25c6fc4"
+    },
+    {
+      "file": "ChatMenu.kt",
+      "upstreamSha256": "c19e30c038f5ffd619aee8c6a35fc612e5d3839b7452d65d8264f8ad0554864b",
+      "adaptedSha256": "6cdae704446a172284e9f003a50e109af061bf960b26a5bf07a24e3290669dcb"
+    },
+    {
+      "file": "CommunityScreens.kt",
+      "upstreamSha256": "60e4f267955b6c2c0780615b770a567a7ce358ace7cbad56b5b32d9f1195c75e",
+      "adaptedSha256": "0d3b3fc21a265f821fc7fe5a627e421b948d2bc8e5d05cebe089f3479500a346"
+    },
+    {
+      "file": "GameScreens.kt",
+      "upstreamSha256": "b28f1a8b6082e8d8b86ef75c1f49b6a1f8d1e2a3d8091a728d7d8f5c72928ded",
+      "adaptedSha256": "909f54188658c680a1d614193da692b8d388970629702ea723eaa84a82dfa56f"
+    },
+    {
+      "file": "GameVisuals.kt",
+      "upstreamSha256": "8481fb306e5d6babcd412593816c19b3b1821c3244e06efe0c0951cff662afe4",
+      "adaptedSha256": "4c2fb07b9fe79d136af0b81a398a378b7f210bf7e986a6463825abc4ecba7d92"
+    },
+    {
+      "file": "MessageUi.kt",
+      "upstreamSha256": "e7fbfa39244c814460d15c22e223cd13ded14bb09c5b0cf347bc77a315d1a079",
+      "adaptedSha256": "6e648f016f8c74aaa61f91dcffc1a6e8e9061145a056787eee496b135943a793"
+    },
+    {
+      "file": "MiniApps.kt",
+      "upstreamSha256": "1edc4625362237d15731a0c80e2bb0052bee145052010e8ca6014bbb3f27f92c",
+      "adaptedSha256": "8cbf064739b079f48a98694ea44c02dfeca50703de1ae9cc6aeb947268b74b38"
+    },
+    {
+      "file": "OwnerAlerts.kt",
+      "upstreamSha256": "92f53bd02282d024b979d3b9b3f20f241d99a7ea0f6b3f0957881e1d8f5173f8",
+      "adaptedSha256": "11ae16da795a24a01ff7880aa920320e379adcb60bc726f53ab02f012af36297"
+    },
+    {
+      "file": "OwnerNotificationSetting.kt",
+      "upstreamSha256": "77026ba5c53d6d212d21bdfdf66d85cd39aafb88be33374cea4c1fda80db7090",
+      "adaptedSha256": "4425aaf7ec449bb5ace98179f93ecd8a45606bfe7777e725b3157b1f94650820"
+    },
+    {
+      "file": "SafetyUi.kt",
+      "upstreamSha256": "b16617d18b0d3d9db8ed9ee47d85e24527f3841470d8acf9c1770d9d277ba58c",
+      "adaptedSha256": "d780b8d24a536d93ca2c1687f8b700f9a5807ff6b297073fa30b3a5790de7099"
+    },
+    {
+      "file": "SocialScreens.kt",
+      "upstreamSha256": "f5151302dffb2216fd40e5b8007d406f9a411db3d46dc79dbf3a2f20327e25a0",
+      "adaptedSha256": "3cb6567054ba72c1d9737a5e3a42544934265420b858e75ee3aa77b8b244b770"
+    },
+    {
+      "file": "StarpostApp.kt",
+      "upstreamSha256": "cee52f17384a1ac2b3f086019527d4b50f8a999607837985fbffdccaa364c91c",
+      "adaptedSha256": "375f3161615ee990b69c3d152c1472a62ca2412902a12f0ddb006ed5213915bd"
+    },
+    {
+      "file": "StarpostClient.kt",
+      "upstreamSha256": "d8c2599c67249e6cce858e0509e4ee04f9666e92db6db4ce0e39f21cc6b94a75",
+      "adaptedSha256": "64acdf0ac0658011aa88394cf4905bb84aa12825819674ac51a4cc92c873429a"
+    },
+    {
+      "file": "StarpostTheme.kt",
+      "upstreamSha256": "e2d9822ff7cc260cdabcc41c1de4ceb088acf51402da06e93919ada729f1795d",
+      "adaptedSha256": "da5ed7bdc8b7ec9b47b2344c59eaef39597cf45ee06527343b57fd7466ed0a28"
+    },
+    {
+      "file": "StickerLibrary.java",
+      "upstreamSha256": "62d8aa298a2b55ca87f4f160463a760b1e7d329408b98ea787a7a32ff777fdce",
+      "adaptedSha256": "aac0282b99b5576e716e3f0e6b256928ff299950af1d1c486b9343df427dca83"
+    },
+    {
+      "file": "WatchGame.kt",
+      "upstreamSha256": "b582f0ec890a51077813bfe0a55b3a76579c9879861d531454335da222c64383",
+      "adaptedSha256": "ba7ed7509e1dfb58c871fc1f1e34e0e99d89a2d531479b41b9c58a7fbaff6fd1"
+    }
+  ],
+  "hostIntegrationIncrement": {
+    "date": "2026-11-12",
+    "changedAdaptations": [
+      "OwnerAlerts.kt",
+      "SocialScreens.kt",
+      "StarpostClient.kt"
+    ],
+    "hostSources": [
+      "../OwnerConversationBridge.java",
+      "../OwnerConversationRoute.java",
+      "../SessionScopeGuard.java",
+      "../EcosystemSessions.java"
+    ],
+    "status": "local-candidate-no-device-or-production-acceptance"
+  }
+}

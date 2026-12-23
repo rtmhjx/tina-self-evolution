@@ -1,0 +1,60 @@
+{
+  "name": "cortico-world-free-search",
+  "version": "0.2.1",
+  "type": "module",
+  "description": "Cortico World: keyless multi-engine web search (AnySearch / Bing RSS / Bing / Baidu / Sogou / 360 / Toutiao), with fallback, cooldown and URL dedupe",
+  "license": "MIT",
+  "author": "wocwang (https://github.com/wocwang)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wocwang/cortico-world-free-search.git"
+  },
+  "homepage": "https://github.com/wocwang/cortico-world-free-search#readme",
+  "bugs": {
+    "url": "https://github.com/wocwang/cortico-world-free-search/issues"
+  },
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "web-search",
+    "search",
+    "keyless"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.ts",
+  "cortico": {
+    "displayName": "免费搜索",
+    "locales": {
+      "zh": {
+        "displayName": "免费搜索",
+        "description": "不填 API key 的多引擎网页搜索：AnySearch、Bing、百度、搜狗、360、头条；自动回退、冷却、同站去重与时间过滤。"
+      },
+      "en": {
+        "displayName": "Free Search",
+        "description": "Keyless multi-engine web search with fallback, cooldown, site-level dedupe and time filtering."
+      }
+    },
+    "icon": "assets/icon.svg",
+    "kind": "world",
+    "api": 6,
+    "tags": [
+      "internet"
+    ],
+    "describe": "describe.json"
+  },
+  "files": [
+    "src",
+    "assets",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "describe.json"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test"
+  }
+}

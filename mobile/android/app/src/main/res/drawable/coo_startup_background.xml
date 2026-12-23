@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/coo_startup_yellow" />
+    <item><bitmap android:src="@drawable/coo_startup_frame" android:gravity="center" /></item>
+</layer-list>

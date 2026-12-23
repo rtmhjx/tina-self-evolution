@@ -69,9 +69,9 @@ body.companion-sidebar:has(> .modal, > .extension-lightbox[open]) .companion-tit
 .companion-brand { display: block; width: 174px; height: auto; overflow: visible; }
 .companion-brand .accent { stroke: var(--accent); }
 .companion-brand-c, .companion-brand-o-first, .companion-brand-o-second { transition: transform var(--rail-motion); }
-.companion-brand-c { transform: translate(-22px, 28px) scale(.5); }
-.companion-brand-o-first { transform: translate(-42.80151519px, -65.5px) scale(1.5); }
-.companion-brand-o-second { transform: translate(-38.80151519px, -65.5px) scale(1.5); }
+.companion-brand-c { transform: translate(-20px, 6px) scale(.7); }
+.companion-brand-o-first { transform: translate(-20px, 6px) scale(.7); }
+.companion-brand-o-second { transform: translate(-20px, 6px) scale(.7); }
 .companion-brand-tail { opacity: 1; transition: opacity var(--rail-motion), transform var(--rail-motion); }
 .is-collapsed .companion-brand-c,
 .is-collapsed .companion-brand-o-first,

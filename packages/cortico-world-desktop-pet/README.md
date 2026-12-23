@@ -12,7 +12,7 @@
 桌宠和语音面板的读取失败显示在内容区域；操作失败显示在发起控件旁。提示组件随面板一起打包，不依赖设置窗口的运行时代码。撤回聊天消息失败的回执携带消息游标，供界面定位对应操作。
 [Coopanion](https://github.com/Pal-AI-Lab/Coopanion) 桌面上的 Coo 就是它。
 
-bot 在屏幕底边有一个小身体,由一个形象包提供(见下文):内置的 Coo(C 形的身体,两只 0 形的眼睛,两条短腿)、内置的大肥鱼和哈基米,或者装上的其他包。它用气泡说话、用选项提问、
+bot 在屏幕底边走动。Tina 内置的 Coo 有 C 形的身体、两只 0 形的眼睛和两条短腿，也可使用自己导入的形象包。它用气泡说话、用选项提问、
 沿屏幕底边走动、做表情和动作;人可以对它说话(FunASR 或 Whisper 在本机识别,Windows 上也可用系统自带的识别)、打字、点选项、戳它、摸它、
 把它拎起来甩出去,这些都作为事件送回 bot。开了电脑操作时,bot 还能看屏幕、动鼠标键盘(见「电脑操作」)。
 
@@ -70,9 +70,7 @@ World 在 `127.0.0.1:7797`(被占向上顺延)起一个页面服务:`/pet` 是�
 浏览器的写请求和 WebSocket 只接受本服务的 HTTP 源(含端口);不带 Origin 的本机客户端可以连接。
 宿主启动地址的 fragment 带随机凭据,桌宠窗口和 OBS 画面来源连接时必须提供;公开地址和状态不含凭据。
 桌宠窗口连接被替换后会重新连接。窗口在线时,浏览器预览只接收外观和偏好更新,仍可发送文字、修改偏好和使用运行控制。
-桌宠内置三个形象,和导入的形象包(见「形象包」)一起在装扮页最上面一行选,存在配置 `skin.figure` 里:`coo` 是 Coo,`whale` 是大肥鱼
-(鲸鱼女仆,`web/whale`,用 `web/rig` 画的 Live2D 式分件模型,八套配色存在 `skin.scheme`,见 [examples/whale](examples/whale/README.md)),`kitten` 是哈基米(猫娘,`web/kitten`,在 `web/kit` 上用分件贴图搭的,五套配色)。
-选大肥鱼时装扮页的配色和配件换成大肥鱼的八套配色;桌宠页第一次用到大肥鱼时才加载这套贴图,只加载选中的那套。
+装扮页可在 Coo 与已导入的形象包之间切换。选择保存在 `skin.figure`，默认值为 `coo`。上游单独授权的两组贴图不随 Tina 分发，见[第三方声明](THIRD_PARTY_NOTICES.md)。
 桌宠窗口是一个 Electron 进程(`host/electron-main.cjs`):透明、无边框、置顶,盖住一块显示器的工作区
 (启动时是主显示器)。Windows 上任务栏在底边时,窗口再往下盖住任务栏,离显示器底边留 3 DIP;地面仍在工作区底边,
 形象画在地面以下的部分(比如坐在边沿时垂下的腿)显示在任务栏上;`window.overTaskbar` 关着时窗口到工作区底边为止。
@@ -310,8 +308,7 @@ Windows 上桌宠窗口从前台窗口拿走键盘，打字框关掉后还回去
 
 ## 形象包
 
-桌宠的身体都来自形象包,Coo 也是一个。形象包是一个目录,根上有 `figure.json`;内置的 Coo 在 `web/coo/`、大肥鱼在 `web/whale/`、哈基米在 `web/kitten/`,
-其余的从数据目录的 `figures/<目录>/` 和应用给的 `packRoots` 里找。`skin.figure` 是包的 id,`skin.scheme` 是它的打扮(Coo 的打扮存在 skin 自己的配色和配件字段里)。
+形象包是根目录包含 `figure.json` 的文件夹。内置的 Coo 在 [web/coo/](web/coo/)，其余的从数据目录的 `figures/<目录>/` 和应用给的 `packRoots` 里找。`skin.figure` 是包的 id,`skin.scheme` 是它的打扮(Coo 的打扮存在 skin 自己的配色和配件字段里)。
 
 包里的代码只在沙箱里跑:桌宠页把它放进 `/figure-frame?pack=<id>`,这个页面的 CSP 把它设成不透明源,网络连接只许 `fetch` 这个包自己目录下的文件(见下文「读包里的文件」;内置包哪里都连不了),
 脚本和图片只能从桌宠服务读,和桌宠页之间只有 postMessage(`web/figure-frame.js`、`web/body-host.js`)。
@@ -327,7 +324,7 @@ Windows 上桌宠窗口从前台窗口拿走键盘，打字框关掉后还回去
 
 | 字段 | 含义 |
 |---|---|
-| `id` | 小写字母、数字和 `-`,不能和内置包(`coo`、`whale`、`kitten`)重名 |
+| `id` | 小写字母、数字和 `-`,不能和内置包 `coo` 重名 |
 | `name`、`about` | 按语言的名字;`about` 写这个身体长什么样,原样放进 bot 的环境提示词 |
 | `entry`、`export` | 模块路径和它导出的工厂函数 |
 | `model` | 交给工厂的 JSON(`opts.model`),可省 |
@@ -374,7 +371,7 @@ api 2 首次发布之后 kit 给形象、`createBody` 的选项和身体加的�
 
 页面每次 `set` 还交给身体动态效果档位 `motion`(`system`、`low`、`medium`、`high`)和提问气泡里此刻可选的预设答案数 `optionCount`(没有时为 0);kit 的身体不读它们，包可以在包着 kit 身体的 `set` 里读。
 桌宠窗口隐藏时页面照常推进身体(走路照常走到、词照常做完),但不画。
-`examples/whale/README.md` 是写形象包的完整说明。20 秒内没准备好、或者跑的时候抛错,桌宠换回 Coo,并告诉 bot 词表的变化。
+形象包示例见 [Coo 的清单](web/coo/figure.json)和[入口](web/coo/figure.js)。20 秒内没准备好、或者跑的时候抛错,桌宠换回 Coo,并告诉 bot 词表的变化。
 
 ### 读包里的文件
 
@@ -702,5 +699,5 @@ npx tsx scripts/check-voice.ts <模型根> <语音.wav> [应用语言]   # 连�
 
 `tsconfig.json` 与 `vitest.config.ts` 把 `cortico/*` 指到主仓库的 `vendor/cortico/src/`;
 装进 Cortico 运行时由框架的模块钩子解析。网页部分不依赖 World:`web/kit/` 是现成的身体(动作模拟、表情、粒子,
-和画大肥鱼用的 rig),`web/coo/` 是 Coo 的造型、配件与形象包入口,`web/sound.js` 是合成音效与包自带音频的播放,
+和分件动画用的 rig),`web/coo/` 是 Coo 的造型、配件与形象包入口,`web/sound.js` 是合成音效与包自带音频的播放,
 `web/body-host.js` 是桌宠页、装扮页这一侧的身体代理。

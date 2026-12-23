@@ -1,0 +1,9 @@
+<resources>
+    <style name="LaunchTheme" parent="AppTheme">
+        <item name="android:windowSplashScreenBackground">#081624</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/coo_startup_frame</item>
+        <item name="android:statusBarColor">#081624</item>
+        <item name="android:navigationBarColor">#081624</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

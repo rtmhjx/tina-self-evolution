@@ -11,7 +11,7 @@ import { S as ru } from './strings.ru.ts';
 
 const zh = {
   launchAtLoginLabel: "开机启动",
-  launchAtLogin: "开机时自动启动 Coopanion",
+  launchAtLogin: "开机时自动启动 Tina Self Evolution",
   autoUpdateLabel: "自动更新",
   autoUpdate: "自动下载和安装更新",
   autoUpdateHint: "自动下载并在退出时安装更新。关闭后立即停止检查和下载，已下载的更新也不会自动安装。",
@@ -127,7 +127,7 @@ const zh = {
   actions: { chat: '打字', voice: '语音输入', roam: '走动', theme: '夜间模式', sound: '音效', through: '鼠标穿透', size: '大小', fade: "透明度", dress: '装扮', cua: "电脑操作", hide: '隐藏桌宠', worlds: '我的 World' } as Record<string, string>,
   saveFailed: (why: string) => `保存失败：${why}`,
   stats: '发送匿名使用统计',
-  statsHint: '发送使用次数、时长和设置，不含对话内容、Key 和文件。',
+  statsHint: '发送使用次数、时长和设置，不含对话内容、Key 和文件。 (Coopanion · survey.palailab.org)',
   statsDoc: '具体发送哪些字段',
   /** 「习惯」页的分区与左栏名称 */
   groupGeneral: '通用',
@@ -164,7 +164,7 @@ const zh = {
 
 export const en: typeof zh = {
   launchAtLoginLabel: "Start at login",
-  launchAtLogin: "Start Coopanion when you sign in",
+  launchAtLogin: "Start Tina Self Evolution when you sign in",
   autoUpdateLabel: "Automatic updates",
   autoUpdate: "Download and install updates automatically",
   autoUpdateHint: "Download updates automatically and install them when you quit. Turning this off stops checks and downloads immediately and prevents downloaded updates from installing automatically.",
@@ -280,7 +280,7 @@ export const en: typeof zh = {
   actions: { chat: 'Type', voice: 'Voice input', roam: 'Walking', theme: 'Night mode', sound: 'Sounds', through: 'Click-through', size: 'Size', fade: "Transparency", dress: 'Dress up', cua: "Computer use", hide: 'Hide pet', worlds: 'My Worlds' } as Record<string, string>,
   saveFailed: (why: string) => `Not saved: ${why}`,
   stats: 'Send anonymous usage statistics',
-  statsHint: 'Sends counts, time used and settings; never conversations, keys or files.',
+  statsHint: 'Sends counts, time used and settings; never conversations, keys or files. (Coopanion · survey.palailab.org)',
   statsDoc: 'Every field it sends',
   groupGeneral: 'General',
   groupBehavior: 'Behavior',

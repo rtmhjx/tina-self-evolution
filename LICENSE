@@ -1,26 +1,3 @@
-Coopanion is licensed under the GNU Affero General Public License, version 3 or (at
-your option) any later version, whose text follows, with the additional permission
-below. The permission covers every part of this repository, its packages included.
-
-Additional permission under GNU AGPL version 3 section 7
-
-If you modify this Program, or any covered work, by linking or combining it with the
-Steamworks API redistributable libraries of Valve Corporation's Steamworks SDK
-(steam_api, steam_api64, libsteam_api), or a modified version of those libraries,
-containing parts covered by the terms of the Steamworks SDK Access Agreement, the
-licensors of this Program grant you additional permission to convey the resulting work.
-
-Separately licensed Steam release
-
-The builds of Coopanion that Pal AI Lab distributes through Steam are not conveyed under
-this License. The copyright holders license them separately, under the terms that come
-with that release, using their own rights and the rights granted to the project in the
-Contributor License Agreement (CLA.md). That separate license takes nothing away from
-what this License gives you in the source code in this repository and in the builds
-published on GitHub, which stay under the GNU AGPL as stated above.
-
---------------------------------------------------------------------------------------
-
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
 

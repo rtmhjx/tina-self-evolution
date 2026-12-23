@@ -1,5 +1,5 @@
 /**
- * Coopanion runs on X11 on Linux, through XWayland in a Wayland session: on Wayland a window cannot place itself or
+ * Tina Self Evolution runs on X11 on Linux, through XWayland in a Wayland session: on Wayland a window cannot place itself or
  * stay on top, and the cursor position outside the app's own windows is unknown, which the pet needs.
  *
  * Electron settles the display platform before the main script runs, and only the command line it starts with can

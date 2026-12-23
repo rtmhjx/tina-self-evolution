@@ -2,7 +2,7 @@ import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
   launchAtLoginLabel: "Iniciar com o sistema",
-  launchAtLogin: "Iniciar o Coopanion ao entrar na sessão",
+  launchAtLogin: "Iniciar o Tina Self Evolution ao entrar na sessão",
   autoUpdateLabel: "Atualizações automáticas",
   autoUpdate: "Baixar e instalar atualizações automaticamente",
   autoUpdateHint: "Baixa atualizações automaticamente e as instala ao sair. Desativar esta opção interrompe imediatamente a busca e os downloads e impede a instalação automática de atualizações já baixadas.",
@@ -118,7 +118,7 @@ export const S: Partial<typeof en> = {
   actions: { chat: 'Digitar', voice: 'Entrada de voz', roam: 'Passeios', theme: 'Modo noturno', sound: 'Sons', through: 'Cliques atravessam', size: 'Tamanho', fade: "Transparência", dress: 'Guarda-roupa', cua: "Uso do computador", hide: 'Ocultar o pet', worlds: 'Meus Worlds' },
   saveFailed: (why: string) => `Não foi salvo: ${why}`,
   stats: 'Estatísticas de uso anônimas',
-  statsHint: 'Envia contagens, tempo de uso e configurações; nunca conversas, API Keys ou arquivos.',
+  statsHint: 'Envia contagens, tempo de uso e configurações; nunca conversas, API Keys ou arquivos. (Coopanion · survey.palailab.org)',
   statsDoc: 'Todos os campos enviados',
   groupGeneral: 'Geral',
   groupBehavior: 'Comportamento',

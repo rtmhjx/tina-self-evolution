@@ -1,0 +1,73 @@
+{
+  "name": "cortico-self-mem",
+  "version": "3.5.1",
+  "description": "面向 AI Agent 的 Git 持久声明式记忆引擎：基于 Node.js 24 内置 SQLite WAL + FTS5、ref_edges 引用图谱、分节 CAS 小账本与常驻 SELF.md 画布演进。",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./store": "./src/core.mjs",
+    "./recall": "./src/recall.mjs",
+    "./ledger": "./src/ledger-wal.mjs",
+    "./canvas": "./src/canvas.mjs",
+    "./notes": "./src/notes.mjs",
+    "./timeline": "./src/timeline.mjs",
+    "./http": "./src/http-server.mjs",
+    "./mcp": "./src/mcp-server.mjs",
+    "./tools": "./src/tools.mjs",
+    "./bot": "./src/cortico-bot.mjs",
+    "./cortico": "./src/cortico-adapter.mjs",
+    "./collector": "./src/session-collector.mjs",
+    "./schema": "./src/api-schema.mjs",
+    "./budget": "./src/budget.mjs",
+    "./text": "./src/text.mjs",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "self-mem": "./bin/self-mem.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "presets",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "keywords": [
+    "agent-memory",
+    "declarative-memory",
+    "sqlite",
+    "fts5",
+    "wal",
+    "git-backed-memory",
+    "mcp",
+    "cortico"
+  ],
+  "dependencies": {},
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "lint": "node bin/self-mem.mjs doctor --json",
+    "bench": "node bin/self-mem.mjs bench",
+    "doctor": "node bin/self-mem.mjs doctor",
+    "prepack": "node bin/self-mem.mjs doctor --json"
+  },
+  "author": "rtmhjx (https://github.com/rtmhjx)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "directory": "packages/cortico-self-mem"
+  },
+  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+  }
+}

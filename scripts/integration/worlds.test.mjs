@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { register } from 'tsx/esm/api';
+import { root } from '../checks.mjs';
+
+register();
+await import('../../vendor/cortico/src/extensions/runtime.ts');
+const { dryMountWorld, fakeWorldContext } = await import('../../vendor/cortico/src/extensions/dry-mount.ts');
+const { TINA_WORLDS } = await import('../../core/builtin-list.ts');
+const { tinaWorlds } = await import('../../core/tina-bundle.ts');
+
+test('API 6 · configuration keys, tools and panels match the eight registered Worlds', async t => {
+  const scratch = mkdtempSync(join(tmpdir(), 'tina-world-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 4 }));
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls.push(true);
+    throw new Error('World constructors must be offline');
+  });
+  const names = new Map();
+  const definitions = await tinaWorlds();
+  assert.equal(definitions.length, 8);
+  for (const { name, id } of TINA_WORLDS) await t.test(id, async () => {
+    const def = definitions.find(d => d.id === id);
+    const packageDir = join(root, 'packages', name);
+    const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+    const opts = {
+      scratchDir: join(scratch, id), packageDir, repoRoot: join(root, 'vendor/cortico'), language: 'zh',
+      hasWebUiClient: Boolean(pkg.cortico.webUiClient), takenToolNames: names,
+    };
+    mkdirSync(opts.scratchDir);
+    const report = await dryMountWorld(def, opts);
+    assert.deepEqual(report.failures, []);
+    assert.deepEqual(report.warnings, []);
+    const world = def.create(fakeWorldContext(def, opts));
+    for (const tool of world.tools()) {
+      assert.equal(names.has(tool.name), false, 'Duplicate tool ' + tool.name);
+      names.set(tool.name, id);
+    }
+    if (pkg.cortico.webUiClient) {
+      const client = (await import(new URL('../../packages/' + name + '/' + pkg.cortico.webUiClient, import.meta.url))).default;
+      for (const panel of world.webUi?.().panels ?? []) {
+        assert.equal(typeof client.panels[panel.id]?.mount, 'function', 'Missing client for ' + panel.id);
+      }
+    }
+  });
+  assert.deepEqual(calls, []);
+});

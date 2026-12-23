@@ -1,0 +1,35 @@
+{
+  "name": "cortico-world-step45-advisory",
+  "version": "0.1.0-tina.1",
+  "type": "module",
+  "description": "Read-only improvement briefs, routing suggestions and human review for Cortico World API 6.",
+  "license": "MIT",
+  "keywords": [
+    "cortico-world",
+    "cortico"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "Step 4/5 Advisory",
+    "tags": [],
+    "describe": "describe.json"
+  },
+  "files": [
+    "src",
+    "describe.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/step45.test.mjs"
+  }
+}

@@ -5,18 +5,18 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path $Setup).Path
-$root = Join-Path $env:RUNNER_TEMP ('Coopanion installer ' + [guid]::NewGuid())
+$root = Join-Path $env:RUNNER_TEMP ('Tina Self Evolution installer ' + [guid]::NewGuid())
 $install = Join-Path $root 'app'
 $state = Join-Path $install '.coopanion-update'
-$exe = Join-Path $install 'Coopanion.exe'
+$exe = Join-Path $install 'Tina Self Evolution.exe'
 $data = Join-Path $install 'data'
 $notice = Join-Path $data 'logs\last-update-error.txt'
-$uninstaller = Join-Path $install 'Uninstall Coopanion.exe'
+$uninstaller = Join-Path $install 'Uninstall Tina Self Evolution.exe'
 $installId = '3b83e019-1b4f-5c03-b0be-fa5cc2dfe27a'
 $installKey = "HKCU:\Software\$installId"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$installId"
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-$shortcut = Join-Path $desktop 'Coopanion.lnk'
+$shortcut = Join-Path $desktop 'Tina Self Evolution.lnk'
 $user = '*' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 
 function Install([switch]$QuoteDirectory, [switch]$Manual) {
@@ -150,7 +150,7 @@ try {
         if (-not (Test-Path -LiteralPath "$state\restore")) {
             throw 'The installer did not finish moving the partial new version out of the way.'
         }
-        if ((Get-FileHash -LiteralPath "$old\Coopanion.exe").Hash -ne $exeHash) {
+        if ((Get-FileHash -LiteralPath "$old\Tina Self Evolution.exe").Hash -ne $exeHash) {
             throw 'The interrupted recovery changed the executable in the backup.'
         }
         if ((Get-Content -LiteralPath "$data\logs\installer.log" -Tail 1) -notmatch 'stage=recover interrupted installation file=icudtl.dat result=recovery pending move=\.coopanion-update\\old\\icudtl.dat error=32$') {

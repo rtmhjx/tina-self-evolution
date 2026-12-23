@@ -1,0 +1,85 @@
+{
+  "catalog": {
+    "repository": "https://github.com/Pal-AI-Lab/cortico-extensions",
+    "commit": "52033842d898471b98cb0015fafc78e42fe06657",
+    "catalogSha256": "67c4acd6d496d5a28fd991e944c650cd2efe2020f7cdc7381a22364157efcad8",
+    "worldsCompared": 505
+  },
+  "components": [
+    {
+      "name": "cortico-world-free-search",
+      "version": "0.2.1",
+      "license": "MIT",
+      "directory": "packages/cortico-world-free-search",
+      "source": {
+        "kind": "github",
+        "repository": "https://github.com/wocwang/cortico-world-free-search",
+        "gitRevision": "e76cd2a97d83b3edb464a62e8d8caee5b8d27030",
+        "url": "https://github.com/wocwang/cortico-world-free-search/tree/e76cd2a97d83b3edb464a62e8d8caee5b8d27030"
+      },
+      "worldId": "free-search",
+      "registryReference": {
+        "name": "cortico-world-free-search",
+        "version": "0.2.1",
+        "license": "MIT",
+        "url": "https://registry.npmjs.org/cortico-world-free-search/-/cortico-world-free-search-0.2.1.tgz",
+        "integrity": "sha512-n/tFuyGbTrdtTxXdKmss4YUscHkzmifYGE91Vi8jkQZyWBBStb67uFLQ2eKsIlq6yUULFhqJDpKlMP7weZoY4Q==",
+        "sha256": "123601c12627bd8182e3ab59323f921bb6c589751e9145901fdb6d0e387b5969"
+      }
+    },
+    {
+      "name": "cortico-world-starpost",
+      "version": "0.36.3",
+      "license": "AGPL-3.0-only",
+      "directory": "packages/cortico-world-starpost",
+      "source": {
+        "kind": "github",
+        "repository": "https://github.com/hth768/cortico-world-starpost",
+        "gitRevision": "ab26fad9e8b0eab5105cc93ff2cd73f1e2c050ac",
+        "url": "https://github.com/hth768/cortico-world-starpost/tree/ab26fad9e8b0eab5105cc93ff2cd73f1e2c050ac"
+      },
+      "worldId": "starpost",
+      "registryReference": {
+        "name": "cortico-world-starpost",
+        "version": "0.36.3",
+        "license": "MIT",
+        "url": "https://registry.npmjs.org/cortico-world-starpost/-/cortico-world-starpost-0.36.3.tgz",
+        "integrity": "sha512-bJZsSTcz3zN457b8rMKWVfC7O58sAK7UWnd562eelksfW6fe1vkiEx+kgytGp4Eb6Ajw04uz9cmX5HAjw2HClw==",
+        "sha256": "88fbcb0390c7f4175da90797ffa6fa601d4d0edaac035f83ce566b2dd6d58604"
+      }
+    },
+    {
+      "name": "cortico-world-bloom-kpect",
+      "version": "2.6.1",
+      "license": "MIT",
+      "directory": "packages/cortico-world-bloom-kpect",
+      "source": {
+        "kind": "npm",
+        "url": "https://registry.npmjs.org/cortico-world-bloom-kpect/-/cortico-world-bloom-kpect-2.6.1.tgz",
+        "integrity": "sha512-KL+uuZacXeSXloRK3xQo5kRDXZ2VGAH933F2zaTcRVikTRh2HFA1OH70yb2lUxvzdgxGk58OxF4mRY+sIuBIiw==",
+        "sha256": "3920a41e9116664f8314ae83f9cf50dbfae9afe172872a51d76baf585a469e22"
+      },
+      "worldId": "bloom",
+      "registryReference": {
+        "name": "cortico-world-bloom-kpect",
+        "version": "2.6.1",
+        "license": "MIT",
+        "url": "https://registry.npmjs.org/cortico-world-bloom-kpect/-/cortico-world-bloom-kpect-2.6.1.tgz",
+        "integrity": "sha512-KL+uuZacXeSXloRK3xQo5kRDXZ2VGAH933F2zaTcRVikTRh2HFA1OH70yb2lUxvzdgxGk58OxF4mRY+sIuBIiw==",
+        "sha256": "3920a41e9116664f8314ae83f9cf50dbfae9afe172872a51d76baf585a469e22"
+      }
+    },
+    {
+      "name": "@coodock/auth-adapter",
+      "version": "0.1.0-dev.1",
+      "license": "MIT",
+      "directory": "packages/auth-adapter",
+      "source": {
+        "kind": "local-git",
+        "gitRevision": "22004dea931071652a901148181c820c179649df",
+        "tree": "710c69ba4b45ad704445bd6a8b57bdc729b4c443",
+        "path": "auth-adapter"
+      }
+    }
+  ]
+}

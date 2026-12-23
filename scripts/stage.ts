@@ -23,6 +23,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildBuiltinPayload } from './builtin-payload.ts';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
+// Verify and embed the locally pinned catalog. Building the desktop never fetches a new snapshot.
+const starpost = spawnSync(process.execPath, ['scripts/build-console.mjs'], {
+  cwd: join(ROOT, 'packages', 'cortico-world-starpost'), stdio: 'inherit', windowsHide: true,
+});
+if (starpost.status !== 0) throw starpost.error ?? new Error('Starpost panel build failed');
 const VENDOR = join(ROOT, 'vendor', 'cortico');
 const OUT = join(ROOT, 'build', 'cortico');
 const WINDOW = join(ROOT, 'console');

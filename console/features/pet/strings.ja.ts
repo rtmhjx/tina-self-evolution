@@ -2,7 +2,7 @@ import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
   launchAtLoginLabel: "自動起動",
-  launchAtLogin: "ログイン時に Coopanion を起動",
+  launchAtLogin: "ログイン時に Tina Self Evolution を起動",
   autoUpdateLabel: "自動更新",
   autoUpdate: "更新を自動でダウンロードしてインストール",
   autoUpdateHint: "更新を自動でダウンロードし、アプリ終了時にインストールします。オフにすると確認とダウンロードが直ちに止まり、ダウンロード済みの更新も自動ではインストールされません。",
@@ -118,7 +118,7 @@ export const S: Partial<typeof en> = {
   actions: { chat: '入力', voice: '音声入力', roam: '歩き回り', theme: 'ナイトモード', sound: 'サウンド', through: 'クリックを下に通す', size: 'サイズ', fade: "透明度", dress: '着せ替え', cua: "コンピューター操作", hide: 'ペットを隠す', worlds: '自分の World' },
   saveFailed: (why: string) => `保存できませんでした：${why}`,
   stats: '匿名の利用統計を送信',
-  statsHint: '回数、利用時間、設定を送信します。会話、Key、ファイルは送信しません。',
+  statsHint: '回数、利用時間、設定を送信します。会話、Key、ファイルは送信しません。 (Coopanion · survey.palailab.org)',
   statsDoc: '送信するすべての項目',
   groupGeneral: '一般',
   groupBehavior: 'ふるまいと操作',

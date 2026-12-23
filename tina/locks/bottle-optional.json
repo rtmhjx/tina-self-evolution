@@ -1,0 +1,22 @@
+{
+  "name": "cortico-world-bottle",
+  "version": "1.1.0",
+  "license": "MIT",
+  "worldId": "bottle",
+  "worldApi": 6,
+  "displayName": "漂流瓶",
+  "optional": true,
+  "ffaCertification": "unconfirmed",
+  "description": "可选的 CooDock 海边信箱。星邮内置漂流瓶另行提供。公开资料未证实该独立 World 获 FFA Hub 认证，星邮正式签名目录第 5 号也未列入此项。",
+  "repository": "https://github.com/Unnori/cortico-world-bottle-client",
+  "npm": "https://www.npmjs.com/package/cortico-world-bottle/v/1.1.0",
+  "integrity": "sha512-8KgWB9N/bHmEkSYHsqetZ7H+MELH9R4r1SbSmEXxJfXxGgtQ7okR0liz6WzEG7BQE5ugT10p1N5NZ3bxZYbyIQ==",
+  "url": "https://registry.npmjs.org/cortico-world-bottle/-/cortico-world-bottle-1.1.0.tgz",
+  "published": "2026-12-15T17:49:14.405Z",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "name": "cortico-world-bloom-kpect",
+  "version": "2.6.1",
+  "description": "花语乡 Project Bloom：让 Cortico Bot 自主生活、工作、生产、交易与娱乐的 World 扩展",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": "./dist/index.js",
+  "bin": {
+    "bloom-client": "./dist/bloom-client.mjs"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/webui.js",
+    "dist/bloom-client.mjs",
+    "ENV_PROMPT.md",
+    "describe.json",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "keywords": [
+    "cortico-world",
+    "project-bloom",
+    "simulation",
+    "game",
+    "companion"
+  ],
+  "author": "kpect",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "花语乡 Project Bloom",
+    "describe": "describe.json",
+    "tags": [
+      "game",
+      "companion"
+    ],
+    "locales": {
+      "zh": {
+        "displayName": "花语乡 Project Bloom",
+        "description": "花语乡 Project Bloom：让 Cortico Bot 自主生活、工作、生产、交易与娱乐的 World 扩展"
+      },
+      "en": {
+        "displayName": "Project Bloom",
+        "description": "Cortico World for a persistent town with autonomous life, work, production, trade and games."
+      }
+    },
+    "webUiClient": "dist/webui.js"
+  },
+  "promptRevision": "d2b95a5c974d1d7f2569d10bc12b58570d587cc362cdb026eabe3831a0d28b8f",
+  "private": true
+}

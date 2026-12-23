@@ -1,0 +1,75 @@
+{
+  "name": "cortico-self-evo",
+  "version": "3.5.2",
+  "license": "MIT",
+  "description": "零依赖 Cortico 自我进化程序记忆核心：SQLite WAL 反射与 Step 5 演进账本、<2ms 精度门控路由、Shell Gravity 检测、契约检查、反事实回放、Step 4 提案与跨模型脱敏审计。",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "keywords": [
+    "cortico",
+    "self-evolution",
+    "procedural-memory",
+    "reflex-router",
+    "shell-gravity",
+    "proposer",
+    "ablation",
+    "evolution-ledger",
+    "model-matrix",
+    "sqlite"
+  ],
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./store": "./src/reflex-store.mjs",
+    "./router": "./src/reflex-router.mjs",
+    "./lint": "./src/schema-lint.mjs",
+    "./contracts": "./src/builtin-contracts.mjs",
+    "./replay": "./src/replay.mjs",
+    "./proposer": "./src/proposer.mjs",
+    "./ledger": "./src/evo-ledger.mjs",
+    "./ablation": "./src/ablation.mjs",
+    "./matrix": "./src/model-matrix.mjs",
+    "./audit": "./src/audit-report.mjs",
+    "./hook": "./src/cortico-shadow-hook.mjs",
+    "./observe": "./src/observe-report.mjs",
+    "./catalog": "./catalog/default-reflexes.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "self-evo": "./bin/self-evo.mjs"
+  },
+  "files": [
+    "bin",
+    "catalog",
+    "src",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "lint": "node bin/self-evo.mjs lint",
+    "bench": "node bin/self-evo.mjs bench",
+    "observe": "node bin/self-evo.mjs observe --demo",
+    "replay": "node bin/self-evo.mjs replay",
+    "prepack": "node bin/self-evo.mjs lint"
+  },
+  "dependencies": {},
+  "author": "rtmhjx (https://github.com/rtmhjx)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "directory": "packages/cortico-self-evo"
+  },
+  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+  }
+}

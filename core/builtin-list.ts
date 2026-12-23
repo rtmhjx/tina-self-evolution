@@ -19,4 +19,17 @@ export const BUILTIN_PACKAGES: readonly BuiltinPackage[] = [
   { name: 'cortico-provider-coo', kind: 'provider', id: 'coo' },
 ];
 
-export const isBuiltinPackage = (name: string): boolean => BUILTIN_PACKAGES.some((pkg) => pkg.name === name);
+// Linked from this checkout and shipped in the app itself, even if there is no npm release.
+export const TINA_WORLDS = [
+  { name: 'cortico-world-self-evolution', kind: 'world', id: 'workspace' },
+  { name: 'cortico-world-peer-stream', kind: 'world', id: 'peer-stream' },
+  { name: 'cortico-world-hot-change', kind: 'world', id: 'hot-change' },
+  { name: 'cortico-world-step45-advisory', kind: 'world', id: 'step45' },
+  { name: 'cortico-world-free-search', kind: 'world', id: 'free-search' },
+  { name: 'cortico-world-milkcoo-app', kind: 'world', id: 'milkcoo-app' },
+  { name: 'cortico-world-starpost', kind: 'world', id: 'starpost' },
+  { name: 'cortico-world-bloom-kpect', kind: 'world', id: 'bloom' },
+] as const satisfies readonly BuiltinPackage[];
+
+export const APP_PACKAGES: readonly BuiltinPackage[] = [...BUILTIN_PACKAGES, ...TINA_WORLDS];
+export const isBuiltinPackage = (name: string): boolean => APP_PACKAGES.some((pkg) => pkg.name === name);

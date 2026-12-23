@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+    <application android:label="${cooApplicationLabel}" android:icon="@mipmap/ic_milkcoo_launcher" android:roundIcon="@mipmap/ic_milkcoo_launcher"
+        android:theme="@style/AppTheme" android:allowBackup="false"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="true" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true" android:theme="@style/LaunchTheme" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="starpost" android:host="pair" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PeekConsentActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/TransparentActivity" />
+        <activity android:name=".PetVoiceActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/TransparentActivity" />
+        <activity android:name=".PetWardrobeActivity" android:exported="false" />
+        <activity android:name=".WorldPanelActivity" android:exported="false" />
+        <activity android:name=".EcosystemAccountActivity" android:exported="false" />
+        <activity android:name=".ServiceFrontendActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".starpost.StarpostActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <service android:name=".starpost.OwnerNoticeService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled Starpost incoming-message notifications" />
+        </service>
+        <provider android:name=".starpost.StarpostImageProvider" android:authorities="${applicationId}.starpost-images" android:exported="false" android:grantUriPermissions="true" />
+        <service android:name=".WorldOverlayService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-selected workbench World panel with an explicit close control" />
+        </service>
+        <provider android:name=".PhotoProvider" android:authorities="${applicationId}.camera" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".DiagnosticProvider" android:authorities="${applicationId}.diagnostics" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".MediaShareProvider" android:authorities="${applicationId}.media" android:exported="false" android:grantUriPermissions="true" />
+        <service android:name=".MobileService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
+        <service android:name=".AudioRelayService" android:exported="false" android:foregroundServiceType="connectedDevice|dataSync" />
+        <service android:name=".PetOverlayService" android:exported="false" android:foregroundServiceType="specialUse|microphone">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-requested companion overlay above other apps" />
+        </service>
+        <service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <service android:name=".CameraCaptureService" android:exported="false" android:foregroundServiceType="camera" />
+        <service android:name=".ScreenTouchService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="CooDock · 触摸节奏">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_touch_service" />
+        </service>
+        <receiver android:name=".MobileBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

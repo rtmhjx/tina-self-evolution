@@ -23,9 +23,11 @@ import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { EventEnvelope, SessionOpeningReason, ToolDef, WorldLifecycleEvent } from 'cortico/core/types.ts';
+import type { EventEnvelope, PrefixSegment, SessionDecl, SessionOpeningReason, SystemPrefixContext, ToolDef, WorldLifecycleEvent } from 'cortico/core/types.ts';
 import { readTextFile } from 'cortico/core/util.ts';
 import type { Cormini, GitAuthor, WorkspaceGit } from './cormini.ts';
+import type { deploymentMemory } from './tina-memory.ts';
+import type { deploymentEvolution } from './tina-evolution.ts';
 
 /** The workspace file that goes into the prefix as Coo's notes on the person. */
 export const PARTNER_FILE = 'PARTNER.md';
@@ -180,6 +182,33 @@ export function deliveryLine(events: readonly EventEnvelope[]): string {
 /** Coo's Persona class on `Base`, Cormini as the staged Cortico has it. */
 export function coopanionPersona(Base: typeof Cormini) {
   return class CoopanionPersona extends Base {
+    private notes?: ReturnType<typeof deploymentMemory>;
+    private evolution?: ReturnType<typeof deploymentEvolution>;
+
+    configureTina(notes: ReturnType<typeof deploymentMemory>, evolution: ReturnType<typeof deploymentEvolution>) {
+      this.notes = notes;
+      this.evolution = evolution;
+    }
+
+    override async systemSegments(ctx: SystemPrefixContext): Promise<PrefixSegment[]> {
+      const prefix = await super.systemSegments(ctx);
+      if (this.notes) prefix.push(...await this.notes.prefix());
+      return prefix;
+    }
+
+    override declareSessions(): SessionDecl[] {
+      const declarations = super.declareSessions();
+      const evolution = this.evolution;
+      if (evolution) {
+        for (const decl of declarations) {
+          // Keep the live outputTap getter. Each rebuild includes newly mounted World tools.
+          const assemble = decl.tools.bind(decl);
+          decl.tools = () => assemble().map(evolution.observe);
+        }
+      }
+      return declarations;
+    }
+
     /** Commits wait for the one before: Git's index takes one writer, and a turn often writes several files. */
     private commits: Promise<unknown> = Promise.resolve();
     /** The start snapshot; a tool that writes waits for it, so the tag holds the workspace as the version found it. */
@@ -277,7 +306,8 @@ ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
     }
 
     protected override tools(): ToolDef[] {
-      return super.tools().map((t) => (WRITES[t.name] ? this.committed(t, WRITES[t.name]!) : t));
+      const tools = super.tools().map((t) => (WRITES[t.name] ? this.committed(t, WRITES[t.name]!) : t));
+      return this.notes ? [...tools, ...this.notes.tools] : tools;
     }
 
     /** The tool, committing the workspace after each call that succeeded. */

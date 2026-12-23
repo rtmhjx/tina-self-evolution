@@ -4,7 +4,7 @@
 import { APP_CHANNEL, APP_VERSION } from '../app-version.ts';
 import { S } from './strings.ts';
 
-const REPO_URL = 'https://github.com/Pal-AI-Lab/Coopanion';
+const REPO_URL = 'https://github.com/rtmhjx/tina-self-evolution';
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 /** 更新器的一步(app/updater.cjs)。 */
@@ -15,22 +15,28 @@ declare global {
     coopanionUpdate?: { step(): UpdateStep | null; onStep(listener: (step: UpdateStep | null) => void): () => void };
   }
 }
-const RELEASE_API = 'https://api.github.com/repos/Pal-AI-Lab/Coopanion/releases/latest';
+const RELEASE_API = 'https://api.github.com/repos/rtmhjx/tina-self-evolution/releases/latest';
 /** 与 Cortico WebUI 查框架 Release 同一时限。 */
 const RELEASE_TIMEOUT_MS = 15_000;
 
 interface ReleaseUpdate { version: string; url: string }
 
 function versionParts(version: string): number[] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  return match ? match.slice(1).map(Number) : null;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-tina\.(0|[1-9]\d*))?$/.exec(version);
+  if (!match) return null;
+  const parts = match.slice(1, 4).map(Number);
+  if (match[4] !== undefined) parts.push(Number(match[4]));
+  if (!parts.every(Number.isSafeInteger)) return null;
+  // A stable version follows every Tina prerelease with the same three numbers.
+  if (parts.length === 3) parts.push(Infinity);
+  return parts;
 }
 
-function isNewer(latest: string, current: string): boolean {
+export function isNewer(latest: string, current: string): boolean {
   const left = versionParts(latest);
   const right = versionParts(current);
   if (!left || !right) return false;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < left.length; i++) {
     if (left[i] !== right[i]) return left[i]! > right[i]!;
   }
   return false;

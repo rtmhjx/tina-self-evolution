@@ -10,9 +10,9 @@
  * pnpm workspace's, which hold the native packages of the build machine's architecture only. After packing, the
  * packed app must hold the target architecture's native packages (`NATIVE`), or the build fails.
  *
- * Run: `pnpm run build:installer` (builds build/cortico first). Output: `dist/Coopanion-Setup-<version>.exe` on
- * Windows (`Coopanion-Setup-<version>-arm64.exe` for Windows on Arm), `dist/Coopanion-<version>-mac-<arch>.dmg` and
- * `.zip` on a Mac, `dist/Coopanion-<version>-linux-x64.AppImage` and `.deb` on Linux. `PACK_ARCH` (x64 or arm64)
+ * Run: `pnpm run build:installer` (builds build/cortico first). Output: `dist/tina-self-evolution-Setup-<version>.exe` on
+ * Windows (`tina-self-evolution-Setup-<version>-arm64.exe` for Windows on Arm), `dist/tina-self-evolution-<version>-mac-<arch>.dmg` and
+ * `.zip` on a Mac, `dist/tina-self-evolution-<version>-linux-x64.AppImage` and `.deb` on Linux. `PACK_ARCH` (x64 or arm64)
  * builds for another architecture than the machine's: npm installs that architecture's native packages (esbuild,
  * koffi, sherpa-onnx), electron-builder packs that Electron and the Windows build takes that MinGit, so one Apple
  * silicon Mac builds both Mac downloads and one x64 Windows machine both Windows ones. In such a build koffi's
@@ -28,7 +28,7 @@
  * of its own that is picked by `process.arch` where it is loaded.
  *
  * `COOPANION_CHANNEL=portable` (Windows) builds the portable zip,
- * `dist/Coopanion-<version>-win-<arch>-portable.zip`: the app directory to unpack anywhere, without the updater.
+ * `dist/tina-self-evolution-<version>-win-<arch>-portable.zip`: the app directory to unpack anywhere, without the updater.
  * The channel and app id go into the app's package.json as `coopanion` (app/main.cjs).
  *
  * On a Mac the app is signed ad hoc (electron-builder.yml) unless `MAC_CSC_LINK` holds a Developer ID Application
@@ -45,15 +45,18 @@ import { unzipSync } from 'fflate';
 import { writeCoreModules } from './core-modules.ts';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const OUT = join(ROOT, 'build', 'app');
+// A testable Windows zip can also be assembled on a non-Windows build host.
+const WIN_ZIP = process.argv.includes('--win-portable');
+const targetPlatform = WIN_ZIP ? 'win32' : process.platform;
+const OUT = join(ROOT, 'build', WIN_ZIP ? 'app-win-x64' : 'app');
 const run = (cmd: string, args: string[], cwd: string) => {
   const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
-const ARCH = process.env.PACK_ARCH || process.arch;
-const MAC = process.platform === 'darwin';
-const STEAM = process.env.COOPANION_CHANNEL === 'steam';
+const ARCH = WIN_ZIP ? 'x64' : process.env.PACK_ARCH || process.arch;
+const MAC = targetPlatform === 'darwin';
+const STEAM = !WIN_ZIP && process.env.COOPANION_CHANNEL === 'steam';
 const STEAM_APP_ID = Number(process.env.STEAM_APP_ID);
 if (STEAM && !(Number.isInteger(STEAM_APP_ID) && STEAM_APP_ID > 0)) {
   console.error('COOPANION_CHANNEL=steam 需要 STEAM_APP_ID(Steamworks 后台的 App ID)');
@@ -77,13 +80,14 @@ if (MAC_SIGN) {
   process.env.CSC_LINK = process.env.MAC_CSC_LINK;
   process.env.CSC_KEY_PASSWORD = process.env.MAC_CSC_KEY_PASSWORD;
 }
-const PORTABLE = process.env.COOPANION_CHANNEL === 'portable';
-if (PORTABLE && process.platform !== 'win32') {
+const PORTABLE = WIN_ZIP || process.env.COOPANION_CHANNEL === 'portable';
+if (PORTABLE && targetPlatform !== 'win32') {
   console.error('便携版只在 Windows 上构建');
   process.exit(1);
 }
 const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as Record<string, unknown> & { version: string };
-const WORKSPACE = ['cortico-world-desktop-pet', 'cortico-provider-coo', 'cortico-bot-coo'];
+const WORKSPACE = Object.entries(rootPkg.dependencies as Record<string, string>)
+  .filter(([, spec]) => spec === 'workspace:*').map(([name]) => name);
 /**
  * Runtime dependencies: Core (express, ws, undici for the per-host system proxy), the TypeScript loader, pnpm for extension installs, the updater
  * (app/updater.cjs, not in the portable build) or for Steam steamworks.js (app/steam.cjs), and the workspace packages' own.
@@ -95,7 +99,7 @@ const DEPS: Record<string, string> = {
 for (const name of WORKSPACE) {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'packages', name, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
   // a workspace package one of them depends on is copied in below; npm cannot fetch a `workspace:` version
-  for (const [dep, version] of Object.entries(pkg.dependencies ?? {})) if (!WORKSPACE.includes(dep)) DEPS[dep] = version;
+  for (const [dep, version] of Object.entries(pkg.dependencies ?? {})) if (!WORKSPACE.includes(dep)) DEPS[dep] ??= version;
 }
 /**
  * sherpa-onnx-node loads its Windows on Arm binary from the package beside it and, at this version, does not
@@ -148,15 +152,23 @@ const skip = (base: string) => (src: string) => {
   const rel = relative(base, src).split(sep);
   // the top-level extensions/ of the staged Cortico is a junction to the developer's own data
   if (rel[0] === 'extensions') return false;
-  // the Steam build's whale comes from the Workshop, and Gemini Chan is left out of it as the whale is
-  if (STEAM && (rel[1] === 'whale' || rel[1] === 'kitten') && (rel[0] === 'web' || rel[0] === 'examples')) return false;
-  return !rel.some((p) => ['node_modules', '.git', 'tests', 'scratch'].includes(p));
+  // Exclude external downloads and any personalized mobile package from the portable distribution.
+  if (PORTABLE && rel[0] === 'client' && /\.(apk|ipa|zip)$/i.test(src)) return false;
+  // Tina ships only the base Coo pack, even if a developer added optional textures locally.
+  if ((rel[1] === 'whale' || rel[1] === 'kitten') && (rel[0] === 'web' || rel[0] === 'examples')) return false;
+  return !rel.some((p) => ['node_modules', '.git', 'tests', 'test', 'scratch', '.gradle'].includes(p));
 };
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(join(ROOT, 'app'), join(OUT, 'app'), { recursive: true });
+for (const name of ['LICENSE', 'README.md', 'tina/UPSTREAM.md', 'tina/RUNBOOK.md', 'tina/licenses/Coopanion.txt', 'vendor/cortico/LICENSE']) {
+  if (existsSync(join(ROOT, name))) cpSync(join(ROOT, name), join(OUT, name));
+}
 cpSync(join(ROOT, 'core'), join(OUT, 'core'), { recursive: true });
+for (const name of ['scripts/swarm.mjs', 'scripts/swarm', 'scripts/integration/swarm-core.test.mjs']) {
+  cpSync(join(ROOT, name), join(OUT, name), { recursive: true });
+}
 // the desktop-pet World (its notice.ts) tells Coo these after an update
 cpSync(join(ROOT, 'docs', 'releases'), join(OUT, 'docs', 'releases'), { recursive: true });
 cpSync(join(ROOT, 'build', 'cortico'), join(OUT, 'build', 'cortico'), { recursive: true, filter: (src) => !src.endsWith('.map') && skip(join(ROOT, 'build', 'cortico'))(src) });
@@ -171,7 +183,7 @@ writeFileSync(join(OUT, 'package.json'), JSON.stringify({
   optionalDependencies: OPTIONAL_DEPS,
   coopanion: STEAM ? { channel: 'steam', steamAppId: STEAM_APP_ID } : { channel: PORTABLE ? 'portable' : 'github' },
 }, null, 2));
-const NPM_INSTALL = ['install', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error', `--os=${process.platform}`];
+const NPM_INSTALL = ['install', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error', `--os=${targetPlatform}`, ...WIN_ZIP ? ['--ignore-scripts'] : []];
 run('npm', [...NPM_INSTALL, `--cpu=${ARCH}`], OUT);
 if (STEAM) {
   // steamworks.js carries the Steam library of every platform; this build loads its own platform's
@@ -180,7 +192,7 @@ if (STEAM) {
   for (const dir of ['win64', 'linux64', 'osx']) if (dir !== own) rmSync(join(dist, dir), { recursive: true, force: true });
 }
 /** The native packages the Core loads, for the target platform and one architecture: esbuild (tsx), koffi (computer use), sherpa-onnx (speech). */
-const native = (arch: string) => [`@esbuild/${process.platform}-${arch}`, `@koromix/koffi-${process.platform}-${arch}`, `sherpa-onnx-${process.platform === 'win32' ? 'win' : process.platform}-${arch}`];
+const native = (arch: string) => [`@esbuild/${targetPlatform}-${arch}`, `@koromix/koffi-${targetPlatform}-${arch}`, `sherpa-onnx-${targetPlatform === 'win32' ? 'win' : targetPlatform}-${arch}`];
 if (UNIVERSAL) {
   // npm installs one architecture's native packages; the other's come from the same lock file, installed beside
   const beside = join(ROOT, 'build', `app-${OTHER_ARCH}`);
@@ -203,19 +215,35 @@ for (const name of WORKSPACE) {
   list(name);
 }
 writeFileSync(join(OUT, 'package.json'), JSON.stringify(manifest, null, 2));
-if (process.platform === 'win32') await addMinGit(join(OUT, 'mingit'));
+if (targetPlatform === 'win32') await addMinGit(join(OUT, 'mingit'));
 const { modules, bytes } = await writeCoreModules(OUT);
 console.log(`core modules: ${modules} in ${(bytes / 1024 / 1024).toFixed(1)} MB`);
 console.log(`app directory ready: ${relative(ROOT, OUT)}`);
+if (process.argv.includes('--stage-only')) process.exit(0);
 
-const target = MAC ? '--mac' : process.platform === 'linux' ? '--linux' : '--win';
+const target = MAC ? '--mac' : targetPlatform === 'linux' ? '--linux' : '--win';
+const builderFlags = process.argv.slice(2).filter(arg => arg !== '--win-portable');
+if (WIN_ZIP && process.platform !== 'win32') {
+  // Keep the vendor executable unmodified. This build has no application signing identity.
+  builderFlags.push('-c.win.signAndEditExecutable=false');
+}
+const electron = (rootPkg.devDependencies as Record<string, string>).electron;
+const archive = `electron-v${electron}-${targetPlatform}-${ARCH}.zip`;
+const cachedElectron = join(ROOT, 'build/cache', archive);
+if (existsSync(cachedElectron)) {
+  const sums = JSON.parse(readFileSync(join(ROOT, 'node_modules/electron/checksums.json'), 'utf8'));
+  if (createHash('sha256').update(readFileSync(cachedElectron)).digest('hex') !== sums[archive]) {
+    throw new Error('Unexpected Electron archive ' + archive);
+  }
+  builderFlags.push('-c.electronDist=' + cachedElectron);
+}
 /**
  * The Windows on Arm installer has its own file name and its own update file, `latest-arm64.yml`: the channel goes
  * into the app's app-update.yml, where electron-updater reads which file to fetch. The x64 installer keeps the
  * names in electron-builder.yml, which the installed x64 copies update from.
  */
 const WIN_ARM64 = process.platform === 'win32' && ARCH === 'arm64'
-  ? [`-c.nsis.artifactName=Coopanion-Setup-${rootPkg.version}-arm64.exe`, '-c.publish.channel=latest-arm64'] : [];
+  ? [`-c.nsis.artifactName=tina-self-evolution-Setup-${rootPkg.version}-arm64.exe`, '-c.publish.channel=latest-arm64'] : [];
 /**
  * 7za compresses Arm64 executables through its ARM64 filter, which the installer's unpacker (nsis7z.dll) does not
  * know: it leaves those files out, and the install directory has no Coopanion.exe and no DLL. BCJ is a filter it
@@ -238,16 +266,16 @@ const macSigning = (): string[] => {
   return [`-c.mac.identity=${process.env.APPLE_TEAM_ID}`, '-c.mac.hardenedRuntime=true', `-c.mac.entitlements=${entitlements}`, `-c.mac.entitlementsInherit=${entitlements}`];
 };
 const BUILDER_ARCH = UNIVERSAL ? 'universal' : ARCH;
-run(join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'), [target, ...PORTABLE ? ['zip'] : [], `--${BUILDER_ARCH}`, ...STEAM ? ['--dir'] : [], '--publish', 'never', '--projectDir', OUT, '--config', join(ROOT, 'electron-builder.yml'), ...WIN_ARM64, ...MAC ? macSigning() : [], ...process.argv.slice(2)], ROOT);
+run(join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'), [target, ...PORTABLE ? ['zip'] : [], `--${BUILDER_ARCH}`, ...STEAM ? ['--dir'] : [], '--publish', 'never', '--projectDir', OUT, '--config', join(ROOT, 'electron-builder.yml'), ...WIN_ARM64, ...MAC ? macSigning() : [], ...builderFlags], ROOT);
 
 const NATIVE = [...native(ARCH), ...UNIVERSAL ? native(OTHER_ARCH) : []];
 // the app directory electron-builder packed: dist/mac, dist/win-unpacked, dist/linux-unpacked for x64, with -<arch> otherwise
 const packed = MAC
   ? join(ROOT, 'dist', BUILDER_ARCH === 'x64' ? 'mac' : `mac-${BUILDER_ARCH}`, `${rootPkg.productName as string}.app`, 'Contents', 'Resources', 'app')
-  : join(ROOT, 'dist', `${process.platform === 'win32' ? 'win' : 'linux'}${ARCH === 'x64' ? '' : `-${ARCH}`}-unpacked`, 'resources', 'app');
+  : join(ROOT, 'dist', `${targetPlatform === 'win32' ? 'win' : 'linux'}${ARCH === 'x64' ? '' : `-${ARCH}`}-unpacked`, 'resources', 'app');
 const missing = NATIVE.filter((name) => !existsSync(join(packed, 'node_modules', name, 'package.json')));
 if (missing.length > 0) {
-  console.error(`打包出的应用缺少 ${process.platform}-${BUILDER_ARCH} 的原生包:${missing.join('、')}(${relative(ROOT, packed)})`);
+  console.error(`打包出的应用缺少 ${targetPlatform}-${BUILDER_ARCH} 的原生包:${missing.join('、')}(${relative(ROOT, packed)})`);
   process.exit(1);
 }
 console.log(`native packages in ${relative(ROOT, packed)}: ${NATIVE.join(', ')}`);

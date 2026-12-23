@@ -11,12 +11,15 @@ import type { LoadedConfig } from 'cortico/core/config.ts';
 import type { World } from 'cortico/core/types.ts';
 import { cormini, type CorminiConfig } from './cormini.ts';
 import { coopanionPersona, type CoopanionPersona } from './persona.ts';
+import { deploymentMemory, memoryDescriptions, type MemoryConfig } from './tina-memory.ts';
+import { deploymentEvolution, type EvolutionConfig } from './tina-evolution.ts';
+import { tinaConfigGroup } from './strings-tina.ts';
 
 export { coopanionPersona, type CoopanionPersona } from './persona.ts';
 export { AVATAR_FILE, PERSONAS, applyPersona, followLanguage, personaFile, personaOf, seedPersona, type PersonaId } from './personas.ts';
 
 /** Coo's config: Cormini's keys, with the defaults below. */
-export type CooConfig = CorminiConfig;
+export type CooConfig = CorminiConfig & { selfMem?: MemoryConfig; selfEvo?: EvolutionConfig };
 /** What `build` returns: Cormini's parts, the Persona being Coo's. */
 export interface CooParts extends BotParts<CooConfig> { persona: CoopanionPersona }
 
@@ -41,13 +44,26 @@ function build(loaded: LoadedConfig<CooConfig>, worlds: World[]): CooParts {
     tickDelayMs: () => (cfg.tick.intervalMinutes === null ? null : cfg.tick.intervalMinutes * 60_000),
   });
   persona.snapshot(APP_VERSION);
+  const memory = deploymentMemory(loaded.dataDir, cfg.selfMem, persona.gitAvailable());
+  const evolution = deploymentEvolution(loaded.dataDir, cfg.selfEvo);
+  persona.configureTina(memory, evolution);
   return {
     persona,
-    onStart: () => persona.startRhythm(),
-    onStop: () => persona.stopRhythm(),
+    onStart: ({ core }) => {
+      evolution.attach(core.llm);
+      persona.startRhythm();
+    },
+    onStop: async () => {
+      persona.stopRhythm();
+      evolution.close();
+      await memory.close();
+    },
     webUi: {
-      configGroups: (language) => [base.contextGroup(language)],
-      status: () => ({ context: { maxTokens: cfg.context.maxTokens, softRatio: cfg.context.softRatio } }),
+      configGroups: (language) => [base.contextGroup(language), tinaConfigGroup(language)],
+      status: () => ({
+        context: { maxTokens: cfg.context.maxTokens, softRatio: cfg.context.softRatio },
+        tina: { memoryEnabled: memory.enabled, evolution: evolution.status() },
+      }),
     },
   };
 }
@@ -59,7 +75,7 @@ const definition = {
   declares: ['console', 'desktop-pet'],
   // Cormini's tools under the same names; the memory differs by PARTNER.md and the version history
   describe: {
-    tools: base.definition.describe?.tools ?? [],
+    tools: [...(base.definition.describe?.tools ?? []), ...memoryDescriptions],
     memory: {
       form: {
         zh: '工作区目录里的文本文件,有 Git 时每次改动存为一个版本;CONSTITUTION.md、PARTNER.md 与文件清单进系统前缀,其余按需用文件工具读写。',
@@ -69,6 +85,8 @@ const definition = {
   },
   defaults: () => ({
     ...base.definition.defaults(),
+    selfMem: { enabled: true, allowSelfPatch: false },
+    selfEvo: { mode: 'shadow' },
     displayName: DISPLAY_NAME,
     web: { port: CONSOLE_PORT, theme: 'mint' },
     // Cormini's 6/12 end a computer-use task partway through; 20/40 are the caps the desktop-pet

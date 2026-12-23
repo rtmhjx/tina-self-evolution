@@ -70,7 +70,8 @@ import { InstanceLockedError } from 'cortico/core/instance-lock.ts';
 import { CONSOLE } from 'cortico/worlds/console/definition.ts';
 import { desktopPetDefinition, figurePacks, type DesktopPetWorld, type PetDialogHandle } from 'cortico-world-desktop-pet';
 import COO, { CHATGPT, moveChatGPTAccounts, signedIn, usageLimited, vendorOf } from 'cortico-provider-coo';
-import { isBuiltinPackage } from './builtin-list.ts';
+import { isBuiltinPackage, TINA_WORLDS } from './builtin-list.ts';
+import { tinaWorlds } from './tina-bundle.ts';
 import { installBuiltinPackages } from './builtin-packages.ts';
 import { bundledWebUiAssets } from './bundled-panels.ts';
 import { followPetLook, refreshFigureSchemes } from './console-theme.ts';
@@ -141,7 +142,7 @@ function companionGroup(language: Language): ConfigGroup {
     owner: 'persona',
     schema: {
       type: 'object',
-      title: 'Coopanion',
+      title: 'Tina Self Evolution',
       properties: {
         language: { type: 'string', title: s.language.title, description: s.language.description, enum: [...LANGUAGES], 'x-options': LANGUAGE_OPTIONS, 'x-hot': true },
         [TELEMETRY_KEY]: { type: 'boolean', title: s.telemetry.title, description: s.telemetry.description },
@@ -496,7 +497,7 @@ export async function main(): Promise<void> {
     id: 'cormini',
     defaults: () => ({
       ...COO_BOT.defaults(),
-      companion: { telemetry: true, contextRing: false, autoUpdate: AUTO_UPDATE_DEFAULT },
+      companion: { telemetry: false, contextRing: false, autoUpdate: AUTO_UPDATE_DEFAULT },
     }),
     // the bot package's build, with Coopanion's settings after the Persona's own
     build: (loaded, worlds) => {
@@ -512,7 +513,7 @@ export async function main(): Promise<void> {
       };
     },
   };
-  const bundled = [CONSOLE, DESKTOP_PET] as WorldDefinition<WorldSection>[];
+  const bundled = [CONSOLE, DESKTOP_PET, ...await tinaWorlds()] as WorldDefinition<WorldSection>[];
 
   const builtins = await installBuiltinPackages({
     dir: extensionsDir(repoRoot()),
@@ -532,6 +533,7 @@ export async function main(): Promise<void> {
   // before the settings page can read an endpoint's revision
   moveChatGPTAccounts(providersRoot());
   extensions.webUiAssets.push(...bundledWebUiAssets([
+    ...TINA_WORLDS.map(({ id, name }) => ({ kind: 'world' as const, id, packageName: name })),
     { kind: 'world', id: DESKTOP_PET.id, packageName: 'cortico-world-desktop-pet' },
     ...cooLoaded ? [] : [{ kind: 'llm' as const, id: COO.id, packageName: COO_PACKAGE }],
   ]));
@@ -550,8 +552,9 @@ export async function main(): Promise<void> {
       (pet as DesktopPetWorld | null)?.packs() ?? [], next);
   });
   announceDataDir(loaded.dataDir);
+  const startupPacks = figurePacks([join(loaded.dataDir, 'figures'), ...packRoots]).packs;
   refreshFigureSchemes(deployDir, getByPath(loaded.config as unknown as Record<string, unknown>, 'worlds.desktop-pet.skin') as { figure?: string; scheme?: string } | undefined,
-    figurePacks([join(loaded.dataDir, 'figures'), ...packRoots]).packs, language());
+    startupPacks, language());
   consumeBootFlags(loaded.dataDir);
 
   const bot = createBot(loaded, definition, { extensions });
@@ -562,7 +565,7 @@ export async function main(): Promise<void> {
     version: APP_VERSION,
     // development runs point it at a local telemetry-server
     url: process.env.COOPANION_TELEMETRY_URL || undefined,
-    enabled: () => getByPath(loaded.config as unknown as Record<string, unknown>, TELEMETRY_KEY) !== false,
+    enabled: () => getByPath(loaded.config as unknown as Record<string, unknown>, TELEMETRY_KEY) === true,
     snapshot: () => snapshotOf(loaded.config, loaded.memoryDir, () => coo?.gitAvailable() ?? false),
     extensions: () => reportedExtensions(extensions),
   });
@@ -596,7 +599,7 @@ export async function main(): Promise<void> {
     console: `http://127.0.0.1:${port}`,
     doneFile: join(deployDir, GUIDE_FILE),
     workspace: loaded.memoryDir,
-    whale: process.env.COOPANION_CHANNEL !== 'steam',
+    whale: process.env.COOPANION_CHANNEL !== 'steam' && startupPacks.some(pack => pack.id === 'whale'),
     openDress: () => process.send?.({ type: 'companion:open', path: '#/dress' }),
     onEnd: (end) => (pet as DesktopPetWorld | null)?.guideEnded(end),
     track: (type, fields) => stats.event(type, fields),

@@ -1,0 +1,80 @@
+[
+  {
+    "name": "cortico-world-self-evolution",
+    "version": "3.5.5",
+    "license": "MIT",
+    "npmLatest": "3.5.4",
+    "source": "rtmhjx local release candidate",
+    "archiveSHA256": "caaf0647e4eb762b6fb5ff689772a8f3049105bbeb8974d9af67df6b56453cb6",
+    "archiveIntegrity": "sha512-BFGBrE5lXX4wBQ/hEWdQTtGXwmXMiEZGiUS4JQWJnQQjt/uSXciszYFXZF8vIhu6YbzHTw34y0SOL6e7bHQyag==",
+    "registryReference": "https://registry.npmjs.org/cortico-world-self-evolution/-/cortico-world-self-evolution-3.5.4.tgz",
+    "registryIntegrity": "sha512-dz+xoXbRv9rLJWy/z7rOjS5rKMbDIwjCvLPQRrTVZs71M9vXmG/pcPlv4KGlRPgvJkMWLPy2taMMfb2wioKw4A==",
+    "sourceSHA256": "ec4b3b4d50f1c2e93d6e92bb99282f5bc7f46cedff9419ee6f3a1336981ded8f",
+    "fileCount": 63
+  },
+  {
+    "name": "cortico-world-peer-stream",
+    "version": "3.5.3",
+    "license": "MIT",
+    "npmLatest": "3.5.1",
+    "source": "rtmhjx local release candidate",
+    "archiveSHA256": "4bf1ac50df0c66b6fd61e34b563656d94dffe4696f761a56e49ed1fec946f5cc",
+    "archiveIntegrity": "sha512-KxpzAFcis1/zr5yZEB3gRX+M3w97cj7KZpv7qRO9BJgwX/UTt6IaID3wlk8NP5+tOPj0P8XSWWQ+1CUmLjyj5g==",
+    "registryReference": "https://registry.npmjs.org/cortico-world-peer-stream/-/cortico-world-peer-stream-3.5.1.tgz",
+    "registryIntegrity": "sha512-pImWFzQ13gQL6mh2uNkFw+L+nnkqoLhfq6NDexpsC5007SjOQVJRPAL7CQenVEWwjFogzSHrKAr3G7jIyjbZKg==",
+    "sourceSHA256": "c034853323148e8eac6e2c115bff6e7c04e19df8bd07d037f2f77d321e51b367",
+    "fileCount": 32
+  },
+  {
+    "name": "cortico-world-hot-change",
+    "version": "0.1.6",
+    "license": "MIT",
+    "npmLatest": "0.1.5",
+    "source": "rtmhjx local release candidate",
+    "archiveSHA256": "2ace69c6a4424ed5574bb4ba9cc626681349066f5715004334db5fe10722581a",
+    "archiveIntegrity": "sha512-oj1f4pZSxCEIWORZayzArGXO0dFyLOYLpeZn8WY0iU11Qj+9yU7panwgMvdxaQQYMHrDZLWYJ2gm/k932pctdw==",
+    "registryReference": "https://registry.npmjs.org/cortico-world-hot-change/-/cortico-world-hot-change-0.1.5.tgz",
+    "registryIntegrity": "sha512-GuIzNd7jzUT91cmgifWeyUyYMUaPBwkPbr0Jw/pICqpnU5wbBvdIUc9qdA+klOa4qsN1HQx7/gbXF15gpOGUKg==",
+    "sourceSHA256": "705db94d7e518195af43a676fcd50815cfd03d839b391a6e007477b073e65ae7",
+    "fileCount": 38
+  },
+  {
+    "name": "cortico-self-evo",
+    "version": "3.5.2",
+    "license": "MIT",
+    "npmLatest": "3.5.1",
+    "source": "rtmhjx local release candidate",
+    "archiveSHA256": "c23a19e15206005466d7a25283abe9a811b5b0ef9e452935370183eada353e07",
+    "archiveIntegrity": "sha512-ESxKUI0V+yP/GF41iz+61waSBJ3WVn/z6WBzBBuUbMM4G80KajpY1ike7DuZmdgnzq3y4DsgiKRX1D/kXclCGg==",
+    "registryReference": "https://registry.npmjs.org/cortico-self-evo/-/cortico-self-evo-3.5.1.tgz",
+    "registryIntegrity": "sha512-awH/HgBBH+UmL5UeF67Mx1oslVlHjZBUYx2c1SCwqquP0Rm3bKKjgZKkBf9JXwoeqCHgN/SQwbuJUpTakEMyXg==",
+    "sourceSHA256": "8dadc85448e65c290a180fad897b3346734d2fdae1233679261012463bf59be5",
+    "fileCount": 35
+  },
+  {
+    "name": "cortico-self-mem",
+    "version": "3.5.1",
+    "license": "MIT",
+    "npmLatest": "3.5.1",
+    "source": "npm",
+    "archiveSHA256": "98afabfee33ab731ff5d9e63fd1db3e5036eefdd6b11a4c60de078e6605e4907",
+    "archiveIntegrity": "sha512-RYV71uk02eAHt87J9RSEMMjEIVTd3RliXPJUElao2X5HTZH9RKinLNYvAGx8ObBt/681kgMx4gRf0pOrrkGNSg==",
+    "registryReference": "https://registry.npmjs.org/cortico-self-mem/-/cortico-self-mem-3.5.1.tgz",
+    "registryIntegrity": "sha512-RYV71uk02eAHt87J9RSEMMjEIVTd3RliXPJUElao2X5HTZH9RKinLNYvAGx8ObBt/681kgMx4gRf0pOrrkGNSg==",
+    "sourceSHA256": "7c6115e383e6816c5ee9f16a6506d464480ee78dd1d3fa199c7f1129fb2854e6",
+    "fileCount": 71
+  },
+  {
+    "name": "cortico-swarm-cli",
+    "version": "3.5.1",
+    "license": "MIT",
+    "npmLatest": "3.5.1",
+    "source": "npm",
+    "archiveSHA256": "7390cd5a417f5467d7a4ce29657b0af70342110ee68a1e2b9e287cd86ef0e8a5",
+    "archiveIntegrity": "sha512-Pa9UxiO/2KCUDmpOASwxJjUSZ+L51UNlmDd7nPHCztdQtztv4FR/ODvP6vocIEMrshwFO/abYDri9/VcySKJyg==",
+    "registryReference": "https://registry.npmjs.org/cortico-swarm-cli/-/cortico-swarm-cli-3.5.1.tgz",
+    "registryIntegrity": "sha512-Pa9UxiO/2KCUDmpOASwxJjUSZ+L51UNlmDd7nPHCztdQtztv4FR/ODvP6vocIEMrshwFO/abYDri9/VcySKJyg==",
+    "sourceSHA256": "47659d72703ceaac5ee4ed95ebf64641c209dacdb902a348acc1997057709fda",
+    "fileCount": 26
+  }
+]
