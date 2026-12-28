@@ -42,3 +42,7 @@ Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者�
 本项目源码入口为 [rtmhjx/tina-self-evolution](https://github.com/rtmhjx/tina-self-evolution)。再发布时保留适用的许可证、版权及变更说明，向用户提供该版本的对应源码。以网络服务运行修改后的 AGPL 程序时，请保留用户可见的对应源码入口。修改版本的源码链接需要随部署更新。具体条款见项目和各组件的许可原文，以及 [AGPL 第 13 条](https://opensource.org/license/agpl-3.0)。
 
 运行时另用 Electron、Chromium、pnpm、Node.js、esbuild、React、Express、SQLite、Koffi、sherpa-onnx 等组件。版本由 [pnpm-lock.yaml](../pnpm-lock.yaml) 与各源包记录，分发目录内携带其相应说明。Windows 便携版另带 [Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.0.windows.1) 发布的 MinGit，详见该发行包内的许可。
+
+## 本地改动
+
+`locks/series.json` 记录引入时的版本与原始摘要。工作区包增加了有序的忽略规则和搜索回归测试。副事件流的命令行和心跳测试同步自 [3.5.3 源码](https://github.com/rtmhjx/cortico-world-self-evolution/tree/25a40edec8e2689e0d8eafa510217ee586c90b22/packages/cortico-world-peer-stream)。内置的 `cortico-provider-coo` 单独保留 [Coopanion 许可原文](licenses/Coopanion.txt)，与同版本的 npm 文件一致。
