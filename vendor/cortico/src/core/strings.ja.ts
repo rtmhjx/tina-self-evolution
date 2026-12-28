@@ -3,6 +3,10 @@ import type { coreGroupEn, validationEn } from './strings.ts';
 export const coreGroupText: Partial<typeof coreGroupEn> = {
   title: 'イベントのバッチ化、推論、ログ',
   description: '',
+  language: {
+    title: '言語',
+    description: 'WebUI の既定の言語です。World がモデルに渡す文章もこれに従います。ブラウザーで選んだ言語があれば、そのブラウザーではそちらを使います。',
+  },
   displayName: {
     title: '表示名',
     description: 'WebUI のタイトルと、ボットが送るメッセージの送信者名に使います。WebUI にはすぐ反映され、マウント済みの World にはその World の再起動後に反映されます。',
@@ -23,10 +27,6 @@ export const coreGroupText: Partial<typeof coreGroupEn> = {
     title: '1 バッチの上限',
     suffix: '件',
     description: '外部イベントと候補がこの件数に達するとすぐに配信します。後から本文を生成する項目と piggyback 項目は数えません。',
-  },
-  keepPastThinking: {
-    title: '過去の思考を保持',
-    description: '有効にすると、プロバイダーは互換性のある過去の推論を送り返せます。無効にすると、リクエストに過去の推論を含めません。保存済みのセッションは変わりません。',
   },
   cancelRetryWaitOnProviderSwitch: {
     title: 'プロバイダー切り替え時にリトライ待機を終了',

@@ -60,6 +60,9 @@ export class MobileStore {
     });
   }
   get(id) { return this.db.prepare('SELECT * FROM records WHERE id=?').get(id) ?? null; }
+  latestUserMessage(device) {
+    return this.db.prepare("SELECT * FROM records WHERE device_id=? AND kind='user_message' ORDER BY server_seq DESC LIMIT 1").get(device) ?? null;
+  }
   insert(input, kind) {
     return this.transaction(() => {
       const existing = this.get(input.id);

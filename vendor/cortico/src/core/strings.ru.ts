@@ -3,6 +3,10 @@ import type { coreGroupEn, validationEn } from './strings.ts';
 export const coreGroupText: Partial<typeof coreGroupEn> = {
   title: 'Пакетирование событий, рассуждения и журнал',
   description: '',
+  language: {
+    title: 'Язык',
+    description: 'Язык WebUI по умолчанию; по нему же World выбирают текст для модели. Язык, выбранный в браузере, там важнее.',
+  },
   displayName: {
     title: 'Отображаемое имя',
     description: 'Используется в заголовке WebUI и как имя отправителя в сообщениях, которые отправляет бот. WebUI применяет его сразу; подключённый World применяет его после своего перезапуска.',
@@ -23,10 +27,6 @@ export const coreGroupText: Partial<typeof coreGroupEn> = {
     title: 'Максимальный размер пакета',
     suffix: 'элем.',
     description: 'Доставка, как только внешние события и кандидаты достигают этого числа; элементы отложенной отрисовки и piggyback не учитываются.',
-  },
-  keepPastThinking: {
-    title: 'Сохранять прошлые рассуждения',
-    description: 'Разрешает провайдеру передавать совместимые прошлые рассуждения. Если выключено, запросы не содержат прошлых рассуждений. Сохранённые сессии не меняются.',
   },
   cancelRetryWaitOnProviderSwitch: {
     title: 'Завершать ожидание повтора при смене провайдера',

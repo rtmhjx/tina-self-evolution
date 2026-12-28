@@ -1,6 +1,6 @@
 # Tina 多进程协作
 
-源码版从仓库根目录运行 `pnpm run swarm`。需要 Node.js 24、Git 和已完成的 `pnpm install --frozen-lockfile`。命令行直接加载 Cortico 0.2.22 和 Coo Provider，无需启动桌面端。默认目录是当前目录下的 `.cortico-swarm/`。换目录时，每条命令都传相同的 `--dir`。
+源码版从仓库根目录运行 `pnpm run swarm`。需要 Node.js 24、Git 和已完成的 `pnpm install --frozen-lockfile`。命令行直接加载 Cortico 0.3.0-beta.0 和 Coo Provider，无需启动桌面端。默认目录是当前目录下的 `.cortico-swarm/`。换目录时，每条命令都传相同的 `--dir`。
 
 Windows 便携版在解压目录中打开 PowerShell。以下命令的 `pnpm run swarm` 均可换为 `.\tina-swarm.cmd`。入口调用自带的 Electron 运行时和 MinGit。初次使用运行 `.\tina-swarm.cmd selftest`，四项测试均应通过。
 

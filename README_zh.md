@@ -1,5 +1,7 @@
 # Tina 自我进化
 
+当前分支为 0.3.0-beta.1，基于 Cortico 0.3.0-beta.0。请先阅读[试用说明](tina/RUNBOOK.md#030-候选版)。
+
 [中文首页](README.md) 提供安装命令、五件套版本、移动客户端和多进程操作说明。
 
 使用 Windows 便携版时，在解压目录运行 `Tina Self Evolution.exe`。在同一目录打开 PowerShell，运行 `.\tina-swarm.cmd selftest` 可离线检查派单、共享记忆和退出。源码版的对应命令为 `pnpm run swarm selftest`。

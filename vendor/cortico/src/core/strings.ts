@@ -13,6 +13,10 @@ import { coreGroupText as coreGroupRu, validationText as validationRu } from './
 const coreGroupZh = {
   title: "事件合批、推理与日志",
   description: "",
+  language: {
+    title: '语言',
+    description: 'WebUI 默认的语言;World 给模型看的文字也按它选。浏览器里选过语言的以浏览器的为准。',
+  },
   displayName: {
     title: '展示名',
     description: 'WebUI 标题与 bot 发出的消息用这个名字。WebUI 立刻跟上;已经挂载的 World 在自己重启后才跟上。',
@@ -34,10 +38,6 @@ const coreGroupZh = {
     suffix: '条',
     description: "外部事件和候选达到此数量时立即投递；不计延迟渲染项和 piggyback 项。",
   },
-  keepPastThinking: {
-    title: '保留历史思维链',
-    description: "启用后，provider 可回传兼容的历史推理；关闭后请求不含历史推理。已保存的 session 不变。",
-  },
   cancelRetryWaitOnProviderSwitch: {
     title: '切换供应商时结束重试等待',
     description: '启用后，更换当前供应商时，正在等待重试的模型请求不再等待，由这一批改用新供应商重新请求；正在生成的请求不受影响。',
@@ -58,6 +58,10 @@ const coreGroupZh = {
 export const coreGroupEn: typeof coreGroupZh = {
   title: "Event batching, reasoning and logging",
   description: "",
+  language: {
+    title: 'Language',
+    description: 'The WebUI\'s default language; Worlds also choose the text the model reads by it. A language picked in a browser wins there.',
+  },
   displayName: {
     title: 'Display name',
     description: 'Used for the WebUI title and as the sender name on messages the bot sends. The WebUI picks it up at once; a mounted World does so when that World restarts.',
@@ -78,10 +82,6 @@ export const coreGroupEn: typeof coreGroupZh = {
     title: 'Batch size limit',
     suffix: 'items',
     description: "Deliver when external events and candidates reach this count; deferred rendering and piggyback items are excluded.",
-  },
-  keepPastThinking: {
-    title: 'Keep past reasoning',
-    description: "Allow the provider to replay compatible past reasoning. When disabled, requests omit past reasoning. Saved sessions are unchanged.",
   },
   cancelRetryWaitOnProviderSwitch: {
     title: 'End the retry wait on a provider switch',

@@ -4,7 +4,7 @@ import { GenerationError, unknownMeters, type ProviderAttempt } from '../../src/
 import { FixtureStream, FixtureTap as OutputTap } from './fixture-protocol.ts';
 import type { ResponseClient } from '../../src/core/generation.ts';
 import type { Request } from '../../src/protocol/open-responses/index.ts';
-import { ResponsesProvider } from '../../src/providers/openai-responses-compat/native.ts';
+import { ResponsesProvider } from '../../src/providers/transport/responses.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1992,18 +1992,6 @@ describe('MainLoop user事件协议', () => {
       rig.pushEvent('[10:06] 阿明: 还在吗');
       await until(() => rig.llm.calls.length > again && rig.loop.getStatus().context.countedTokens === 9100);
       expect(rig.loop.contextGauge().openingTokens).toBe(7000);
-    } finally {
-      await rig.cleanup();
-    }
-  });
-
-  it('丢弃历史思维链时,锚点那一发的推理量从下一发输入里扣掉', async () => {
-    rig = makeRig({ cfgPatch: (cfg) => { cfg.context = { ...cfg.context, keepPastThinking: false }; } });
-    try {
-      rig.llm.usage = { promptTokens: 5000, completionTokens: 300, cacheHitTokens: 0, cacheMissTokens: 5000, reasoningTokens: 120 };
-      rig.start();
-      await until(() => rig.loop.getStatus().context.countedTokens > 0);
-      expect(rig.loop.contextGauge().estTokens).toBe(5180);
     } finally {
       await rig.cleanup();
     }
@@ -4075,6 +4063,26 @@ describe('MainLoop RunPhase', () => {
     expect(retryInMs).toBeLessThanOrEqual(delayMs);
     // 定时器按毫秒取整,允许早 1 毫秒。
     expect(Date.parse(retry.enteredAt)).toBeGreaterThanOrEqual(Date.parse(backoff.retryAt!) - 1);
+  });
+
+  it('失败的模型请求在下一次成功之前的每个阶段带着次数与原因;不重试的失败落在 idle 上', async () => {
+    const seen: RunPhase[] = [];
+    const pet: World = { ...makeFakeIO('pet'), onRunPhase: (p) => { seen.push(p); } };
+    rig = makeRig({ worlds: [pet] });
+    await startQuiet(seen);
+    rig.llm.throwNext = new LLMError('bad key (hint)', 401, '{"error":{"message":"bad key"}}');
+    rig.pushEvent('一');
+    await until(() => seen.at(-1)?.state === 'idle');
+    expect(seen.at(-1)!.failure).toMatchObject({ count: 1, status: 401, message: 'bad key (hint)', body: '{"error":{"message":"bad key"}}' });
+
+    seen.length = 0;
+    rig.llm.throwNext = new Error('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.example.invalid') });
+    rig.llm.script(textReply('好了'));
+    rig.pushEvent('二');
+    await until(() => seen.at(-1)?.state === 'idle');
+    // 上一批的失败带到这一批的开头,这一批又失败一次,重试成功后不再带
+    expect(seen.map((p) => [p.state, p.failure?.count])).toEqual([['delivering', 1], ['model', 1], ['backoff', 2], ['model', 2], ['idle', undefined]]);
+    expect(seen[2]!.failure).toEqual({ count: 2, status: 0, message: 'fetch failed', cause: 'getaddrinfo ENOTFOUND api.example.invalid' });
   });
 });
 

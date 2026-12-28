@@ -5,7 +5,7 @@
       "tags": [
         "flow"
       ],
-      "description": "使用 CooDock。reply 的 JSON 参数含 device_id、in_reply_to 和 text 或 handle；其他操作用 help 查参数。",
+      "description": "Use devices/status/screen/camera to check the phone. For reply pass device_id and text or handle. Copy in_reply_to from the event, or omit for the latest message on this device. Optional tts, tts_text, tts_speed and tts_voice affect text replies. Legacy pet_actions are ignored.",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -34,12 +34,11 @@
           "argsJson": {
             "type": "string",
             "maxLength": 65536,
-            "description": "参数 JSON 对象，无参数填 {}。help 可填 {\"action\":\"room_read\"}。"
+            "description": "JSON object for this action. Omit for parameterless actions. Use help with {\"action\":\"reply\"} for fields."
           }
         },
         "required": [
-          "action",
-          "argsJson"
+          "action"
         ]
       }
     }

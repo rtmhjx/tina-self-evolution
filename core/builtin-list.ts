@@ -25,6 +25,8 @@ export const TINA_WORLDS = [
   { name: 'cortico-world-peer-stream', kind: 'world', id: 'peer-stream' },
   { name: 'cortico-world-hot-change', kind: 'world', id: 'hot-change' },
   { name: 'cortico-world-step45-advisory', kind: 'world', id: 'step45' },
+  { name: 'cortico-world-step5-advisory', kind: 'world', id: 'step5' },
+  { name: 'cortico-world-fast-cua', kind: 'world', id: 'fast-cua' },
   { name: 'cortico-world-free-search', kind: 'world', id: 'free-search' },
   { name: 'cortico-world-milkcoo-app', kind: 'world', id: 'milkcoo-app' },
   { name: 'cortico-world-starpost', kind: 'world', id: 'starpost' },

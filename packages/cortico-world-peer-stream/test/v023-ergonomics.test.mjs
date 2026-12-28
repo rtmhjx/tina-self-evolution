@@ -208,7 +208,8 @@ describe('peer-stream v0.2.3 ergonomics', () => {
     world.onTurnEnded();
     world.onRunPhase({ state: 'idle', running: [], enteredAt: new Date().toISOString() });
 
-    await sleep(90);
+    const deadline = Date.now() + 2000;
+    while (receiver.messages.length < 2 && Date.now() < deadline) await sleep(20);
     assert.equal(receiver.messages.length, 2);
     assert.equal(receiver.messages[1].device_id, 'peer-worker-stream');
     assert.match(receiver.messages[1].text, /^\[副流提醒 task=async-job-1 status=needs_continue /);

@@ -137,6 +137,22 @@ final class DiagnosticLog {
             if (result == Result.FAIL) TelemetryReporter.get(context).failure(line);
         } catch (Exception ignored) { /* Diagnostics never stop the main task. */ }
     }
+    synchronized void recordRecordingResult(long elapsedMs, int peakAmp, int audioMode, boolean btConnected, boolean silent) {
+        if (current == null) return;
+        Result result = silent ? Result.FAIL : Result.OK;
+        String line = TIME.format(ZonedDateTime.now()) + " | " + Event.MEDIA.text + " | " + Action.STOP.text + " | " + result.text
+                + " | 耗时毫秒=" + elapsedMs + " | 录音峰值=" + peakAmp
+                + " | 音频模式=" + VoiceAlertPolicy.audioModeName(audioMode) + "(" + audioMode + ")"
+                + " | 蓝牙音频=" + (btConnected ? "1" : "0")
+                + (silent ? " | 静音拦截=1" : "") + "\n";
+        try {
+            byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
+            if (length + bytes.length > LIMIT) openSegment();
+            try (FileOutputStream out = new FileOutputStream(current, true)) { out.write(bytes); }
+            length += bytes.length;
+            if (result == Result.FAIL) TelemetryReporter.get(context).failure(line);
+        } catch (Exception ignored) { /* Diagnostics never stop the main task. */ }
+    }
     private static String petErrorLabel(long code) {
         if (code == 1) return "资源连接超时或并发繁忙";
         if (code == 2) return "资源认证失败";

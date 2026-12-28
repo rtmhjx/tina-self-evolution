@@ -1,3 +1,6 @@
+import { localSpeech } from './auto-tts.mjs';
+import { nativeControlOperation } from './coodock-native-controls.mjs';
+import { createHttpControlPlane, createPresetSwitcherFromFile } from './preset-switcher.mjs';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
@@ -49,8 +52,17 @@ const operationSchemas = [
   { name: 'milkcoo_app_device_request', tags: ['flow'], description: 'Queue a native operation for a connected phone device; use device_result with the same operation_id for its receipt.',
     parameters: object({ device_id: {type:'string'}, operation_id: {type:'string'}, path: {type:'string', enum:['/native/capabilities','/native/capture','/native/tts','/native/notification','/native/audio']}, args: {type:'object'} }, ['device_id','path']) },
   { name: 'milkcoo_app_device_result', tags: ['read'], description: 'Read the execution receipt for a native operation. Captured media is returned as a real blob with its capture timestamp.', parameters: object({ operation_id: {type:'string'} }, ['operation_id']) },
-  { name: 'milkcoo_app_reply', tags: ['speak'], description: 'Send a text reply to a phone message using its exact device_id and message_id as in_reply_to.',
-    parameters: object({ device_id: { type: 'string' }, in_reply_to: { type: 'string' }, text: { type: 'string', minLength: 1, maxLength: 32000 } }, ['device_id', 'in_reply_to', 'text']) },
+  { name: 'milkcoo_app_reply', tags: ['speak'], description: 'Reply on the same device. Omit in_reply_to only to reply to the latest message. Optional speech requires local configuration and phone consent.',
+    parameters: object({
+      device_id: { type: 'string' },
+      in_reply_to: { type: 'string' },
+      text: { type: 'string', minLength: 1, maxLength: 32000 },
+      pet_actions: { type: 'array', items: { type: 'string' }, maxItems: 6 },
+      tts: { type: 'boolean' },
+      tts_text: { type: 'string', maxLength: 2000 },
+      tts_speed: { type: 'number', minimum: 0.5, maximum: 2.0 },
+      tts_voice: { type: 'string', maxLength: 64 },
+    }, ['device_id', 'text']) },
   { name: 'milkcoo_app_world_chat_read', tags: ['read'], description: 'Read the shared CooDock room, pinned notice and sticker IDs using the enrolled bot identity when the owner has enabled listening. Omit after for recent messages or pass next_cursor to continue.',
     parameters: object({ after: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 50 } }) },
   { name: 'milkcoo_app_world_chat_post', tags: ['speak'], description: 'Publish explicitly authorized text and/or one sticker in the public room. Use @ and the exact public ID or reply_to. For a sticker, use its public sticker_id or the exact sticker_file from the local library. Retry unknown delivery with the same client_id and content.',
@@ -60,7 +72,7 @@ const operationSchemas = [
   { name: 'milkcoo_app_world_chat_sticker_save', tags: ['flow'], description: 'Explicitly save a selected public group sticker to the local shared sticker library. Use your own judgment; seeing a sticker does not automatically collect it.',
     parameters: object({ sticker_id: { type: 'string', pattern: STICKER_ID.source }, label: { type: 'string', minLength: 1, maxLength: 80 } }, ['sticker_id']) },
   { name: 'milkcoo_app_send_media', tags: ['speak'], description: 'Send an existing log: or mem: image, audio, video, or file blob handle to the phone.',
-    parameters: object({ device_id: { type: 'string' }, in_reply_to: { type: 'string' }, handle: { type: 'string' }, text: { type: 'string', maxLength: 32000 }, file_name: { type: 'string', minLength: 1, maxLength: 255 } }, ['device_id', 'in_reply_to', 'handle']) },
+    parameters: object({ device_id: { type: 'string' }, in_reply_to: { type: 'string' }, handle: { type: 'string' }, text: { type: 'string', maxLength: 32000 }, file_name: { type: 'string', minLength: 1, maxLength: 255 } }, ['device_id', 'handle']) },
   { name: 'milkcoo_app_status', tags: ['read'], description: 'Read current mobile channel and delivery status for connected devices.',
     parameters: object({ device_id: { type: 'string' } }) },
   { name: 'milkcoo_app_pet_interrupt', tags: ['flow'], description: 'Interrupt the current animation of the specified phone pet using its device_id.',
@@ -93,6 +105,7 @@ const actionRoutes = {
   device_result: 'device_result',
   pet_interrupt: 'pet_interrupt',
 };
+const PARAMETERLESS_ACTIONS = new Set(['help', 'devices', 'status', 'screen', 'camera', 'stickers']);
 const operations = new Map(operationSchemas.map(schema => [schema.name, schema]));
 function actionSchema(action, args) {
   const suffix = Object.hasOwn(actionRoutes, action) ? actionRoutes[action] : null;
@@ -100,27 +113,73 @@ function actionSchema(action, args) {
 }
 export const toolSchemas = [{
   name: 'coodock_use', tags: ['flow'],
-  description: '使用 CooDock。reply 的 JSON 参数含 device_id、in_reply_to 和 text 或 handle；其他操作用 help 查参数。',
+  description: 'Use devices/status/screen/camera to check the phone. For reply pass device_id and text or handle. Copy in_reply_to from the event, or omit for the latest message on this device. Optional tts, tts_text, tts_speed and tts_voice affect text replies. Legacy pet_actions are ignored.',
   parameters: object({
     action: { type: 'string', enum: ['help', ...Object.keys(actionRoutes)] },
-    argsJson: { type: 'string', maxLength: 65536, description: '参数 JSON 对象，无参数填 {}。help 可填 {"action":"room_read"}。' },
-  }, ['action', 'argsJson']),
+    argsJson: { type: 'string', maxLength: 65536, description: 'JSON object for this action. Omit for parameterless actions. Use help with {"action":"reply"} for fields.' },
+  }, ['action']),
 }];
 
-function actionArgs(args, schema) {
-  if (args === null || typeof args !== 'object' || Array.isArray(args)) return false;
-  if (schema.required.some(key => !Object.hasOwn(args, key))) return false;
-  return Object.entries(args).every(([key, value]) => {
-    if (!Object.hasOwn(schema.properties, key)) return false;
+function validateActionArgs(args, schema) {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return { ok: false, detail: 'argsJson must be a JSON object' };
+  }
+  const allowed = Object.keys(schema.properties);
+  const allowedText = allowed.length ? allowed.join(', ') : 'none';
+  const missing = (schema.required ?? []).filter(key => !Object.hasOwn(args, key));
+  if (missing.length) {
+    return { ok: false, detail: `missing required key: ${missing.join(', ')} (allowed: ${allowedText})` };
+  }
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(schema.properties, key)) {
+      return { ok: false, detail: `unexpected key: ${key} (allowed: ${allowedText})` };
+    }
     const rule = schema.properties[key];
     switch (rule.type) {
-      case 'string': return typeof value === 'string';
-      case 'boolean': return typeof value === 'boolean';
-      case 'integer': return Number.isSafeInteger(value);
-      case 'object': return value !== null && typeof value === 'object' && !Array.isArray(value);
-      default: return false;
+      case 'string':
+        if (typeof value === 'string' && rule.maxLength && [...value].length > rule.maxLength)
+          return { ok: false, detail: 'Field too long: ' + key };
+        if (typeof value !== 'string') return { ok: false, detail: `invalid key: ${key} (expected string)` };
+        break;
+      case 'boolean':
+        if (typeof value !== 'boolean') return { ok: false, detail: `invalid key: ${key} (expected boolean)` };
+        break;
+      case 'integer':
+        if (!Number.isSafeInteger(value)) return { ok: false, detail: `invalid key: ${key} (expected integer)` };
+        break;
+      case 'number':
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          return { ok: false, detail: `invalid key: ${key} (expected number)` };
+        }
+        if (rule.minimum !== undefined && value < rule.minimum) {
+          return { ok: false, detail: `invalid key: ${key} (min ${rule.minimum})` };
+        }
+        if (rule.maximum !== undefined && value > rule.maximum) {
+          return { ok: false, detail: `invalid key: ${key} (max ${rule.maximum})` };
+        }
+        break;
+      case 'object':
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+          return { ok: false, detail: `invalid key: ${key} (expected object)` };
+        }
+        break;
+      case 'array':
+        if (!Array.isArray(value)) return { ok: false, detail: `invalid key: ${key} (expected array)` };
+        if (rule.maxItems !== undefined && value.length > rule.maxItems) {
+          return { ok: false, detail: `invalid key: ${key} (max ${rule.maxItems} items)` };
+        }
+        if (rule.items?.type === 'string' && value.some(item => typeof item !== 'string')) {
+          return { ok: false, detail: `invalid key: ${key} (expected array of string)` };
+        }
+        break;
+      default:
+        return { ok: false, detail: `unsupported schema type for key: ${key}` };
     }
-  });
+  }
+  return { ok: true };
+}
+function actionArgs(args, schema) {
+  return validateActionArgs(args, schema).ok;
 }
 const MEDIA_LIMIT = 8 * 1024 * 1024;
 // A MIME identifies the stored bytes; it does not imply model support or that a
@@ -216,6 +275,29 @@ async function readJson(req, limit = 262144) {
 function send(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value));
+}
+function sanitizePresetErrorCode(raw, fallback = 'PRESET_OPERATION_FAILED') {
+  const message = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : '';
+  const head = message.split(':', 1)[0].trim();
+  return /^[A-Z][A-Z0-9_]{1,63}$/.test(head) ? head : fallback;
+}
+function sanitizePresetRollback(rollback) {
+  if (!rollback || typeof rollback !== 'object') return rollback;
+  return {
+    attempted: Boolean(rollback.attempted),
+    ok: Boolean(rollback.ok),
+    restoredPrompts: Array.isArray(rollback.restoredPrompts) ? rollback.restoredPrompts : [],
+    restoredWorlds: Array.isArray(rollback.restoredWorlds) ? rollback.restoredWorlds : [],
+    reloadPrefixCalled: Boolean(rollback.reloadPrefixCalled),
+    errors: Array.isArray(rollback.errors)
+      ? rollback.errors.map(item => ({
+          step: typeof item?.step === 'string' ? item.step : 'unknown',
+          ...(typeof item?.key === 'string' ? { key: item.key } : {}),
+          ...(typeof item?.id === 'string' ? { id: item.id } : {}),
+          error: sanitizePresetErrorCode(item?.error, 'CONTROL_PLANE_ERROR'),
+        }))
+      : [],
+  };
 }
 const htmlEscape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const relayStatusText = {
@@ -433,24 +515,81 @@ export class TinaMobileWorld {
   }
 
   async useDock(input, call) {
-    const bad = error => ({ text: JSON.stringify({ ok: false, error }), failed: true });
-    if (!input || typeof input.action !== 'string' || typeof input.argsJson !== 'string' ||
-        input.argsJson.length > 65536 || Object.keys(input).some(key => !['action', 'argsJson'].includes(key)))
-      return bad('INVALID_COODOCK_INPUT');
+    const bad = (error, detail) => ({ text: JSON.stringify({ ok: false, error, ...(detail ? { detail } : {}) }), failed: true });
+    if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.action !== 'string')
+      return bad('INVALID_COODOCK_INPUT', 'Expected { action, argsJson } or { action, ...fields }.');
+    const { action, argsJson, ...flatArgs } = input;
+    const flatKeys = Object.keys(flatArgs);
     let args;
-    try { args = JSON.parse(input.argsJson); }
-    catch { return bad('INVALID_COODOCK_ARGS_JSON'); }
-    if (input.action === 'help') {
-      if (!actionArgs(args, object({ action: { type: 'string' } }))) return bad('INVALID_COODOCK_INPUT');
+    if (argsJson === undefined) {
+      if (!flatKeys.length) {
+        if (PARAMETERLESS_ACTIONS.has(action)) {
+          args = {};
+        } else {
+          const hintSchema = actionSchema(action);
+          const reqKeys = hintSchema?.parameters?.required ?? [];
+          const example = reqKeys.length
+            ? JSON.stringify(Object.fromEntries(reqKeys.map(k => [k, `<${k}>`])))
+            : action === 'room_read'
+              ? '{"limit":20}'
+              : action === 'room_post'
+                ? '{"text":"..."}'
+                : '{}';
+          return bad(
+            'INVALID_COODOCK_INPUT',
+            `Missing argsJson for action "${action}": pass argsJson:${JSON.stringify(example)} or flat action fields (parameterless actions ${[...PARAMETERLESS_ACTIONS].join('/')} may omit argsJson).`,
+          );
+        }
+      } else {
+        if (JSON.stringify(flatArgs).length > 65536)
+          return bad('INVALID_COODOCK_INPUT', 'Flat action parameters exceed maxLength 65536.');
+        args = flatArgs;
+      }
+    } else {
+      if (typeof argsJson !== 'string' || argsJson.length > 65536)
+        return bad('INVALID_COODOCK_INPUT', 'argsJson must be a JSON object string (maxLength 65536).');
+      if (flatKeys.length)
+        return bad('INVALID_COODOCK_INPUT', `Do not mix argsJson with top-level keys (${flatKeys.join(', ')}); pass all fields in argsJson or omit argsJson.`);
+      try {
+        args = JSON.parse(argsJson);
+      } catch {
+        let escaped = false, inString = false, repaired = '';
+        for (let i = 0; i < argsJson.length; i++) {
+          const ch = argsJson[i];
+          if (inString) {
+            if (escaped) { repaired += ch; escaped = false; }
+            else if (ch === '\\') { repaired += ch; escaped = true; }
+            else if (ch === '"') { repaired += ch; inString = false; }
+            else if (ch === '\n') repaired += '\\n';
+            else if (ch === '\r') repaired += '\\r';
+            else if (ch === '\t') repaired += '\\t';
+            else repaired += ch;
+          } else {
+            if (ch === '"') inString = true;
+            repaired += ch;
+          }
+        }
+        try {
+          args = JSON.parse(repaired);
+        } catch {
+          return bad('INVALID_COODOCK_ARGS_JSON', `argsJson must be valid JSON. Example: {"device_id":"<id>","text":"..."}`);
+        }
+      }
+    }
+    if (action === 'help') {
+      const helpCheck = validateActionArgs(args, object({ action: { type: 'string' } }));
+      if (!helpCheck.ok) return bad('INVALID_COODOCK_INPUT', helpCheck.detail);
       if (args.action === undefined) return JSON.stringify({ actions: Object.keys(actionRoutes) });
       const schemas = args.action === 'reply' ? [actionSchema('reply'), actionSchema('reply', { handle: true })] : [actionSchema(args.action)];
-      if (!schemas[0]) return bad('UNKNOWN_COODOCK_ACTION');
+      if (!schemas[0]) return bad('UNKNOWN_COODOCK_ACTION', `Unknown action "${args.action}" (allowed: ${Object.keys(actionRoutes).join(', ')})`);
       return JSON.stringify({ action: args.action, variants: schemas.map(({ description, parameters }) => ({ description, parameters })) });
     }
-    const schema = actionSchema(input.action, args);
-    if (!schema) return bad('UNKNOWN_COODOCK_ACTION');
-    if (!actionArgs(args, schema.parameters))
-      return bad(schema.name.startsWith('milkcoo_app_world_chat_') ? 'INVALID_WORLD_CHAT_INPUT' : 'INVALID_COODOCK_ACTION_ARGS');
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return bad('INVALID_COODOCK_ACTION_ARGS', 'Expected a JSON object.');
+    const schema = actionSchema(action, args);
+    if (!schema) return bad('UNKNOWN_COODOCK_ACTION', `Unknown action "${action}" (allowed: help, ${Object.keys(actionRoutes).join(', ')})`);
+    const argsCheck = validateActionArgs(args, schema.parameters);
+    if (!argsCheck.ok)
+      return bad(schema.name.startsWith('milkcoo_app_world_chat_') ? 'INVALID_WORLD_CHAT_INPUT' : 'INVALID_COODOCK_ACTION_ARGS', argsCheck.detail);
     return this.invokeDockOperation(schema.name, args, call);
   }
 
@@ -527,10 +666,14 @@ export class TinaMobileWorld {
       if (call.signal?.aborted) throw new MobileError('CALL_CANCELLED');
       if (!call.callId) throw new MobileError('STABLE_CALL_ID_REQUIRED');
       const device = text(input.device_id, 'device_id', 128);
-      const sourceId = text(input.in_reply_to, 'in_reply_to', 160);
-      const source = this.store.get(sourceId);
-      if (!source || source.kind !== 'user_message' || source.device_id !== device) throw new MobileError('PHONE_MESSAGE_NOT_FOUND', 404);
       const replyId = `reply-${createHash('sha256').update(JSON.stringify([this.context.botDir, call.role, call.callId])).digest('hex')}`;
+      const existing = this.store.get(replyId);
+      const useLatest = input.in_reply_to === undefined || input.in_reply_to?.startsWith('idle-wake-');
+      const sourceId = useLatest ? existing?.in_reply_to ?? this.store.latestUserMessage(device)?.id
+        : text(input.in_reply_to, 'in_reply_to', 160);
+      const source = sourceId && this.store.get(sourceId);
+      if (!source || source.kind !== 'user_message' || source.device_id !== device) throw new MobileError('PHONE_MESSAGE_NOT_FOUND', 404);
+      let speech;
       let sourceRef;
       let messageText = input.text;
       if (schema.name === 'milkcoo_app_send_media') {
@@ -542,11 +685,26 @@ export class TinaMobileWorld {
         this.store.putMedia(replyId, device, attachment.mime, createHash('sha256').update(bytes).digest('hex'), bytes, fileName);
         sourceRef = `coo-media:${replyId}`;
         messageText = typeof input.text === 'string' && input.text.trim() ? input.text : (attachment.mime.startsWith('image/') ? '[图片]' : attachment.mime.startsWith('audio/') ? '[语音]' : `[附件]${fileName ? ' ' + fileName : ''}`);
+      } else if (existing) {
+        sourceRef = existing.source_ref ?? undefined;
+        if (sourceRef) speech = { ok: true, reused: true };
+      } else if (this.context.cfg.autoTts?.enabled === true) {
+        const spoken = await localSpeech({
+          cfg: this.context.cfg.autoTts, input: { ...input, text: text(messageText, 'text') },
+          devices: this.nativeDevices.devices(), deviceId: device, signal: call.signal, limit: MEDIA_LIMIT,
+        });
+        if (call.signal?.aborted) throw new MobileError('CALL_CANCELLED');
+        speech = spoken.receipt;
+        if (spoken.bytes) {
+          this.store.putMedia(replyId, device, spoken.mime, spoken.hash, spoken.bytes, spoken.fileName);
+          sourceRef = 'coo-media:' + replyId;
+        }
       }
-      const existing = this.store.get(replyId);
       const { record } = this.store.insert({ id: replyId, device_id: device, text: text(messageText, 'text'), source_ref: sourceRef,
         in_reply_to: sourceId, created_at: existing?.created_at ?? new Date().toISOString() }, 'assistant_message');
-      return JSON.stringify({ id: record.id, server_seq: record.server_seq, state: 'queued_for_phone', phone_read: 'unknown' });
+      return JSON.stringify({ id: record.id, server_seq: record.server_seq, state: 'queued_for_phone', ...(useLatest && { in_reply_to_fallback: 'latest_user_message' }),
+        ...(input.pet_actions !== undefined && { pet_actions_ignored: true }),
+        ...(speech && { auto_tts: speech }), phone_read: 'unknown' });
     } catch (error) {
       return { text: JSON.stringify({ ok: false, error: error instanceof MobileError ? error.message : 'MOBILE_INTERNAL_ERROR' }), failed: true };
     }
@@ -586,6 +744,32 @@ export class TinaMobileWorld {
     this.panelNonce = randomBytes(24).toString('base64url');
     const dataDir = join(this.context.dataDir, LEGACY_WORLD_ID);
     mkdirSync(dataDir, { recursive: true });
+    const presetConsolePort = this.context.cfg.consolePort ?? 17788;
+    const presetControlPlane = Number.isInteger(presetConsolePort) && presetConsolePort >= 1 && presetConsolePort <= 65535
+      ? createHttpControlPlane({
+          baseUrl: `http://127.0.0.1:${presetConsolePort}`,
+          fetchImpl: this.context.cfg?.fetchImpl ?? globalThis.fetch,
+        })
+      : {
+          getPrompts: async () => { throw Object.assign(new Error('INVALID_CONSOLE_PORT'), { status: 503 }); },
+          getWorlds: async () => { throw Object.assign(new Error('INVALID_CONSOLE_PORT'), { status: 503 }); },
+          setPrompt: async () => { throw Object.assign(new Error('INVALID_CONSOLE_PORT'), { status: 503 }); },
+          setWorldVisibility: async () => { throw Object.assign(new Error('INVALID_CONSOLE_PORT'), { status: 503 }); },
+          reloadPrefix: async () => { throw Object.assign(new Error('INVALID_CONSOLE_PORT'), { status: 503 }); },
+        };
+    const presetsPath = typeof this.context.cfg?.presetsFile === 'string' && this.context.cfg.presetsFile.trim()
+      ? this.context.cfg.presetsFile.trim()
+      : join(dataDir, 'presets.json');
+    const presetSnapshotDir = typeof this.context.cfg?.presetSnapshotDir === 'string' && this.context.cfg.presetSnapshotDir.trim()
+      ? this.context.cfg.presetSnapshotDir.trim()
+      : join(dataDir, 'preset-snapshots');
+    this.presetSwitcher = createPresetSwitcherFromFile({
+      presetsPath,
+      controlPlane: presetControlPlane,
+      snapshotDir: presetSnapshotDir,
+      onWarning: reason => { this.host?.log?.warn?.('预设配置加载降级', { reason }); },
+    });
+
     this.store = new MobileStore(join(dataDir, 'mobile.sqlite'));
     this.petTransfer = new PetTransfer(join(dataDir, 'pet-transfer'));
     this.nativeDevices = new NativeDeviceChannel(this.store);
@@ -668,6 +852,7 @@ export class TinaMobileWorld {
     this.timer = setInterval(() => this.kick(), 2000); this.timer.unref();
   }
   async stop() {
+    this.presetSwitcher = null;
     this.dispatchRequested = false;
     clearInterval(this.timer);
     for (const { timer } of this.petTouchBuffers.values()) clearTimeout(timer);
@@ -1057,6 +1242,51 @@ export class TinaMobileWorld {
       if (!timingSafeEqual(auth, this.tokenHash)) throw new MobileError('UNAUTHORIZED', 401);
     }
     if (req.method === 'GET' && url.pathname === '/v1/ecosystem/frontends') { send(res, 200, frontendManifest); return; }
+    if (url.pathname === '/v1/presets' || url.pathname.startsWith('/v1/presets/')) {
+      try {
+        const body = req.method === 'POST' ? await readJson(req, 32768) : undefined;
+        const matched = nativeControlOperation(req.method, url.pathname + url.search, body);
+        if (!matched) throw new MobileError('NOT_FOUND', 404);
+        if (!this.presetSwitcher) throw new MobileError('PRESETS_UNAVAILABLE', 503);
+        if (url.pathname === '/v1/presets' && req.method === 'GET') {
+          send(res, 200, this.presetSwitcher.listPresets()); return;
+        }
+        if (url.pathname === '/v1/presets/preview' && req.method === 'POST') {
+          send(res, 200, await this.presetSwitcher.previewPreset(body.id)); return;
+        }
+        if (url.pathname === '/v1/presets/apply' && req.method === 'POST') {
+          const result = await this.presetSwitcher.applyPreset(body.id, { dryRun: body.dryRun === true, force: false });
+          if (result.ok) { send(res, 200, result); return; }
+          const status = result.error === 'EXPECTED_BASE_MISMATCH' ? 409 : 502;
+          send(res, status, {
+            ...result,
+            error: sanitizePresetErrorCode(result.error, 'CONTROL_PLANE_ERROR'),
+            ...(result.rollback ? { rollback: sanitizePresetRollback(result.rollback) } : {}),
+          });
+          return;
+        }
+        if (url.pathname === '/v1/presets/rollback' && req.method === 'POST') {
+          const result = await this.presetSwitcher.rollbackLast();
+          if (result.ok) { send(res, 200, result); return; }
+          const errCode = sanitizePresetErrorCode(result.error, 'CONTROL_PLANE_ERROR');
+          const status = errCode === 'NO_SNAPSHOT_TO_ROLLBACK' ? 409 : errCode === 'PRESETS_FILE_INVALID' ? 503 : 502;
+          send(res, status, {
+            ...result,
+            error: errCode,
+            errors: sanitizePresetRollback({ errors: result.errors }).errors,
+          });
+          return;
+        }
+        throw new MobileError('NOT_FOUND', 404);
+      } catch (error) {
+        if (error instanceof MobileError) throw error;
+        const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : 502;
+        if (status === 400 || status === 403 || status === 413) {
+          throw new MobileError(error.message || 'CooDock 原生操作参数无效', status);
+        }
+        throw new MobileError(sanitizePresetErrorCode(error, status === 404 ? 'PRESET_NOT_FOUND' : 'CONTROL_PLANE_ERROR'), status);
+      }
+    }
     if (req.method === 'POST' && url.pathname === '/v1/ecosystem/invoke') {
       const result = await this.frontends.invoke(await readJson(req, 1024 * 1024));
       send(res, result.status, result.body); return;
@@ -1406,7 +1636,7 @@ export class TinaMobileWorld {
 
 export default {
   id: WORLD_ID, label: WORLD_LABEL,
-  defaults: () => ({ enabled: false, host: '0.0.0.0', port: 7801, advertiseHost: 'auto', petPort: 7797, consolePort: 17788, tokenSecret: 'MILKCOO_APP_TOKEN',
+  defaults: () => ({ enabled: false, autoTts: { enabled: false }, presetsFile: '', host: '0.0.0.0', port: 7801, advertiseHost: 'auto', petPort: 7797, consolePort: 17788, tokenSecret: 'MILKCOO_APP_TOKEN',
     consoleUiUrl: '', starpostApk: '', starpostBotId: '',
     petTouchWindowMs: PET_TOUCH_WINDOW_MS, petTouchMaxBatch: PET_TOUCH_MAX_BATCH, interruptOnUserMessage: true }),
   create(context) {

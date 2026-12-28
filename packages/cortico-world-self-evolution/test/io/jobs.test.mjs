@@ -44,7 +44,9 @@ test('runWithWait backgrounds and persists after waitSec, and wait supports unti
   t.after(() => jm.dispose());
 
   const bg = await jm.runWithWait({
-    ...node('console.log("boot"); setTimeout(() => console.log("READY port=8080"), 120); setTimeout(() => console.log("finished"), 300)'),
+    ...node('console.log("boot"); console.log("READY port=8080");' +
+      'const poll = setInterval(() => { if (require("node:fs").existsSync(process.argv[1])) {' +
+      ' clearInterval(poll); console.log("finished"); } }, 20);', join(stateDir, 'finish')),
     waitSec: 0.03,
     useScope: false,
   });
@@ -59,7 +61,10 @@ test('runWithWait backgrounds and persists after waitSec, and wait supports unti
   assert.equal(hit.matched, true);
   assert.equal(hit.matchedLine, 'READY port=8080');
 
-  const done = await jm.wait(bg.id, { waitSec: 5 });
+  assert.equal(hit.status, 'running');
+  const waiting = jm.wait(bg.id, { waitSec: 5 });
+  await writeFile(join(stateDir, 'finish'), '');
+  const done = await waiting;
   assert.equal(done.status, 'done');
   assert.equal(done.code, 0);
   // G4: active waiter suppresses duplicate onEvent notification

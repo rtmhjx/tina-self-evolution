@@ -114,6 +114,7 @@ public final class MainActivity extends ComponentActivity {
     private boolean holdCancelPending = false;
     private float holdDownX = 0f, holdDownY = 0f;
     private long holdRecordingStartedAt = 0L;
+    private int holdPeakAmplitude = 0;
     private long nextHoldSessionId = 0L;
     private long activeHoldSessionId = 0L;
     private Runnable holdMaxDurationTimeout;
@@ -126,6 +127,12 @@ public final class MainActivity extends ComponentActivity {
     private final Runnable holdTimerTick = new Runnable() {
         @Override public void run() {
             if (!holdRecordingActive || holdBanner == null) return;
+            if (recorder != null) {
+                try {
+                    int amp = recorder.getMaxAmplitude();
+                    if (amp > holdPeakAmplitude) holdPeakAmplitude = amp;
+                } catch (RuntimeException ignored) {}
+            }
             updateHoldBannerText();
             uiHandler.postDelayed(this, 250L);
         }
@@ -2090,6 +2097,8 @@ public final class MainActivity extends ComponentActivity {
                     uiHandler.post(() -> onHoldMaxDurationReached(sessionId));
                 }
             });
+            NativeBridgeOwner.stopSpeakingIfRunning();
+            holdPeakAmplitude = 0;
             tempRecorder.prepare(); tempRecorder.start();
             recordingTarget = ticket;
             recording = tempFile;
@@ -2118,6 +2127,7 @@ public final class MainActivity extends ComponentActivity {
     private void cancelHoldRecording(long sessionId) {
         if (sessionId == 0L || activeHoldSessionId != sessionId) return;
         activeHoldSessionId = 0L;
+        holdPeakAmplitude = 0;
         cancelHoldMaxDurationTimeout();
         resetHoldRecordingUi();
         MediaRecorder active = recorder; File file = recording; recorder = null; recording = null; recordingTarget = null;
@@ -2137,6 +2147,12 @@ public final class MainActivity extends ComponentActivity {
         final ConversationDrafts.Ticket ticket=recordingTarget;
         MediaRecorder active = recorder; File file = recording; recorder=null; recording=null; recordingTarget=null;
         if (active == null || file == null) return;
+        try {
+            int amp = active.getMaxAmplitude();
+            if (amp > holdPeakAmplitude) holdPeakAmplitude = amp;
+        } catch (RuntimeException ignored) {}
+        int peakAmp = holdPeakAmplitude;
+        holdPeakAmplitude = 0;
         boolean stopOk = false;
         try { active.stop(); stopOk = true; }
         catch (RuntimeException stopError) { stopOk = false; }
@@ -2144,6 +2160,15 @@ public final class MainActivity extends ComponentActivity {
         if ((!stopOk && !maxDurationReached) || (!maxDurationReached && elapsedMs < 550L)) {
             file.delete();
             toast("说话时间太短");
+            return;
+        }
+        int audioMode = NativeSurfaceServer.currentAudioMode(this);
+        boolean btConnected = NativeBridgeOwner.isBluetoothAudioOutputConnected(this);
+        boolean silent = MicAndNotifyPolicy.isSilentRecording(elapsedMs, peakAmp);
+        settings.diagnostics().recordRecordingResult(elapsedMs, peakAmp, audioMode, btConnected, silent);
+        if (silent) {
+            file.delete();
+            toast(MicAndNotifyPolicy.SILENT_RECORDING_MESSAGE);
             return;
         }
         if (maxDurationReached) toast("单条语音已达 60 秒上限，自动发送中…");
@@ -2249,8 +2274,11 @@ public final class MainActivity extends ComponentActivity {
     private String backgroundDetails() {
         android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         android.os.PowerManager power = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        android.app.NotificationChannel msgChannel = manager.getNotificationChannel(MobileService.MESSAGE_CHANNEL);
+        int channelImportance = msgChannel == null ? -1 : msgChannel.getImportance();
         return (settings.backgroundEnabled() ? runtime.isServiceActive() ? "后台服务正在运行。" : "已选择后台；服务尚未运行，打开页面会尝试恢复。" : "后台已关闭，离开页面即暂停同步。")
                 + (manager.areNotificationsEnabled() ? "通知可用。" : "系统通知未允许，新回复可能没有通知栏提醒。")
+                + MicAndNotifyPolicy.formatChannelImportanceStatus(channelImportance, manager.areNotificationsEnabled())
                 + (power.isIgnoringBatteryOptimizations(getPackageName()) ? "此 App 已获电池优化豁免。" : "仍受系统电池优化影响。")
                 + " 前台约 2 秒、后台约 10 秒检查；网络恢复会立即重试。休眠时系统仍可延后联网。首次历史补齐静默，新提示默认不显示正文。";
     }

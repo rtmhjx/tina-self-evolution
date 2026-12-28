@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const active = ['console', 'desktop-pet', 'free-search', 'step45'];
-const dormant = ['workspace', 'hot-change', 'peer-stream', 'milkcoo-app', 'bloom', 'starpost'];
+const dormant = ['workspace', 'hot-change', 'peer-stream', 'milkcoo-app', 'bloom', 'starpost', 'fast-cua', 'step5'];
 const workshop = process.argv.indexOf('--workshop');
 if (workshop >= 0) {
   if (!process.argv[workshop + 1]) throw new Error('Provide the path to the original Workshop .tgz');
@@ -28,6 +28,9 @@ const packed = app !== root;
 const deadline = (ms, txt) => delay(ms, undefined, { ref: false }).then(() => { throw new Error(txt); });
 try {
   if (!existsSync(join(app, 'build/cortico/src/core'))) throw new Error('Run pnpm run build:cortico first.');
+  const staged = JSON.parse(readFileSync(join(app, 'build/cortico/package.json'), 'utf8'));
+  const { framework } = JSON.parse(readFileSync(join(root, 'tina/locks/base.json'), 'utf8'));
+  assert.equal(staged.version, framework.version, 'Staged Core must enforce extension version requirements');
   const home = join(temp, 'home');
   const deployment = join(home, 'companion');
   mkdirSync(join(temp, 'extensions'), { recursive: true });
@@ -125,7 +128,7 @@ try {
     }
     assert.ok(ext.extensions.some(x => x.name === 'cortico-provider-coo' && x.state === 'loaded'), 'Coo provider was not installed');
     assert.equal(config.worlds['milkcoo-app']?.host, '127.0.0.1', 'First-run CooDock address');
-    for (const id of ['hot-change','step45']) {
+    for (const id of ['hot-change','step45','step5','fast-cua']) {
       for (const enabled of [!active.includes(id), active.includes(id)]) {
         await api('worlds/activation', {id, enabled});
         assert.equal((await worlds()).get(id).status === 'active', enabled, id);

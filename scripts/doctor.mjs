@@ -34,7 +34,7 @@ for (const path of ['vendor/cortico/src/core', 'vendor/cortico/LICENSE', 'tina/v
 }
 must(json('vendor/cortico/package.json').version === base.framework.version, 'Cortico version mismatch.');
 
-const items = [...lock('series'), ...lock('community').components, base.mobileWorld, base.advisory];
+const items = [...lock('series'), ...lock('community').components, base.mobileWorld, base.advisory, base.step5, base.fastCua];
 for (const item of items) {
   const dir = item.directory || 'packages/' + item.name;
   const manifest = json(dir, 'package.json');

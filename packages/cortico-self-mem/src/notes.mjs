@@ -77,6 +77,8 @@ export const notesMethods = {
     kind = 'memo',
     title,
     content,
+    body,
+    text,
     append = false,
     section = null,
     reason = '',
@@ -97,8 +99,19 @@ export const notesMethods = {
       throw fail('CONFLICTING_NOTE_MODE', 'append and section cannot be used together');
     }
 
+    const emptyNoteError = () => {
+      const aliasCandidates = { body, text };
+      const wrongKey = ['body', 'text'].find((k) => typeof aliasCandidates[k] === 'string' && aliasCandidates[k].trim() !== '');
+      return fail(
+        'EMPTY_NOTE',
+        wrongKey
+          ? `Note content cannot be empty (got "${wrongKey}"; pass "content" instead)`
+          : 'Note content cannot be empty (pass non-empty "content", or "section" + "content": "" to delete a section)',
+      );
+    };
+
     const rawContent = String(content ?? '').replace(/\r\n/g, '\n').trim();
-    if (!rawContent && !cleanSection) throw fail('EMPTY_NOTE', 'Note content cannot be empty');
+    if (!rawContent && !cleanSection) throw emptyNoteError();
 
     const id = noteId
       ? sanitizeId(String(noteId).replace(/^(?:note|L\d+):/, ''))
@@ -139,15 +152,15 @@ export const notesMethods = {
 
     let finalBody = cleanContent;
     if (useAppend) {
-      if (!cleanContent) throw fail('EMPTY_NOTE', 'Note content cannot be empty');
+      if (!cleanContent) throw emptyNoteError();
       const prevBody = existing ? stripEntryMeta(existing.content || '').trim() : '';
       finalBody = prevBody ? `${prevBody}\n\n${cleanContent}` : cleanContent;
     } else if (cleanSection) {
-      if (!existing && !cleanContent) throw fail('EMPTY_NOTE', 'Note content cannot be empty');
+      if (!existing && !cleanContent) throw emptyNoteError();
       const prevBody = existing ? stripEntryMeta(existing.content || '') : '';
       finalBody = setMarkdownSection(prevBody, cleanSection, cleanContent, '备忘').trim();
     } else if (!finalBody) {
-      throw fail('EMPTY_NOTE', 'Note content cannot be empty');
+      throw emptyNoteError();
     }
 
     const cleanTitle = String(title || '').trim() || existing?.title || (finalBody || cleanSection).slice(0, 36);

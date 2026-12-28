@@ -1,5 +1,5 @@
 {
-  "snapshotDate": "2026-12-24",
+  "snapshotDate": "2026-12-29",
   "desktop": {
     "name": "Coopanion",
     "repository": "https://github.com/Pal-AI-Lab/Coopanion",
@@ -15,11 +15,13 @@
   },
   "framework": {
     "name": "Cortico",
-    "version": "0.2.22",
+    "version": "0.3.0-beta.0",
     "repository": "https://github.com/Pal-AI-Lab/Cortico",
-    "commit": "70d4be946119ba896eead05bf225c64e4948c9f6",
+    "commit": "7fc77528646fadf6638d1d64d8d0c901da30faf1",
     "directory": "vendor/cortico",
-    "license": "MIT"
+    "license": "MIT",
+    "branch": "dev/0.3.0",
+    "tree": "8947e299d09639e48ab1d2f76246972963812da7"
   },
   "mobileWorld": {
     "name": "cortico-world-milkcoo-app",
@@ -27,13 +29,43 @@
     "commit": "101fcaa3458da08a5125dd66fea2a8b664b14d2f",
     "version": "0.6.0-beta.1",
     "directory": "packages/cortico-world-milkcoo-app",
-    "license": "MIT"
+    "license": "MIT",
+    "localChanges": [
+      "W723 preset switch and rollback",
+      "W1148 reply fields",
+      "Opt-in loopback TTS with inline audio"
+    ]
   },
   "advisory": {
     "name": "cortico-world-step45-advisory",
-    "version": "0.1.0-tina.1",
+    "version": "0.1.0-tina.2",
     "directory": "packages/cortico-world-step45-advisory",
-    "source": "rtmhjx local Step 4/5 advisory, API 6 adaptation",
+    "source": "Step 4/5 API 6 bridge with W848 0.2.0-beta.3 measurement core",
     "license": "MIT"
+  },
+  "fastCua": {
+    "name": "cortico-world-fast-cua",
+    "version": "0.1.8-tina.1",
+    "directory": "packages/cortico-world-fast-cua",
+    "source": "Tina Fast CUA 0.1.8, W1138 + W1151",
+    "license": "MIT"
+  },
+  "step5": {
+    "name": "cortico-world-step5-advisory",
+    "version": "0.1.0-beta.2",
+    "directory": "packages/cortico-world-step5-advisory",
+    "source": "W849 offline prompt ablation and replay",
+    "license": "MIT"
+  },
+  "provider": {
+    "directory": "packages/cortico-provider-coo",
+    "repository": "https://github.com/Pal-AI-Lab/Coopanion",
+    "commit": "fdde74038cec0f08992e8eefea76af32373ee3d9"
+  },
+  "android": {
+    "versionName": "0.6.0-beta.18",
+    "versionCode": 88,
+    "source": "W853 on Tina companion v87",
+    "applicationId": "net.tina.selfevolution.coodock"
   }
 }

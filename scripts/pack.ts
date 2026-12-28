@@ -93,6 +93,7 @@ const WORKSPACE = Object.entries(rootPkg.dependencies as Record<string, string>)
  * (app/updater.cjs, not in the portable build) or for Steam steamworks.js (app/steam.cjs), and the workspace packages' own.
  */
 const DEPS: Record<string, string> = {
+  'bonjour-service': '^1.4.4', uqr: '^0.1.3',
   express: '^4.22.3', ws: '^8.21.3', undici: '7.29.1', tsx: '^4.23.15', pnpm: '11.28.6',
   ...STEAM ? { 'steamworks.js': '0.4.0' } : PORTABLE ? {} : { 'electron-updater': '^6.8.9' },
 };

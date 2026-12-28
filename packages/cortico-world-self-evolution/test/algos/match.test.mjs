@@ -316,3 +316,43 @@ test('at + old window scoping, blank placeholders, insert-anchor rejection, and 
     );
   }
 });
+
+test('a second edit can reuse all postimage anchors within 700 UTF-8 bytes', () => {
+  for (const eol of ['\n', '\r\n']) for (const glyph of ['x', '汉']) {
+    for (const width of [12, 50, 130, 400]) for (const size of [1, 3, 8, 20, 48]) {
+      for (const count of [1, 2]) {
+        const lines = Array.from({ length: 36 }, (_, i) => 'context-' + i);
+        const targets = [7, 24].slice(0, count);
+        const edits = targets.map(i => ({
+          old: lines[i], new: Array.from({ length: size }, (_, k) => i + '/' + k + glyph.repeat(width)).join(eol),
+        }));
+        const post = applyEditsDetailed(lines.join(eol), edits);
+        const preview = post.contextPreview;
+        assert.ok(utf8ByteLength(preview) <= 700);
+        assert.ok(!preview.includes('\uFFFD'));
+        const anchors = new Map([...preview.matchAll(/^(\d+):([a-z0-9]{2})\|/gm)].map(m => [+m[1], m[2]]));
+        const image = post.text.split(eol);
+        const mark = ln => {
+          assert.equal(anchors.get(ln), lineHash(image[ln - 1]));
+          return ln + ':' + anchors.get(ln);
+        };
+        const undo = targets.map((i, n) => {
+          const start = i + n * (size - 1) + 1;
+          return { at: size === 1 ? mark(start) : mark(start) + '-' + mark(start + size - 1), new: lines[i] };
+        });
+        assert.equal(applyEditsDetailed(post.text, undo).text, lines.join(eol));
+      }
+    }
+  }
+});
+
+test('merged windows keep internal boundaries and reject misspelled replacement fields', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => (i + '-').padEnd(120, 'x'));
+  const result = applyEditsDetailed(lines.join('\n'), [
+    { old: lines[5], new: 'a'.repeat(20) }, { old: lines[7] + '\n' + lines[8], new: 'b'.repeat(70) + '\n' + 'c'.repeat(70) },
+  ]);
+  for (const n of [6, 8, 9]) assert.ok(result.contextPreview.includes(n + ':' + lineHash(result.text.split('\n')[n-1]) + '|'));
+  assert.throws(() => editList({ old: 'a', newText: 'b' }), /newText.*"new"/);
+  assert.throws(() => applyEditsDetailed('a', [{ old: 'a', replacement: 'b' }]), /replacement.*"new"/);
+  assert.equal(buildContextPreview('', [{ startLine: 1 }], 2).length <= 2, true);
+});

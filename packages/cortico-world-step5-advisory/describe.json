@@ -1,0 +1,191 @@
+{
+  "tools": [
+    {
+      "name": "step5_ablate",
+      "description": "Remove one prompt line; return net chars saved, UTF-8 bytes, prefix, and SHA-256.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Rule-per-line prompt strings."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0-based index to remove."
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Max UTF-16 chars for prefix."
+          },
+          "normalizeEol": {
+            "type": "boolean",
+            "description": "Normalize CRLF/CR to LF (default true)."
+          }
+        },
+        "required": [
+          "lines",
+          "index"
+        ]
+      },
+      "tags": [
+        "read"
+      ],
+      "summary": {
+        "zh": "单行提示消融：归一 EOL，返回净省字符、UTF-8 字节与 SHA-256。",
+        "en": "Single-line prompt ablation with EOL normalization and SHA-256."
+      }
+    },
+    {
+      "name": "step5_replay",
+      "description": "Score pre-recorded observations (<= maxToolCases) with Kahan sum and optional paired deltas.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Unique case IDs (<= maxToolCases; use ESM replay() for bulk)."
+          },
+          "observations": {
+            "type": "object",
+            "description": "adapterName -> { caseId: [passed,tokens,ms,rounds] | {passed,tokens?,inputTokens?,outputTokens?,ms,rounds} }.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "passed",
+                      "ms",
+                      "rounds"
+                    ],
+                    "properties": {
+                      "passed": {
+                        "type": "boolean"
+                      },
+                      "tokens": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "inputTokens": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "outputTokens": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "ms": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "rounds": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "baseline": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Baseline adapter key for paired deltas."
+          },
+          "allowNullTokens": {
+            "type": "boolean",
+            "description": "Allow null tokens and track missingTokenCases (default false)."
+          },
+          "promptCharsSaved": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Chars saved per round for estimatedPromptCharsSaved."
+          }
+        },
+        "required": [
+          "cases",
+          "observations"
+        ]
+      },
+      "tags": [
+        "read"
+      ],
+      "summary": {
+        "zh": "离线多适配器回放评分（≤maxToolCases）：Kahan 求和与成对回归矩阵。",
+        "en": "Offline replay scoring (<= maxToolCases) with Kahan sum and paired deltas."
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "step5.started",
+      "description": {
+        "zh": "Step 5 只读建议 World 已挂载（含 EOL 归一消融、Kahan 求和、成对矩阵与工具上限）。",
+        "en": "Step 5 read-only advisory World mounted (EOL-normalized ablate, Kahan replay, paired deltas, tool cap)."
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "key": "worlds.step5.envPrompt",
+      "title": "Step 5 · Advisory",
+      "role": "envPrompt",
+      "content": "Step 5 offline evaluation (read-only; never mutates prompts/configs).\n- `step5_ablate`: remove one rule line; returns UTF-8 bytes, net chars saved, SHA-256.\n- `step5_replay`: score pre-recorded slices (<= maxToolCases); use ESM `replay()` for bulk.\n- All outputs are advisory evidence requiring human review."
+    }
+  ]
+}

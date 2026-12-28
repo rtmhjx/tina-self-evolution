@@ -10,7 +10,8 @@ import type { EnvPromptOrigin } from '../core/prefix.ts';
 import { createServer, type Server } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { AVATAR_FILE } from '../deploy.ts';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
@@ -52,7 +53,9 @@ import {
 import {
   PATH_PICKER_ROUTE,
   type PathPicker,
+  type PathPickerOptions,
 } from './shared/path-picker.ts';
+import { LINK_PATH, MESSAGE_LIMIT_BYTES } from '../link/protocol.ts';
 import {
   nativePathPicker,
   parsePathPickerOptions,
@@ -179,15 +182,17 @@ export interface ExtensionInfo {
   webUi?: 'none' | 'served' | 'missing';
   loaded: boolean;
   reason?: string;
-  /** manifest 的 warning,按请求语言 */
+  /** manifest 的 warning 与引用内建实现文件的提示,按请求语言 */
   warnings?: string[];
   worldId?: string;
   label?: string;
   state: 'loaded' | 'failed' | 'pending-restart' | 'removed' | 'idle';
   /** 本机 package.json 里的详情字段(显示名、许可证、链接、依赖…),与 npm 包文档同形 */
   metadata?: Partial<ExtensionPackageDetail>;
-  /** package.json 的 author,只取名字 */
+  /** 第一作者的名字(`authors[0]`) */
   author?: string;
+  /** package.json 的 `author` 与 `contributors`,按名字去重;名字照作者写的,不拆 */
+  authors?: ExtensionAuthor[];
   /** 随框架提供,不能卸载;`name` 形如 `builtin:<kind>:<id>`,不是 npm 包名 */
   builtin?: boolean;
   /** 代码所在目录;内建条目是框架检出,已装包缺席(在扩展目录下) */
@@ -200,7 +205,12 @@ export interface ExtensionInfo {
   icon?: boolean;
   /** 官方索引拉黑了这个包时是原因,按请求语言 */
   blocked?: string;
+  /** 装在哪台机器上;只有经 Hub 看两台机器合起来的列表时才有。 */
+  place?: ExtensionPlace;
 }
+
+/** `core`:Core 那台机器;`hub`:这个 App 所在的机器,它的 World 经 Cortico Link 连到 Core。 */
+export type ExtensionPlace = 'core' | 'hub';
 
 /**
  * 搜索结果里的一条。`displayName` 与 `tags` 起的字段来自官方索引(见 `WebAppMarketDeps`),索引读不到时缺席;
@@ -219,10 +229,12 @@ export interface ExtensionSearchHit {
   license?: string;
   keywords?: string[];
   /**
-   * npm 的下载量,所有版本合计。`month` 是近 30 天,`week` 是近 7 天,`total` 是往前逐年累加到某年为 0 为止。
-   * 统计截至 UTC 昨天;npm 下载统计没答上来的项缺席。
+   * npm 的下载量,所有版本合计,统计截至 UTC 昨天。`month` 是近 30 天,`week` 是近 7 天,`total` 是近一年;
+   * `recent` 与 `previous` 是榜单统计窗口(`MarketIndex.window`)的最近一段与再往前一段。没答上来的项缺席。
    */
-  downloads: { total?: number; month?: number; week?: number };
+  downloads: { total?: number; month?: number; week?: number; recent?: number; previous?: number };
+  /** 第一次发布的时间 */
+  created?: string;
   /** npm 上依赖这个包的包数 */
   dependents: number;
   links: { npm?: string; repository?: string; homepage?: string };
@@ -235,12 +247,12 @@ export interface ExtensionSearchHit {
   author?: string;
   /** package.json 的 `os` */
   os?: string[];
-  /** 图标与截图在索引仓里的 raw 地址 */
+  /** 图标与截图的地址(`GET /api/extensions/market-file`) */
   icon?: string;
   screenshots?: string[];
+  /** 截图下载完之前垫的底色(`#rrggbb`,整张的平均色),与 `screenshots` 一一对应,没有的是空串 */
+  screenshotColors?: string[];
   summary?: ExtensionSummary;
-  /** 写了更新说明的版本号与完整更新日志的地址;正文在包详情里 */
-  changelog?: { versions: string[]; url?: string };
   /** 标签 id:作者声明的、keywords 里的普通标签、粘住的警示标签与官方加的,减去官方删的 */
   tags?: string[];
   /** 官方对这个包的说明,按请求语言 */
@@ -283,6 +295,92 @@ export interface ExtensionDescribe {
   prompts?: Array<{ key: string; title: string; role?: 'envPrompt' | 'prefix'; content: string }>;
 }
 
+/** 包的一位作者。 */
+export interface ExtensionAuthor {
+  name: string;
+  url?: string;
+}
+
+/** 安装前要提醒的:警示标签(名称与说明按请求语言)、官方说明与拉黑原因。 */
+export interface ExtensionRisk {
+  warnings: Array<{ id: string; label: string; hint: string }>;
+  note?: string;
+  blocked?: string;
+}
+
+/**
+ * 公式的 MathML 树(索引仓发布时用 Temml 从 TeX 转好):`t` 是元素名,`a` 是属性,`c` 是子节点或文字。根是 `math`。
+ * 元素、属性、类名与样式都是白名单上的(Core 读时再查一遍),页面照着建 MathML 元素，浏览器自己画。
+ */
+export interface MarketMathNode { t: string; a?: Record<string, string>; c?: Array<MarketMathNode | string> }
+
+/**
+ * 一段文字里的一截:`href` 是外部链接(https,编辑合并前审过);`strong`、`em`、`del`、`code` 是加粗、斜体、删除线、行内代码;
+ * `note` 是脚注标注的序号(文字就是这个数),对应文末 `notes` 的第几条;`math` 是行内公式(文字是 TeX 源码)。
+ * 文字里的 "\n" 是作者写的换行。
+ */
+export interface MarketTextRun { text: string; href?: string; strong?: true; em?: true; del?: true; code?: true; note?: number; math?: MarketMathNode }
+
+/** 列表的一项:`runs` 是第一段,`blocks` 是后面的段落与嵌套的列表;`checked` 是任务列表的勾。 */
+export interface MarketListItem { runs: MarketTextRun[]; checked?: boolean; blocks?: MarketArticleBlock[] }
+
+/**
+ * 文章的一块,由索引仓从作者的 Markdown 解析出来(scripts/markdown.mjs)。`lede` 是导语;`h` 的 `level` 是 2、3、4;
+ * `steps` 是有序列表(`start` 是第一项的序号)、`list` 是无序列表;`table` 的 `head` 是表头,`align` 是各列的对齐;
+ * `image` 是稿子自带的配图;`rule` 是分割线;`math` 是独占一段的公式;`notes` 是放在最后的脚注;`quote` 里面还是块。
+ */
+export type MarketArticleBlock =
+  | { kind: 'lede' | 'p'; runs: MarketTextRun[] }
+  | { kind: 'h'; level: 2 | 3 | 4; runs: MarketTextRun[] }
+  | { kind: 'quote'; blocks: MarketArticleBlock[] }
+  | { kind: 'list'; items: MarketListItem[] }
+  | { kind: 'steps'; start?: number; items: MarketListItem[] }
+  | { kind: 'table'; head?: MarketTextRun[][]; align?: Array<'left' | 'center' | 'right' | null>; rows: MarketTextRun[][][] }
+  | { kind: 'image'; src: string; caption?: string; color?: string }
+  | { kind: 'rule' }
+  | { kind: 'math'; tex: string; math: MarketMathNode }
+  | { kind: 'notes'; items: Array<{ runs: MarketTextRun[] }> };
+
+/** 一排包的样式:两行小条、大卡片、带名次的三行小条。 */
+export type MarketShelfStyle = 'lockups' | 'tiles' | 'ranked';
+
+/**
+ * 所有货架都可以有的:换掉默认标题的 `title` / `subtitle`,底色 `tint`(`#rrggbb`,页面按主题调深浅),
+ * 标题与「查看全部」的文字颜色 `color`(`#rrggbb`,原样用;不给时标题带一点底色、「查看全部」是主题色)。
+ */
+export interface MarketShelfLook { title?: string; subtitle?: string; tint?: string; color?: string }
+
+/**
+ * 页面上的一个货架,按布局的顺序排。货架在索引里定义一次(`id`),发现页与各类别页都可以放同一个。内容从哪来:
+ * `happening` 是开发者走 PR 投的稿子,不自动生成(`kinds` 只取介绍或活动);`collection` 是编辑挑的包;
+ * `packages` 按条件现挑(某个类别的、都带 `tags`、只要认证或官方的、按哪个榜单排、几个);`chart` 是榜单。
+ */
+export type MarketShelf = { id: string } & (
+  | ({ type: 'happening'; kinds?: Array<'story' | 'event'> } & MarketShelfLook)
+  | ({ type: 'collection'; title: string; packages: string[]; style: MarketShelfStyle } & MarketShelfLook)
+  | ({ type: 'chart'; chart: 'hot' | 'rising' | 'new' | 'rated'; style: MarketShelfStyle } & MarketShelfLook)
+  | ({ type: 'packages'; title: string; style: MarketShelfStyle; query: { category?: string; tags?: string[]; certified?: boolean; official?: boolean; sort?: 'hot' | 'rising' | 'new' | 'rated'; limit?: number } } & MarketShelfLook));
+
+/** 市场的一个媒体文件:缓存目录里的文件,或存不进缓存时下载到的内容。 */
+export type MarketFile = { type: string } & ({ file: string } | { body: Buffer });
+
+/** 不挂扩展的稿子的署名:名字与头像(本机地址)。 */
+export interface MarketPostAuthor { name: string; avatar: string }
+
+/** 发现页的编辑内容,文字已按请求语言取好。引用的包不在市场列表里时,页面不显示那一项。 */
+export interface MarketFeed {
+  /**
+   * 头图轮播:每张连着一篇文章;`poster` 是封面图,`video` 是可选的 AV1 视频。挂扩展的有 `package`,不挂的有 `author`。
+   * `eyebrow` 是编辑挂的眉题类型(`guide`、`new`……,页面按语言换成文字;认不出或没有时显示 `kind`),文章里也显示同一个。
+   * 页面每次随机排、最多显示 10 张;一张都没有时用内置的兜底头图。
+   */
+  heroes: Array<{ id: string; package?: string; author?: MarketPostAuthor; kind: 'story' | 'event'; eyebrow?: string; title: string; subtitle: string; starts?: string; ends?: string; poster: string; posterColors?: string[]; video?: string; article: MarketArticleBlock[] }>;
+  /** 「正在发生」里的稿子,新的在前:介绍(`story`)或活动(`event`);`starts` / `ends` 是 UTC 的上线与下架时间;`cover` 是封面图 */
+  stories: Array<{ id: string; package?: string; author?: MarketPostAuthor; kind: 'story' | 'event'; eyebrow?: string; title: string; body: string; starts?: string; ends?: string; cover: string; coverColors?: string[]; article: MarketArticleBlock[] }>;
+  /** 页面(`discover`、`category:<类别 id>`)→ 货架;没有布局时缺席,页面用自己的默认货架 */
+  pages?: Record<string, MarketShelf[]>;
+}
+
 /** 官方索引词表里的一个标签,名称与悬停说明按请求语言;没有 `style` 的是普通标签。 */
 export interface MarketTag {
   label: string;
@@ -290,18 +388,30 @@ export interface MarketTag {
   style?: 'official' | 'notice' | 'warning';
 }
 
+/** 市场的一个类别：带 `tags` 里任一个标签的包在这个类别里。名称与说明按请求语言。 */
+export interface MarketCategory {
+  id: string;
+  label: string;
+  hint: string;
+  tags: string[];
+}
+
 /** 搜索回应里的官方索引;读不到时 `tags` 为空,`error` 是原因。 */
 export interface MarketIndex {
   /** 按词表顺序 */
   tags: Record<string, MarketTag>;
+  /** 按显示顺序;读不到索引时缺席 */
+  categories?: MarketCategory[];
   /** 「新品」算首次发布后多少天 */
   newDays?: number;
   error?: string;
-  /** 这次没读到 `index.json` 或 `catalog.json`、用的是上次读到的那份时,这次读取失败的原因 */
+  /** 这次没读到市场数据、用的是上次读到的那一代时,这次读取失败的原因 */
   stale?: string;
+  /** 下载量 `recent` / `previous` 的统计窗口,UTC 日期,含两端 */
+  window?: { from: string; to: string; previousFrom: string; previousTo: string };
 }
 
-/** 读官方索引用的源:`configured` 是扩展页配的,没配时 null;`base` 是先问的那一处。 */
+/** 读市场数据用的源:`configured` 是扩展页配的,没配时 null;`base` 是实际读的那一处。 */
 export interface MarketIndexBase {
   configured: string | null;
   base: string;
@@ -334,6 +444,11 @@ export interface ExtensionCommentPage {
   comments: ExtensionComment[];
   /** 顶层评论数 */
   total: number;
+  /**
+   * 一页最多几条顶层评论:一共 `ceil(total / pageSize)` 页。登录后实时读时被管理员隐藏的评论计入 `total` 但不列出,
+   * 那一页就少几条,页数不变。
+   */
+  pageSize: number;
   next?: string;
   /** 讨论帖网址;包还没有讨论帖时缺席 */
   discussion?: string;
@@ -377,9 +492,9 @@ export interface ExtensionPackageDetail {
   versionCount: number;
   /**
    * registry 包文档 versions 里的全部版本,按发布时间新的在前;`problems` 是这个版本装不了的理由,
-   * `warnings` 是装得了的版本的 manifest warning
+   * `warnings` 是装得了的版本的 manifest warning;`needsFramework` 是这个版本要求的、比本框架新的 Cortico 版本
    */
-  history: Array<{ version: string; date: string; problems?: string[]; warnings?: string[] }>;
+  history: Array<{ version: string; date: string; problems?: string[]; needsFramework?: string; warnings?: string[] }>;
   /** npm 上标了 deprecated 时是那句话 */
   deprecated?: string;
   /** package.json 的 cortico 块解析通过时给出 */
@@ -410,6 +525,8 @@ export interface ExtensionPackageDetail {
   describe?: ExtensionDescribe;
   /** 版本号 → 这一版的更新说明(Markdown) */
   changelog?: Record<string, string>;
+  /** 完整更新日志的地址 */
+  changelogUrl?: string;
 }
 
 /** 装 npm 上的包(可带版本或 dist-tag),或本机一个含 package.json 的目录。 */
@@ -430,8 +547,10 @@ export interface ExtensionInstallResult {
 export interface WebAppExtensionDeps {
   list(language: Language): { dir: string; platform?: NodeJS.Platform; extensions: ExtensionInfo[] };
   updates(language: Language): Promise<ExtensionUpdateResult>;
-  /** 该类关键字下 npm 上的全部包;不给 kind = world(`cortico-world`)。 */
+  /** 该类关键字下 npm 上的全部包;不给 kind = world(`cortico-world`)。市场数据读不到时退回用它。 */
   search(kind?: 'world' | 'provider' | 'bot'): Promise<ExtensionSearchHit[]>;
+  /** 已装扩展的包名 */
+  installedNames?(): string[];
   /** 最近一次这一类的搜索翻到了上限,结果可能不全。 */
   searchPartial?(kind?: 'world' | 'provider' | 'bot'): boolean;
   /** 搜索用的 registry 地址。 */
@@ -445,7 +564,7 @@ export interface WebAppExtensionDeps {
   /** 已装包声明的图标文件;没有时 null。 */
   icon?(name: string): { file: string; type: string } | null;
   /** 安装前只读 manifest 的检查;给了 `kind` 就要求类别一致。 */
-  check?(target: ExtensionInstallTarget, kind: 'world' | 'provider' | 'bot' | undefined, language: Language): Promise<{ name: string; version: string; kind: string }>;
+  check?(target: ExtensionInstallTarget, kind: 'world' | 'provider' | 'bot' | undefined, language: Language): Promise<{ name: string; version: string; kind: string; linked?: boolean; os?: string[] }>;
   /**
    * 已加载扩展的浏览器端产物。服务端据此把页 id 映到 `/assets/extensions/<包>/<版本>/<文件>`
    * 并只发这几个文件;缺席 = 没有扩展带面板。每次请求现取,启动后加载的包排在后面。
@@ -463,10 +582,18 @@ export interface WebAppExtensionDeps {
  * 要账号的操作没登录时抛 428、包还没有讨论帖时抛 409 的 LocalizedError。
  */
 export interface WebAppMarketDeps {
-  /** 索引合进搜索结果并滤掉拉黑的包;索引读不到时结果原样返回,原因在 `index.error`。 */
-  merge(search: Promise<ExtensionSearchHit[]>, language: Language): Promise<{ hits: ExtensionSearchHit[]; index: MarketIndex }>;
-  /** 索引里这个包的自描述与更新日志合进包详情;读不到时详情原样返回。 */
+  /**
+   * 市场列表:这一类的包,滤掉拉黑的。市场数据从没读到过时改用 `npmSearch`,原因在 `index.error`,`npm` 为 true。
+   */
+  list(kind: 'world' | 'provider' | 'bot', npmSearch: () => Promise<ExtensionSearchHit[]>, installed: ReadonlySet<string>, language: Language): Promise<{ hits: ExtensionSearchHit[]; index: MarketIndex; npm?: boolean }>;
+  /** 市场数据里这个包的多语言文字、自描述与更新日志合进包详情;读不到时详情原样返回。 */
   mergePackage(name: string, detail: Promise<ExtensionPackageDetail>, language: Language): Promise<ExtensionPackageDetail>;
+  /** 安装前要提醒的风险;市场数据从没读到过时 null。 */
+  risk(name: string, language: Language): Promise<ExtensionRisk | null>;
+  /** 发现页的编辑内容 */
+  feed(language: Language): Promise<MarketFeed>;
+  /** 市场的媒体文件(`a/<哈希>.<扩展名>`);源上没有时 null,路径不合格式时抛 400 的 LocalizedError。 */
+  file(path: string): Promise<MarketFile | null>;
   /** 已装包被拉黑时的原因 */
   blocked(name: string, language: Language): string | undefined;
   indexBase(): MarketIndexBase;
@@ -650,7 +777,47 @@ export interface WebAppConfigDeps {
   /** 按组提交:只接受该组 schema 里声明过的键。改了就写回 config.json。回执按 `language`。 */
   set(groupId: string, values: ConfigValues, language: Language): string;
   /** `x-options` 下拉的活选项;缺席或 kind 不认识给空表 */
-  options?(kind: string, language: Language): Array<{ value: string; label: string }>;
+  options?(kind: string, language: Language):
+    | Array<{ value: string; label: string }>
+    | Promise<Array<{ value: string; label: string }>>;
+}
+
+/** 别的设备上的一个 App,以及它名下的 World。 */
+export interface WebAppLinkHub {
+  id: string;
+  app: { id: string; name: string; version: string };
+  device: string;
+  pairedAt: string;
+  worlds: string[];
+  connected: boolean;
+}
+
+/** Cortico Link:配对、设备与经它挂着的 World。 */
+export interface WebAppLinkDeps {
+  /** 不用鉴权就能读的那几项。 */
+  info(): { id: string; name: string; link: string; version: string; pairing: boolean };
+  pair(body: { code: string; app: WebAppLinkHub['app']; device: string }): { token: string; hub: string } | { failed: 'code' | 'wait' };
+  /** 证明自己就是那台设备配对过的 Core;不认识这台设备时为 null。 */
+  prove(hub: string, nonce: string): string | null;
+  /** token 有效时是它属于的设备。 */
+  authorize(token: string): { id: string } | null;
+  createCode(): { code: string; expiresAt: string };
+  cancelCode(): void;
+  hubs(): WebAppLinkHub[];
+  removeHub(id: string): Promise<void>;
+  worlds(): Array<{ id: string; package: { name: string; version: string }; connected: boolean; hub?: { id: string; app: string; device: string } }>;
+  removeWorld(id: string): Promise<void>;
+  /** 面板里的路径选择框弹在 World 所在的机器上;World 在本机时为 null。 */
+  pickPath(worldId: string, options: PathPickerOptions, language: Language): Promise<string | null> | null;
+  icon(worldId: string): { bytes: Buffer; mime: string } | null;
+  /** 别处的 World 的面板产物。 */
+  webUiAssets(): readonly ExtensionWebUiAsset[];
+  accept(ws: WebSocket, trusted: boolean): void;
+  /** 远程端口开没开;改动写进部署配置。 */
+  settings(): { enabled: boolean; port: number; host: string };
+  setEnabled(enabled: boolean): void;
+  /** 远程端口开始或停止监听时调用,`port` 为 null 表示停了。 */
+  listening(port: number | null): void;
 }
 
 /**
@@ -741,6 +908,8 @@ export interface WebUiSurface {
   };
   /** 扩展装卸(可选;不挂载时 /api/extensions* 503)。 */
   extensions?: WebAppExtensionDeps;
+  /** Cortico Link(可选;不挂载时 /api/link* 503,`/link/v1` 拒绝连接)。 */
+  link?: WebAppLinkDeps;
   /** 扩展市场(可选;不挂载时搜索结果不带官方索引,账号、投票与评论接口 503)。 */
   market?: WebAppMarketDeps;
   /**
@@ -859,7 +1028,16 @@ function isLoopbackPeer(address: string | undefined): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
+/** 局域网里能连到本机的 IPv4 地址。 */
+function lanAddresses(): string[] {
+  return Object.values(networkInterfaces()).flatMap((list) => list ?? [])
+    .filter((entry) => entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.'))
+    .map((entry) => entry.address);
+}
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** 远程端口上不用凭据的几条:还没配对,或者要先确认对面是谁。App 的页面有自己的来源,照样放行。 */
+const OPEN_LINK_ROUTES = new Set(['/api/link/info', '/api/link/pair', '/api/link/prove']);
 /** 默认的 CSP:只限嵌框;个别响应(blob、图标)换成自己的。 */
 const FRAME_ANCESTORS = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://[::1]:*";
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]']);
@@ -1028,9 +1206,14 @@ export class WebApp {
   private readonly webUiPages: WebUiPageRegistry;
   private readonly assets: WebUiAssets;
   private readonly webDistDir: string;
-  /** 默认语言:印在 `<html lang>` 上,没带语言的请求也用它。构造时定死。 */
-  private readonly language: Language;
+  /** 默认语言:印在 `<html lang>` 上,没带语言的请求也用它;部署配置改了随即跟上。 */
+  private get language(): Language { return this.deps.language ?? systemLanguage(); }
   private server: Server | null = null;
+  /** 给别的设备用的监听;没开时为 null。 */
+  private remote: Server | null = null;
+  private readonly remoteSockets = new Set<Socket>();
+  /** 每台配对过的设备开着的 WebSocket;移除设备时关掉。 */
+  private readonly deviceSockets = new Map<string, Set<WebSocket>>();
   private wss: WebSocketServer | null = null;
   /** /ws/debug 已连接客户端(广播目标) */
   private readonly debugClients = new Set<WebSocket>();
@@ -1042,7 +1225,6 @@ export class WebApp {
     this.listenHost = deps.host ?? '127.0.0.1';
     this.allowedHosts = deps.allowedHosts ?? [];
     this.auth = new WebUiAuth(deps.password ?? '', join(deps.dataDir, AUTH_KEY_FILE), deps.failedLoginDelayMs);
-    this.language = deps.language ?? systemLanguage();
     this.webDistDir = deps.webDistDir ?? fileURLToPath(new URL('../../dist/web', import.meta.url));
     this.assets = new WebUiAssets(this.webDistDir, deps.log, () => this.extensionAssets());
     this.webUiPages = new WebUiPageRegistry({
@@ -1080,9 +1262,34 @@ export class WebApp {
     });
   }
 
+  /** 经远程端口来的请求;那个端口上一律要 token 或登录。 */
+  private isRemote(req: { socket: Socket }): boolean { return this.remoteSockets.has(req.socket); }
+
+  /** 请求带的 token:`Authorization: Bearer`,或者 WebSocket 子协议里的 `token.<值>`(浏览器开 WebSocket 带不了请求头)。 */
+  private tokenHolder(req: { headers: Record<string, unknown> }): { id: string } | null {
+    const { link } = this.deps;
+    if (!link) return null;
+    const { authorization } = req.headers;
+    const bearer = typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
+    const protocols = req.headers['sec-websocket-protocol'];
+    const inProtocol = typeof protocols === 'string'
+      ? protocols.split(',').map((item) => item.trim()).find((item) => item.startsWith('token.'))?.slice('token.'.length) : undefined;
+    const token = bearer || inProtocol;
+    if (!token) return null;
+    return link?.authorize(token) ?? (this.isLoginToken(token) ? { id: 'login' } : null);
+  }
+
+  /** 登录态也能当 token 用:本机的程序从 `localCredential()` 或启动器的消息里拿到它。 */
+  isLoginToken(token: string): boolean { return this.auth.enabled && this.auth.verify(token); }
+
+  /** 从本机来的连接;监听具体的网卡地址时,本机自己连过来的两端是同一个地址。 */
+  private isLocalPeer(socket: Socket): boolean {
+    return isLoopbackPeer(socket.remoteAddress) || (socket.remoteAddress !== undefined && socket.remoteAddress === socket.localAddress);
+  }
+
   /** 已加载扩展的浏览器端产物,每次现取:进程启动后加载的 World 包会往里加。 */
   private extensionAssets(): readonly ExtensionWebUiAsset[] {
-    return this.deps.extensions?.webUiAssets?.() ?? [];
+    return [...this.deps.extensions?.webUiAssets?.() ?? [], ...this.deps.link?.webUiAssets() ?? []];
   }
 
   /**
@@ -1139,6 +1346,7 @@ export class WebApp {
       extensions: !!this.deps.extensions,
       avatar: !!this.deps.botDir,
       auth: this.auth.enabled,
+      link: !!this.deps.link,
     };
   }
 
@@ -1264,14 +1472,37 @@ export class WebApp {
     }
   }
 
-  private authorized(req: { headers: Record<string, unknown> }): boolean {
-    return !this.auth.enabled || this.auth.verify(cookieValue(req.headers.cookie, SESSION_COOKIE));
+  /** 请求用哪台配对过的设备的 token,头里的或登录页配对得来的 Cookie。 */
+  private deviceOf(req: { headers: Record<string, unknown> }): string | null {
+    const cookie = cookieValue(req.headers.cookie, SESSION_COOKIE);
+    return this.tokenHolder(req)?.id ?? (cookie ? this.deps.link?.authorize(cookie)?.id : undefined) ?? null;
+  }
+
+  private trackDevice(id: string, ws: WebSocket): void {
+    const sockets = this.deviceSockets.get(id) ?? new Set<WebSocket>();
+    this.deviceSockets.set(id, sockets);
+    sockets.add(ws);
+    ws.once('close', () => sockets.delete(ws));
+  }
+
+  /**
+   * 带有效 token 的、登录过的放行。都没有时:设了访问密码的部署和远程端口拒绝;其余只放行从本机来的。
+   */
+  private authorized(req: { headers: Record<string, unknown>; socket: Socket }): boolean {
+    if (this.tokenHolder(req)) return true;
+    const cookie = cookieValue(req.headers.cookie, SESSION_COOKIE);
+    if (this.auth.enabled && this.auth.verify(cookie)) return true;
+    if (cookie && this.deps.link?.authorize(cookie)) return true;
+    return !this.auth.enabled && !this.isRemote(req) && this.isLocalPeer(req.socket);
   }
 
   /** 直连 HTTPS,或反向代理报告 X-Forwarded-Proto: https。 */
   private overHttps(req: Request): boolean {
     return req.secure || req.headers['x-forwarded-proto'] === 'https';
   }
+
+  /** 本机的程序调接口要带的 token:设了访问密码时是一份登录态,没设时本机的请求不用凭据,为 null。 */
+  localToken(): string | null { return this.auth.enabled ? this.auth.issue() : null; }
 
   /** HTTPS 下加 Secure;HttpOnly 使页面脚本读不到令牌。 */
   private sessionCookie(value: string, maxAgeSec: number, req: Request): string {
@@ -1424,7 +1655,8 @@ export class WebApp {
    */
   async start(port: number): Promise<number> {
     if (this.server) throw new Error('WebApp已在运行');
-    const wss = new WebSocketServer({ noServer: true });
+    // 客户端列了子协议时要选一个回去,选不带 token 的那个
+    const wss = new WebSocketServer({ noServer: true, maxPayload: MESSAGE_LIMIT_BYTES, handleProtocols: (protocols) => (protocols.has('cortico') ? 'cortico' : false) });
 
     const attachUpgrade = (server: Server): void => {
       server.on('upgrade', (req, socket, head) => {
@@ -1435,11 +1667,20 @@ export class WebApp {
         // 框架自己的两条固定路径 + 通用 WebUI 页流式通道(路径带 page/panel 两段)
         const stream = parseStreamPath(pathname);
         const framework = pathname === '/ws/debug' || pathname === '/ws/sessions';
-        if (!framework && !stream) {
+        const remote = this.isRemote(req);
+        const holder = this.tokenHolder(req);
+        const link = this.ready ? this.deps.link : undefined;
+        const linkPath = pathname === LINK_PATH && link !== undefined;
+        if (!framework && !stream && !linkPath) {
           socket.destroy();
           return;
         }
-        if (!isAllowedHost(req.headers.host, this.listenHost, this.allowedHosts)) {
+        // Link 的身份在它自己的握手里认;本机端口上还要过下面两关,别的网站的页面不能冒充本机的本体
+        if (linkPath && remote) {
+          wss.handleUpgrade(req, socket, head, (ws) => link.accept(ws, false));
+          return;
+        }
+        if (!remote && !isAllowedHost(req.headers.host, this.listenHost, this.allowedHosts)) {
           this.deps.log.warn('拒绝 Host 不在白名单的 WebSocket 连接', {
             path: pathname, host: String(req.headers.host),
           });
@@ -1447,11 +1688,15 @@ export class WebApp {
           return;
         }
         // 跨站页面开的 WS 不受同源策略限制,只能在 upgrade 这一关自己拦(见 isForeignOrigin)
-        if (isForeignOrigin(req.headers.origin, req.headers.host, this.allowedHosts)) {
+        if (!holder && isForeignOrigin(req.headers.origin, req.headers.host, this.allowedHosts)) {
           this.deps.log.warn('拒绝跨站WebSocket连接', {
             path: pathname, origin: String(req.headers.origin),
           });
           socket.destroy();
+          return;
+        }
+        if (linkPath) {
+          wss.handleUpgrade(req, socket, head, (ws) => link.accept(ws, this.authorized(req)));
           return;
         }
         if (!this.authorized(req)) {
@@ -1461,6 +1706,8 @@ export class WebApp {
         }
         wss.handleUpgrade(req, socket, head, (ws) => {
           const language = this.languageOf(req);
+          const device = this.deviceOf(req);
+          if (device) this.trackDevice(device, ws);
           if (stream) {
             this.handleWebUiPageStream(ws, stream.pageId, stream.panelId, language);
             return;
@@ -1525,12 +1772,72 @@ export class WebApp {
 
     this.server = server;
     this.wss = wss;
+    this.openRemote = async () => {
+      const { link } = this.deps;
+      if (this.remote || !link) return;
+      const { port: wanted, host } = link.settings();
+      const remote = createServer(this.app);
+      remote.on('connection', (socket) => {
+        this.remoteSockets.add(socket);
+        socket.once('close', () => this.remoteSockets.delete(socket));
+      });
+      attachUpgrade(remote);
+      await new Promise<void>((done, fail) => {
+        remote.once('error', fail);
+        remote.listen(wanted, host, () => { remote.removeListener('error', fail); done(); });
+      });
+      this.remote = remote;
+      const at = (remote.address() as AddressInfo).port;
+      this.deps.log.info(`给其他设备用的端口已打开:${at}`);
+      link.listening(at);
+    };
     const actual = (server.address() as AddressInfo).port;
     this.deps.log.info(`web面板已启动 http://${this.listenHost}:${actual}/`);
     if (!LOOPBACK_HOSTS.has(this.listenHost) && this.listenHost !== '::1' && !this.auth.enabled) {
       this.deps.log.warn('WebUI 监听在非回环地址且没有设访问密码,能连到这个端口的人都能操作 bot', { host: this.listenHost });
     }
     return actual;
+  }
+
+  /** 打开远程端口;`start()` 之后才有。监听不了时抛错。 */
+  private openRemote: () => Promise<void> = async () => { throw new Error('WebApp 还没有启动'); };
+
+  private async closeRemote(): Promise<void> {
+    const { remote } = this;
+    if (!remote) return;
+    this.remote = null;
+    this.deps.link?.listening(null);
+    // 升级成 WebSocket 的连接 closeAllConnections() 不管
+    const closed = new Promise<void>((done) => remote.close(() => done()));
+    for (const socket of this.remoteSockets) socket.destroy();
+    await closed;
+  }
+
+  /** 配置里开着时打开远程端口;打不开只记日志,本机照常用。启动器在 bot 起来之后调。 */
+  async startLink(): Promise<void> {
+    if (!this.deps.link?.settings().enabled) return;
+    await this.openRemote().catch((err: unknown) => this.deps.log.error('给其他设备用的端口没有打开', { err }));
+  }
+
+  /** 别的设备填得了的地址;远程端口没开时为空。 */
+  private remoteAddresses(): string[] {
+    const at = this.remote?.address() as AddressInfo | undefined;
+    if (!at) return [];
+    // 只监听回环地址时别的设备经反向代理来,地址只有架它的人知道
+    return (WILDCARD_HOSTS.has(at.address) ? lanAddresses() : isLoopbackPeer(at.address) ? [] : [at.address]).map((address) => `${address.includes(':') ? `[${address}]` : address}:${at.port}`);
+  }
+
+  private linkState(): Record<string, unknown> {
+    const { link } = this.deps;
+    if (!link) return {};
+    const { enabled, port } = link.settings();
+    const at = this.remote ? (this.remote.address() as AddressInfo).port : null;
+    return {
+      enabled, port: at ?? port, listening: at !== null, addresses: this.remoteAddresses(), ...link.info(),
+      // 没带 World、只开着 WebUI 的设备看它的 WebSocket
+      hubs: link.hubs().map((hub) => ({ ...hub, connected: hub.connected || (this.deviceSockets.get(hub.id)?.size ?? 0) > 0 })),
+      worlds: link.worlds(),
+    };
   }
 
   /** 实际绑定的地址(未启动=null)。缺省 `127.0.0.1`,即局域网上没有这个端口。 */
@@ -1544,6 +1851,7 @@ export class WebApp {
     const server = this.server;
     this.wss = null;
     this.server = null;
+    await this.closeRemote();
     if (wss) {
       for (const client of wss.clients) {
         try { client.terminate(); } catch { /* ignore */ }
@@ -1571,8 +1879,22 @@ export class WebApp {
       next();
     });
 
+    // 带 token 的请求与 OPEN_LINK_ROUTES 允许别的来源的页面;不带凭据,所以放行的来源不必点名
     app.use((req, res, next) => {
-      if (isAllowedHost(req.headers.host, this.listenHost, this.allowedHosts)) {
+      const { origin } = req.headers;
+      const open = this.isRemote(req) && OPEN_LINK_ROUTES.has(req.path);
+      const preflight = req.method === 'OPTIONS' && req.headers['access-control-request-method'] !== undefined;
+      if (origin === undefined || !this.deps.link || !(open || preflight || this.tokenHolder(req))) { next(); return; }
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (!preflight) { next(); return; }
+      res.setHeader('Access-Control-Allow-Headers', `authorization, content-type, ${WEBUI_LANGUAGE_HEADER}`);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.status(204).end();
+    });
+
+    app.use((req, res, next) => {
+      if (this.isRemote(req) || isAllowedHost(req.headers.host, this.listenHost, this.allowedHosts)) {
         next();
         return;
       }
@@ -1588,7 +1910,7 @@ export class WebApp {
         next();
         return;
       }
-      if (!isForeignOrigin(req.headers.origin, req.headers.host, this.allowedHosts)) {
+      if ((this.isRemote(req) && OPEN_LINK_ROUTES.has(req.path)) || this.tokenHolder(req) || !isForeignOrigin(req.headers.origin, req.headers.host, this.allowedHosts)) {
         next();
         return;
       }
@@ -1608,9 +1930,42 @@ export class WebApp {
         fail(err);
       }
     };
+    const linkRoute = (handler: (link: WebAppLinkDeps, req: Request, res: Response) => unknown) => wrap(async (req, res) => {
+      const { link } = this.deps;
+      if (!link) { res.status(503).json({ error: serverText(this.languageOf(req)).linkUnavailable }); return; }
+      try {
+        const out = await handler(link, req, res);
+        if (!res.headersSent) res.json(out ?? { ok: true });
+      } catch (err) {
+        res.status(err instanceof LocalizedError ? err.status : 400).json({ error: this.errorText(err, req) });
+      }
+    });
+    app.get('/api/link/info', linkRoute((link) => link.info()));
+    app.post('/api/link/prove', express.json({ limit: '1kb' }), linkRoute((link, req) => {
+      const { hub, nonce } = (req.body ?? {}) as { hub?: unknown; nonce?: unknown };
+      return { proof: typeof hub === 'string' && typeof nonce === 'string' && nonce.length <= 64 ? link.prove(hub, nonce) : null };
+    }));
+    app.post('/api/link/pair', express.json({ limit: '4kb' }), linkRoute((link, req, res) => {
+      const { code, app: from, device, cookie } = (req.body ?? {}) as { code?: unknown; app?: Partial<WebAppLinkHub['app']>; device?: unknown; cookie?: unknown };
+      const field = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 80) : '');
+      const out = link.pair({ code: field(code), app: { id: field(from?.id), name: field(from?.name), version: field(from?.version) }, device: field(device) });
+      if ('failed' in out) {
+        this.deps.log.warn('配对没有成功', { from: req.socket.remoteAddress, reason: out.failed });
+        res.status(out.failed === 'wait' ? 429 : 403).json({ error: out.failed });
+        return;
+      }
+      // 登录页自己来配对时把 token 放进登录态,不交给页面脚本
+      if (cookie === true) {
+        res.setHeader('Set-Cookie', this.sessionCookie(out.token, SESSION_COOKIE_MAX_AGE_SEC, req));
+        return;
+      }
+      const { id, name, version, link: spoken } = link.info();
+      return { token: out.token, hub: out.hub, core: { id, name, version }, link: spoken };
+    }));
     // 登录、登出与状态三条路由在闸前;其余路由连同各自的 body 解析都在闸后。
     app.get('/api/auth/status', wrap((req, res) => {
-      res.json({ required: this.auth.enabled, authenticated: this.authorized(req) });
+      const authenticated = this.authorized(req);
+      res.json({ required: this.auth.enabled, authenticated, ...(!authenticated && !this.auth.enabled ? { pairing: true } : {}) });
     }));
     app.post('/api/auth/login', express.json(), (req: Request, res: Response) => {
       void (async () => {
@@ -1642,6 +1997,39 @@ export class WebApp {
       res.status(401).json({ error: serverText(this.languageOf(req)).loginRequired });
     });
 
+    app.get('/api/link', linkRoute(() => this.linkState()));
+    app.post('/api/link/settings', express.json(), linkRoute(async (link, req) => {
+      const { enabled } = req.body as { enabled?: unknown };
+      if (typeof enabled !== 'boolean') throw new LocalizedError((language) => serverText(language).linkBadRequest);
+      if (enabled) await this.openRemote();
+      else { link.cancelCode(); await this.closeRemote(); }
+      link.setEnabled(enabled);
+      return this.linkState();
+    }));
+    app.post('/api/link/code', linkRoute((link) => {
+      if (!this.remote) throw new LocalizedError((language) => serverText(language).linkClosed, 409);
+      const { code, expiresAt } = link.createCode();
+      const { id } = link.info();
+      const addresses = this.remoteAddresses();
+      const [first, ...others] = addresses;
+      // 虚拟网卡的地址可能排在前面,哪个通只有扫码的那台知道
+      const also = others.length ? `&also=${others.join(',')}` : '';
+      return { code, expiresAt, addresses, uri: first ? `cortico-link://${first}?core=${id}&code=${code}${also}` : null };
+    }));
+    app.post('/api/link/hubs/:id/remove', linkRoute((link, req) => {
+      const id = String(req.params.id);
+      const removed = link.removeHub(id);
+      for (const ws of this.deviceSockets.get(id) ?? []) ws.terminate();
+      return removed;
+    }));
+    app.post('/api/link/worlds/:id/remove', linkRoute((link, req) => link.removeWorld(String(req.params.id))));
+    app.get('/api/link/worlds/:id/icon', linkRoute((link, req, res) => {
+      const icon = link.icon(String(req.params.id));
+      if (!icon) { res.status(404).end(); return; }
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      res.type(icon.mime).send(icon.bytes);
+    }));
+
     const providerRoute = (handler: (hub: ProviderHub, req: Request) => unknown) => wrap(async (req, res) => {
       if (!this.deps.providers) { res.status(503).json({ error: serverText(this.languageOf(req)).providersUnavailable }); return; }
       try { res.json((await handler(this.deps.providers, req)) ?? { ok: true });
@@ -1651,18 +2039,19 @@ export class WebApp {
         res.status(error instanceof LocalizedError ? error.status : 400).json({ error: this.errorText(error, req) });
       }
     });
+    const keyOf = (req: Request) => ({ secretValue: req.body.secretValue, moveSecret: req.body.moveSecret });
     app.get('/api/providers', providerRoute((hub, req) => hub.list(this.languageOf(req))));
     app.get('/api/provider-modules', providerRoute((hub, req) => hub.moduleList(this.languageOf(req))));
     app.post('/api/provider-modules/config', express.json(), providerRoute((hub, req) => hub.groups(req.body.name || 'draft', req.body.entry, this.languageOf(req))));
     app.post('/api/provider-modules/prices', express.json(), providerRoute((hub, req) => hub.defaultPrices(req.body.entry)));
-    app.post('/api/provider-modules/preview', express.json(), providerRoute((hub, req) => hub.preview(req.body.name, req.body.entry, req.body.panel, req.body.method, req.body.args ?? [], this.languageOf(req))));
+    app.post('/api/provider-modules/preview', express.json(), providerRoute((hub, req) => hub.preview(req.body.name, req.body.entry, req.body.panel, req.body.method, req.body.args ?? [], this.languageOf(req), keyOf(req))));
     app.get('/api/providers/:name', providerRoute((hub, req) => hub.detail(String(req.params.name), this.languageOf(req))));
     app.post('/api/providers', express.json(), providerRoute((hub, req) => hub.save(null, req.body, this.languageOf(req))));
     app.post('/api/providers/:name/save', express.json(), providerRoute((hub, req) => hub.save(String(req.params.name), req.body, this.languageOf(req))));
     app.post('/api/providers/:name/delete', express.json(), providerRoute((hub, req) => hub.delete(String(req.params.name), req.body.expectedRevision)));
     app.post('/api/providers/:name/activate', providerRoute((hub, req) => hub.activate(String(req.params.name), this.languageOf(req))));
     // A body with `entry` probes the browser's draft instead of the saved connection.
-    const draftOf = (req: Request) => (req.body && typeof req.body === 'object' && req.body.entry ? { entry: req.body.entry, secretValue: req.body.secretValue } : undefined);
+    const draftOf = (req: Request) => (req.body && typeof req.body === 'object' && req.body.entry ? { entry: req.body.entry, ...keyOf(req) } : undefined);
     app.post('/api/providers/:name/test', express.json(), providerRoute((hub, req) => hub.action(String(req.params.name), 'test', this.languageOf(req), draftOf(req))));
     app.post('/api/providers/:name/models', express.json(), providerRoute((hub, req) => hub.action(String(req.params.name), 'models', this.languageOf(req), draftOf(req))));
 
@@ -2042,9 +2431,11 @@ export class WebApp {
         return;
       }
       try {
-        const search = src.search(kind);
-        const result = this.deps.market ? await this.deps.market.merge(search, this.languageOf(req)) : { hits: await search };
-        res.json({ ...result, partial: src.searchPartial?.(kind) ?? false, registry: await src.npmRegistry?.() });
+        const market = this.deps.market;
+        const result = market
+          ? await market.list(kind ?? 'world', () => src.search(kind), new Set(src.installedNames?.() ?? []), this.languageOf(req))
+          : { hits: await src.search(kind), npm: true };
+        res.json({ ...result, partial: result.npm ? src.searchPartial?.(kind) ?? false : false, registry: await src.npmRegistry?.() });
       } catch (err) {
         res.status(502).json({ error: serverText(this.languageOf(req)).npmSearchFailed(this.errorText(err, req)) });
       }
@@ -2101,10 +2492,7 @@ export class WebApp {
       if (!name) { res.status(400).json({ error: serverText(this.languageOf(req)).missingPackage }); return; }
       const icon = src.icon(name);
       if (!icon) { res.status(404).end(); return; }
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      if (icon.type === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
-      res.type(icon.type).sendFile(icon.file, { cacheControl: false });
+      sendImage(res, icon, 'no-cache');
     }));
 
     app.post('/api/extensions/check', express.json(), wrap(async (req, res) => {
@@ -2120,7 +2508,11 @@ export class WebApp {
       if (!target) { res.status(400).json({ error: serverText(this.languageOf(req)).missingPackageOrPath }); return; }
       if (kind !== undefined && kind !== 'world' && kind !== 'provider' && kind !== 'bot') { res.status(400).json({ error: serverText(this.languageOf(req)).badKind(String(kind)) }); return; }
       try {
-        res.json(await src.check(target, kind, this.languageOf(req)));
+        const language = this.languageOf(req);
+        const checked = await src.check(target, kind, language);
+        // 风险按包名查,本机目录装的也查;市场数据读不到时不带,页面照常放行
+        const risk = await this.deps.market?.risk(checked.name, language);
+        res.json({ ...checked, ...(risk ? { risk } : {}) });
       } catch (err) {
         res.status(400).json({ error: this.errorText(err, req) });
       }
@@ -2155,8 +2547,8 @@ export class WebApp {
       if (!name) { res.status(400).json({ error: serverText(this.languageOf(req)).missingPackage }); return; }
       try {
         const result = await src.uninstall(name, this.languageOf(req));
-        this.deps.log.warn('扩展已卸载(重启后消失)', { name });
-        res.json({ ok: true, result, restartRequired: true });
+        this.deps.log.warn('扩展已卸载', { name });
+        res.json({ ok: true, result, restartRequired: false });
       } catch (err) {
         const error = this.errorText(err, req);
         this.deps.log.error('扩展卸载失败', { name, error });
@@ -2175,6 +2567,19 @@ export class WebApp {
         res.status(err instanceof LocalizedError ? err.status : 502).json({ error: this.errorText(err, req) });
       }
     });
+    app.get('/api/extensions/feed', marketRoute((market, req) => market.feed(this.languageOf(req))));
+    // 媒体按内容哈希命名,地址不变内容就不变,浏览器可以一直缓存
+    app.get('/api/extensions/market-file', wrap(async (req, res) => {
+      const market = this.deps.market;
+      if (!market) { res.status(503).json({ error: serverText(this.languageOf(req)).extensionsUnavailable }); return; }
+      try {
+        const found = await market.file(strParam(req.query.path) ?? '');
+        if (!found) { res.status(404).end(); return; }
+        sendImage(res, found, 'public, max-age=31536000, immutable');
+      } catch (err) {
+        res.status(err instanceof LocalizedError ? err.status : 502).json({ error: this.errorText(err, req) });
+      }
+    }));
     app.get('/api/extensions/index-base', marketRoute((market) => market.indexBase()));
     app.post('/api/extensions/index-base', express.json(), marketRoute((market, req) => {
       const indexBase = (req.body as { indexBase?: unknown } | undefined)?.indexBase;
@@ -2412,11 +2817,11 @@ export class WebApp {
       res.json({ groups: src.groups(this.languageOf(req)) });
     }));
 
-    app.get('/api/config/options/:kind', wrap((req, res) => {
+    app.get('/api/config/options/:kind', wrap(async (req, res) => {
       const src = this.deps.config;
       if (!src) { res.status(503).json({ error: serverText(this.languageOf(req)).configUnavailable }); return; }
       const kind = typeof req.params.kind === 'string' ? req.params.kind : '';
-      res.json({ options: src.options?.(kind, this.languageOf(req)) ?? [] });
+      res.json({ options: await src.options?.(kind, this.languageOf(req)) ?? [] });
     }));
 
     app.post(PATH_PICKER_ROUTE, express.json({ limit: '16kb' }), (req: Request, res: Response) => {
@@ -2426,6 +2831,14 @@ export class WebApp {
         options = parsePathPickerOptions(req.body, language);
       } catch (err) {
         res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      // 经 Link 挂着的 World 的面板来选路径时,选择框弹在它所在的那台机器上
+      const page: unknown = (req.body as { page?: unknown }).page;
+      const elsewhere = typeof page === 'string' && page.startsWith('world:')
+        ? this.deps.link?.pickPath(page.slice('world:'.length), options, language) ?? null : null;
+      if (elsewhere) {
+        elsewhere.then((path) => res.json({ path }), (err: unknown) => res.status(503).json({ error: this.errorText(err, req) }));
         return;
       }
       const picker = this.deps.pathPicker ?? nativePathPicker;
@@ -2543,4 +2956,17 @@ export class WebApp {
 
     return app;
   }
+}
+
+/**
+ * 发一个本机的图片或视频文件(扩展图标、市场媒体):按类型回 Content-Type、不让浏览器猜类型;SVG 加沙箱 CSP,
+ * 直接打开它时里面的脚本也跑不了。
+ */
+function sendImage(res: express.Response, file: MarketFile, cacheControl: string): void {
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (file.type === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  res.type(file.type);
+  if ('body' in file) res.send(file.body);
+  else res.sendFile(file.file, { cacheControl: false });
 }

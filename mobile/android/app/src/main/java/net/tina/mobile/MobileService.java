@@ -16,7 +16,8 @@ import android.os.IBinder;
 // Alert permission is checked below. An FGS must still supply its status notification when denied.
 @android.annotation.SuppressLint("MissingPermission")
 public final class MobileService extends Service {
-    private static final String STATUS_CHANNEL = "tina_connection_v1", MESSAGE_CHANNEL = "tina_updates_v1";
+    private static final String STATUS_CHANNEL = "tina_connection_v1";
+    static final String MESSAGE_CHANNEL = MicAndNotifyPolicy.MESSAGE_CHANNEL_V2;
     private static final int STATUS_ID = 101, MESSAGE_ID = 102;
     private static final String STOP = "net.tina.mobile.STOP_BACKGROUND";
     static final String ACTION_TOGGLE_VOICE_MUTE = "net.tina.mobile.TOGGLE_VOICE_MUTE";
@@ -31,6 +32,7 @@ public final class MobileService extends Service {
     private MobileRuntime runtime;
     private NotificationManager notifications;
     private int replies, facts;
+    private long lastMessageAlertAtMs;
     private final MobileRuntime.Observer observer = new MobileRuntime.Observer() {
         @Override public void onStatus(String text, boolean changed) {
             if (runtime.isServiceActive()) notifications.notify(STATUS_ID, connectionNotification(text));
@@ -38,16 +40,20 @@ public final class MobileService extends Service {
         @Override public void onMessages(int newReplies, int newFacts) {
             if (runtime.isUiVisible() || !canNotify()) return;
             replies += newReplies; facts += newFacts;
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean shouldAlert = MicAndNotifyPolicy.shouldAlertMessage(lastMessageAlertAtMs, now);
+            if (shouldAlert) lastMessageAlertAtMs = now;
             String text = replies > 0 && facts > 0 ? "有新的回复和跨端事项，点击查看"
                     : replies > 0 ? "有新的回复，点击查看" : "有新的跨端事项，点击查看";
             Notification notification = new Notification.Builder(MobileService.this, MESSAGE_CHANNEL)
                     .setSmallIcon(R.drawable.ic_tina).setContentTitle("Coo 有新消息").setContentText(text)
-                    .setContentIntent(openApp()).setAutoCancel(true).setOnlyAlertOnce(true)
+                    .setContentIntent(openApp()).setAutoCancel(true).setOnlyAlertOnce(!shouldAlert)
+                    .setCategory(Notification.CATEGORY_MESSAGE)
                     .setVisibility(Notification.VISIBILITY_PRIVATE).setNumber(replies + facts).build();
             notifications.notify(MESSAGE_ID, notification);
         }
         @Override public void onVisibilityChanged(boolean visible) {
-            if (visible) { notifications.cancel(MESSAGE_ID); replies = 0; facts = 0; }
+            if (visible) { notifications.cancel(MESSAGE_ID); replies = 0; facts = 0; lastMessageAlertAtMs = 0L; }
         }
     };
     @Override public void onCreate() {
@@ -56,8 +62,15 @@ public final class MobileService extends Service {
         notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         NotificationChannel status = new NotificationChannel(STATUS_CHANNEL, "后台连接状态", NotificationManager.IMPORTANCE_LOW);
         status.setDescription("低打扰显示连接及停止入口"); status.setShowBadge(false);
-        NotificationChannel messages = new NotificationChannel(MESSAGE_CHANNEL, "新回复与跨端事项", NotificationManager.IMPORTANCE_DEFAULT);
-        messages.setDescription("只显示通用提示，不在锁屏暴露正文"); messages.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        NotificationChannel messages = new NotificationChannel(MESSAGE_CHANNEL, "新回复与跨端事项（高优先级）", NotificationManager.IMPORTANCE_HIGH);
+        messages.setDescription("只显示通用提示，不在锁屏暴露正文；开启横幅、震动与提示音");
+        messages.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        messages.enableVibration(true);
+        messages.setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI,
+                new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
         notifications.createNotificationChannel(status); notifications.createNotificationChannel(messages);
         runtime.addObserver(observer);
     }

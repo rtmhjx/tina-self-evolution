@@ -109,6 +109,8 @@ function stub(over: Any = {}) {
       over.onUninstall?.(JSON.parse(init.body));
       body = { ok: true, result: '已卸载 x。' };
     }
+    else if (u === '/api/link') body = { enabled: true, port: 1, listening: true, addresses: [], pairing: false, hubs: [], worlds: over.linked ?? [] };
+    else if (u.startsWith('/api/link/worlds/') && u.endsWith('/remove')) { const id = u.split('/')[4]; over.linked = over.linked.filter((world: Any) => world.id !== id); over.worlds = over.worlds.filter((world: Any) => world.id !== id); body = { ok: true }; }
     else if (u === '/api/run/lifecycle')
       body = LIFE;
     else if (u === '/api/run/restart')
@@ -840,7 +842,8 @@ describe('provider page tabs', () => {
     $('.extension-erase', drawer).click(); await flush(); answer(true); await flush();
     expect($('.extension-market-card', market)).toBeNull();
     expect($('.extension-detail')).toBeNull();
-    expect(restart().hidden).toBe(false);
+    // An uninstall is complete at once: nothing waits for a restart any more.
+    expect(restart().hidden).toBe(true);
   });
   it('installs a provider from a catalog card and shows it under the installed filter', async () => {
     const hit = { ...HITS.hits[0], kind: 'provider', name: 'found-provider' };
@@ -908,9 +911,18 @@ describe('World library and catalog', () => {
     const old = { name: 'older', state: 'pending-restart', kind: 'world' };
     const latest = { name: 'newest', state: 'pending-restart', kind: 'world' };
     const items = worldLibrary(worlds, [...LIST.extensions, old, latest], ['newest']);
-    expect(items.map((item: Any) => item.key)).toEqual(['newest', 'delta-mod', 'older', 'alpha-mod', 'world:builtin', 'beta-mod', 'epsilon-mod']);
+    expect(items.map((item: Any) => item.key)).toEqual(['newest', 'older', 'alpha-mod', 'world:builtin', 'beta-mod', 'epsilon-mod']);
     expect(items.find((item: Any) => item.key === 'alpha-mod').world).toBe(worlds[0]);
     expect(items[0].world).toBeUndefined();
+  });
+  it('leaves out an uninstalled package, also while the World list still has its World', () => {
+    const removed = LIST.extensions.find((item: Any) => item.state === 'removed') as Any;
+    expect(worldLibrary([{ id: removed.worldId, status: 'inactive' }], [removed])).toEqual([]);
+  });
+  it('puts a package installed again after its uninstall among those waiting for the restart, not among the updates', async () => {
+    const again = { ...LIST.extensions[0], enabled: false, state: 'pending-restart' };
+    const { root } = await openWorlds({ list: { extensions: [again] }, worlds: [] });
+    expect($$('.world-pending-group .world-blade', root).map((row: Any) => row.dataset.key)).toEqual(['alpha-mod']);
   });
   it('keeps the same avatars and scroll position when the library expands into management rows', async () => {
     const { root, ctx } = await openWorlds();
@@ -994,7 +1006,7 @@ describe('World library and catalog', () => {
     expect($('.world-workspace-status', root).textContent).toBe('');
     expect($('.world-library-item', root).getAttribute('aria-label')).toBe('found-mod');
     const group = $('.world-pending-group', root);
-    expect($$('.world-library-entry', group)).toHaveLength(2);
+    expect($$('.world-library-entry', group)).toHaveLength(1);
     expect(group.lastElementChild.className).toBe('world-restart-row');
     expect($('.world-restart-footer .extension-restart', group.lastElementChild)).not.toBeNull();
     expect($('.world-ready-list .world-blade', root).dataset.state).toBe('attached');
@@ -1114,7 +1126,8 @@ describe('World library and catalog', () => {
     expect($$('.world-catalog .extension-market-card', root)).toHaveLength(2);
   });
   it('groups the catalog by function tags and lists the remaining tags under their group', async () => {
-    const index = { tags: { game: { label: '游戏' }, im: { label: '即时通讯' }, experimental: { label: '实验性', style: 'notice' } } };
+    const categories = [{ id: 'chat', label: '聊天与社交', hint: '', tags: ['im', 'qq'] }, { id: 'game', label: '玩游戏', hint: '', tags: ['game'] }, { id: 'streaming', label: '直播间', hint: '', tags: ['streaming'] }];
+    const index = { tags: { game: { label: '游戏' }, im: { label: '即时通讯' }, experimental: { label: '实验性', style: 'notice' } }, categories };
     const hits = [{ ...HITS.hits[0], tags: ['im', 'experimental'] }, { ...HITS.hits[1], tags: ['game'] }];
     const { root } = await openWorlds({ hits: { hits, index } });
     const category = (id: Any) => $(`.world-catalog-categories [data-category="${id}"]`, root);
@@ -1245,6 +1258,59 @@ describe('World library and catalog', () => {
     $('[data-slot="power"]', row).click(); await flush();
     expect($('.modal')).toBeNull();
     expect(calls.some((call: Any) => call.url === '/api/worlds/activation')).toBe(false);
+  });
+  describe('a World on another device', () => {
+    const CAPS = { worlds: true, extensions: true, worldActivation: true, worldVisibility: true, link: true };
+    const linked = (connected: boolean, id = 'pocket') => ({ id, package: { name: 'found-mod', version: '3.0.0' }, connected, hub: { id: 'h1', app: 'App', device: '小米 17' } });
+    const world = (id: string) => ({ id, label: id, status: 'active', visible: true });
+    const rowOf = (root: Any, id: string) => $(`.world-blade[data-world="${id}"]`, root);
+    const openMine = async (over: Any) => {
+      over.list ??= { dir: '', extensions: [] };
+      const page = await openWorlds(over, CAPS);
+      page.ctx.router.navigate(['world']); window.dispatchEvent(new HashChangeEvent('hashchange')); await flush();
+      return page;
+    };
+    it('can be switched like an extension, and is uninstalled on its device while that one is connected', async () => {
+      const { root } = await openMine({ worlds: [world('pocket')], linked: [linked(true)] });
+      const row = rowOf(root, 'pocket');
+      expect(row.textContent).toContain('在「小米 17」上 · 在线');
+      expect($('[data-slot="power"]', row).getAttribute('aria-disabled')).toBeNull();
+      expect($('.iobtn-remove', row).getAttribute('aria-disabled')).toBe('true');
+      expect($('.iobtn-remove', row).title).toContain('小米 17');
+      expect($('.world-avatar img', row.parentElement).getAttribute('src')).toContain('/api/link/worlds/pocket/icon');
+    });
+    it('says its actions wait for the device, and can be taken off while the device is away', async () => {
+      const { root } = await openMine({ worlds: [world('pocket'), world('other')], linked: [linked(false)] });
+      expect(rowOf(root, 'pocket').textContent).toContain('等「小米 17」连上');
+      $('.iobtn-remove', rowOf(root, 'pocket')).click(); await flush();
+      expect(calls.some((call: Any) => call.url.endsWith('/remove'))).toBe(false);
+      answer(true); await flush(100);
+      expect(calls.some((call: Any) => call.method === 'POST' && call.url === '/api/link/worlds/pocket/remove')).toBe(true);
+      expect($$('.world-blade', root).map((row: Any) => row.dataset.key)).toEqual(['world:other']);
+    });
+    it('shows up when a device brings it in while the page is open', async () => {
+      vi.useFakeTimers();
+      try {
+        const over: Any = { worlds: [world('other')], linked: [], list: { dir: '', extensions: [] } };
+        const { root } = await openMine(over);
+        expect(rowOf(root, 'pocket')).toBeNull();
+        over.worlds = [world('other'), world('pocket')]; over.linked = [linked(true)];
+        await vi.advanceTimersByTimeAsync(3000); await flush(100);
+        expect(rowOf(root, 'pocket').textContent).toContain('小米 17');
+      } finally { vi.useRealTimers(); }
+    });
+    it('is marked in the market, with nothing to install, update or switch versions with', async () => {
+      const { root } = await openWorlds({ worlds: [world('pocket')], linked: [linked(true)] }, CAPS);
+      const card = cardOf(root, 'found-mod');
+      expect(card.textContent).toContain('装在「小米 17」');
+      expect($('.extension-get', card)).toBeNull();
+      card.click(); await flush(100);
+      const detail = $('.extension-detail');
+      expect(detail.textContent).toContain('更新和卸载要在「小米 17」上操作');
+      expect($('.extension-get', detail)).toBeNull();
+      expect($('.extension-history', detail).textContent).toContain('3.1.0');
+      expect($('.extension-version-action', detail)).toBeNull();
+    });
   });
   it('hands the layout this window kept to a deployment that has none, and leaves the old record', async () => {
     const legacy = JSON.stringify({ top: ['group:g', 'world:builtin'], groups: { g: { id: 'g', name: 'G', collapsed: true, items: ['alpha-mod'] } } });

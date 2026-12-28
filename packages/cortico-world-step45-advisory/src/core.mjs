@@ -1,7 +1,9 @@
 /**
- * Step 4/5 offline core for Cortico World API 6.
- * Public-safe defaults: read-only, no shell/network/deploy adapters, no raw receipt echo.
- * No label regex lock, no 64-char hex digest lock, optional thresholds, non-negative numbers.
+ * Razor-slim Step 4 offline core aligned with Cortico 0.3.0 World contract.
+ * Public-safe defaults: read-only, no shell/network/file writes, no raw receipt echo.
+ * Includes enum-redacted error handling, receipt-aware success/failure guards,
+ * hard sample floor (minFloor), and low-volume advisory flagging.
+ * Maintained by Coopanion Self Evolution.
  */
 
 export const BRIEF_TASKS = Object.freeze({
@@ -23,6 +25,22 @@ export const ROUTE_ADVICE = Object.freeze({
   'arg-error': 'check-schema',
 });
 
+export const CATEGORY_CODES = new Set([
+  'edit-mismatch',
+  'arg-error',
+  'probe',
+  'precheck',
+  'syntax',
+  'dependency',
+  'cwd',
+  'timeout',
+  'python',
+  'hard-error',
+  'other',
+]);
+
+export const DEFAULT_MIN_FLOOR = 30;
+
 const CLASSIFY_PATTERNS = [
   ['precheck', /INVALID_URL_TOKEN|WORKSPACE_INPUT_REWRITTEN/i],
   ['syntax', /SyntaxError|syntax\s+error|ParserError|IndentationError/i],
@@ -35,9 +53,29 @@ const CLASSIFY_PATTERNS = [
 ];
 
 const HARD_ERROR_RE = /(?:traceback|syntaxerror|syntax\s+error|invalid\s+syntax|unexpected\s+token|no\s+such\s+file|command\s+not\s+found|permission\s+denied|filenotfounderror|assertionerror|indentationerror|modulenotfounderror)/i;
+const RUN_EXIT_ANY_RE = /^RUN exit=(\d+)\b/;
+const RUN_EXIT_FAIL_RE = /^RUN exit=(?!0\b)\S+/;
+const RUN_STEPS_OK_RE = /^RUN steps ([1-9]\d*)\/\1 ok\b/;
+const RUN_STEPS_FAIL_RE = /^RUN steps \d+\/\d+ ok(?:,\s*[1-9]\d* failed\b|[^\n]*\bfailed=[1-9]\d*\b)/;
 
 export function isNonNegNum(val) {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0;
+}
+
+export function runExitCode(receipt) {
+  const m = RUN_EXIT_ANY_RE.exec(String(receipt ?? '').trim());
+  return m ? Number(m[1]) : null;
+}
+
+export function isFailedReceipt(receipt) {
+  const text = String(receipt ?? '').trim();
+  if (!text) return false;
+  const firstLine = text.split('\n', 1)[0];
+  return (
+    text.startsWith('[tool failed]')
+    || RUN_EXIT_FAIL_RE.test(firstLine)
+    || RUN_STEPS_FAIL_RE.test(firstLine)
+  );
 }
 
 /** Return a fixed failure category without echoing raw receipt text. */
@@ -49,6 +87,25 @@ export function classifyReceipt(receipt) {
   }
   if (HARD_ERROR_RE.test(text)) return 'hard-error';
   return 'other';
+}
+
+/** Map caller-supplied ev.error strictly into CATEGORY_CODES without echoing raw text. */
+function normalizeErrorCategory(err) {
+  if (err === undefined || err === null) return '';
+  if (typeof err === 'string') {
+    const trimmed = err.trim();
+    if (!trimmed) return '';
+    return CATEGORY_CODES.has(trimmed) ? trimmed : classifyReceipt(trimmed);
+  }
+  if (typeof err === 'object') {
+    const name = typeof err.name === 'string' ? err.name : '';
+    const msg = typeof err.message === 'string' ? err.message : '';
+    const combined = `${name} ${msg}`.trim();
+    return combined ? classifyReceipt(combined) : 'other';
+  }
+  const text = String(err).trim();
+  if (!text) return '';
+  return CATEGORY_CODES.has(text) ? text : classifyReceipt(text);
 }
 
 /** Build a compact candidate improvement brief; return null on empty window. */
@@ -80,7 +137,11 @@ export function buildBriefFromStats(stats) {
   };
 }
 
-/** Pure read-only routing advice for chronological events of one job; never blocks writes. */
+/**
+ * Pure read-only routing advice for chronological events of one job; never blocks writes.
+ * Receipt-header failures override ok/failed flags; explicit non-run tool success clears
+ * keyword false positives; category reflects the final event while lastFailureCategory keeps history.
+ */
 export function routeAdvice(events = []) {
   if (!Array.isArray(events)) {
     throw new TypeError('events must be an array');
@@ -88,27 +149,47 @@ export function routeAdvice(events = []) {
   let streak = 0;
   let prev = '';
   let action = 'idle';
-  let lastCategory = null;
+  let currentCategory = null;
+  let lastFailureCategory = null;
   for (const ev of events) {
     if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {
       throw new TypeError('event must be an object');
     }
     const tool = String(ev.tool ?? '');
-    // Accept stable labels, never return a caller-supplied error string verbatim.
-    let code = '';
-    if (ev.failed !== false && ev.ok !== true) {
-      if (typeof ev.error === 'string' && Object.hasOwn(ROUTE_ADVICE, ev.error)) {
-        code = ev.error;
-      } else if (ev.error === 'hard-error' || ev.error === 'other') {
-        code = ev.error;
-      } else if (ev.error || ev.receipt || ev.failed || ev.ok === false) {
-        const label = classifyReceipt([ev.error, ev.receipt].filter(v => typeof v === 'string').join(' '));
-        if (label !== 'other' || ev.error || ev.failed || ev.ok === false || /^RUN exit=[1-9]/.test(String(ev.receipt))) {
-          code = label;
-        }
+    const receipt = String(ev.receipt ?? '').trim();
+    const receiptFailed = receipt ? isFailedReceipt(receipt) : false;
+    const failed = receiptFailed || ev.failed === true || ev.ok === false;
+    const explicitOk = !failed && (ev.ok === true || ev.failed === false);
+
+    let code = normalizeErrorCategory(ev.error);
+    if (!code && receipt) {
+      code = classifyReceipt(receipt);
+    }
+    if (receipt || code) {
+      const exitCode = runExitCode(receipt);
+      const firstLine = receipt.split('\n', 1)[0];
+      const done = RUN_STEPS_OK_RE.test(firstLine);
+      const terminalOk = tool === 'workspace_run' && (
+        exitCode === 0
+        || (done && !firstLine.includes('failed'))
+      );
+      const nonRunExplicitOk = tool !== 'workspace_run' && explicitOk;
+      const genericOk = (
+        explicitOk
+        || exitCode === 0
+        || receipt.startsWith('RUN bg id=')
+        || /^(ok|success)$/i.test(receipt)
+      );
+      if (!failed && (terminalOk || nonRunExplicitOk || (code === 'other' && genericOk))) {
+        code = '';
       }
     }
-    lastCategory = code || null;
+    if (failed && !code) {
+      code = 'other';
+    }
+
+    currentCategory = code || null;
+    if (code) lastFailureCategory = code;
     const key = `${tool}\0${code}`;
     streak = code ? (key === prev ? streak + 1 : 1) : 0;
     prev = key;
@@ -118,8 +199,8 @@ export function routeAdvice(events = []) {
     }
     if (streak >= 3) {
       action = 'stop-and-diagnose';
-    } else if (code && (tool === 'workspace_run' || tool === 'workspace_read' || tool === 'workspace_edit' || tool === 'workspace_write' || tool === 'workspace_search')) {
-      action = ROUTE_ADVICE[code] ?? 'inspect-failure';
+    } else if (code && ['workspace_run', 'workspace_read', 'workspace_edit', 'workspace_write', 'workspace_search'].includes(tool)) {
+      action = Object.hasOwn(ROUTE_ADVICE, code) ? ROUTE_ADVICE[code] : 'inspect-failure';
     } else if (tool === 'workspace_job' && ev.empty && ev.running) {
       action = 'wait';
     } else if (ev.duplicate && (tool === 'workspace_write' || tool === 'workspace_edit')) {
@@ -135,14 +216,29 @@ export function routeAdvice(events = []) {
     advisoryOnly: true,
     blocking: false,
     streak,
-    category: lastCategory,
+    category: currentCategory,
+    ...(lastFailureCategory && { lastFailureCategory }),
   };
 }
 
+function ratioLt(aNum, aDen, bNum, bDen) {
+  if ([aNum, aDen, bNum, bDen].every(Number.isSafeInteger)) {
+    return BigInt(aNum) * BigInt(bDen) < BigInt(bNum) * BigInt(aDen);
+  }
+  return aNum / aDen < bNum / bDen;
+}
+
+function ratioLe(aNum, aDen, bNum, bDen) {
+  if ([aNum, aDen, bNum, bDen].every(Number.isSafeInteger)) {
+    return BigInt(aNum) * BigInt(bDen) <= BigInt(bNum) * BigInt(aDen);
+  }
+  return aNum / aDen <= bNum / bDen;
+}
+
 /**
- * Step 4/5 measurement gate.
- * Preserves real safety floor: non-empty task/digest/topic, ratio bounds, human request-review gate.
- * Drops format locks: accepts any non-empty digest ref and non-negative finite numbers.
+ * Razor-slim Step 4 measurement gate.
+ * Preserves safety floor: non-empty task/digest/topic, ratio bounds, minFloor guard on calls & baseCalls,
+ * lowVolume advisory flag, and human request-review gate.
  */
 export function evaluateMeasure({
   taskId,
@@ -157,6 +253,7 @@ export function evaluateMeasure({
   failures,
   minCalls = 1000,
   minHours = 24,
+  minFloor = DEFAULT_MIN_FLOOR,
 } = {}) {
   const cleanTask = String(taskId ?? '').trim();
   const cleanDigest = String(digest ?? '').trim();
@@ -165,7 +262,7 @@ export function evaluateMeasure({
   if (!cleanDigest) throw new TypeError('candidate digest required');
   if (!cleanTopic) throw new TypeError('topic required');
 
-  const nums = [baseCalls, baseHits, baseFailures, calls, hours, hits, failures, minCalls, minHours];
+  const nums = [baseCalls, baseHits, baseFailures, calls, hours, hits, failures, minCalls, minHours, minFloor];
   if (nums.some((x) => !isNonNegNum(x))) {
     throw new TypeError('invalid counts');
   }
@@ -173,15 +270,22 @@ export function evaluateMeasure({
     throw new TypeError('invalid counts');
   }
 
-  const insufficient = baseCalls === 0 || calls === 0 || (calls < minCalls && hours < minHours);
+  const lowVolume = calls < minCalls;
+  const insufficient = (
+    baseCalls === 0
+    || calls === 0
+    || calls < minFloor
+    || baseCalls < minFloor
+    || (lowVolume && hours < minHours)
+  );
   let phase;
   let improved = null;
   let safe = null;
   if (insufficient) {
     phase = 'observe';
   } else {
-    improved = hits / calls < baseHits / baseCalls;
-    safe = failures / calls <= baseFailures / baseCalls;
+    improved = ratioLt(hits, calls, baseHits, baseCalls);
+    safe = ratioLe(failures, calls, baseFailures, baseCalls);
     phase = improved && safe ? 'request-review' : 'withdraw';
   }
 
@@ -193,10 +297,11 @@ export function evaluateMeasure({
     phase,
     decision: insufficient ? 'insufficient_sample' : phase,
     requiresHumanReview: phase === 'request-review',
+    lowVolume,
     improved,
     safe,
     sample: { calls, hours, hits, failures },
     baseline: { calls: baseCalls, hits: baseHits, failures: baseFailures },
-    thresholds: { minCalls, minHours },
+    thresholds: { minCalls, minHours, minFloor },
   };
 }

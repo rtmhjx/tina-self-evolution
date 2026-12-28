@@ -3,7 +3,7 @@
  * Read-only advisory Step 4/5 extension skeleton with zero production side effects.
  */
 import { fileURLToPath } from 'node:url';
-import { buildBriefFromStats, classifyReceipt, evaluateMeasure, isNonNegNum, routeAdvice } from './core.mjs';
+import { DEFAULT_MIN_FLOOR, buildBriefFromStats, classifyReceipt, evaluateMeasure, isNonNegNum, routeAdvice } from './core.mjs';
 
 const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 
@@ -89,6 +89,7 @@ export class Step45World {
           JSON.stringify(
             evaluateMeasure({
               ...args,
+              minFloor: DEFAULT_MIN_FLOOR,
               minCalls: args.minCalls ?? this.cfg.minCalls,
               minHours: args.minHours ?? this.cfg.minHours,
             })

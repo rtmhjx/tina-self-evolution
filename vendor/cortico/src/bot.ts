@@ -1,7 +1,7 @@
 /** 装配 Core、Persona、World 与 WebUI；具体 bot 的配置和行为由 BotDefinition 提供。 */
 import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import type {
   ConfigGroup,
   CoreConfig,
@@ -17,15 +17,19 @@ import type {
   ToolSchema,
 } from './core/types.ts';
 import type { LoadedConfig } from './core/config.ts';
-import { coreConfigGroup } from './core/config.ts';
-import { resolveLanguage, type Language } from './core/language.ts';
+import { coreConfigGroup, LANGUAGE_OPTIONS } from './core/config.ts';
+import { LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type Language } from './core/language.ts';
 import { botText } from './strings.ts';
 import { updateJsonObject } from './config-file.ts';
 import { ONBOARDING_FLAG_FILE } from './deploy.ts';
-import { announceShutdown, isSupervised, requestRestart, startsPaused } from './boot.ts';
+import { announceShutdown, isSupervised, requestRestart, startsPaused, webUiUrlOf } from './boot.ts';
 import { ExtensionManager, packageMetadata, type ExtensionSet } from './extensions.ts';
 import type { ExtensionPackageJson } from './extensions/manifest.ts';
-import { ExtensionMarket } from './extensions/market.ts';
+import { ExtensionMarket, SNAPSHOT_FILE } from './extensions/market.ts';
+import { LinkHost } from './link/host.ts';
+import { acceptedSocket } from './link/transport-node.ts';
+import { LINK_PORT } from './link/protocol.ts';
+import type { PUBLIC_BOT } from './extensions/runtime.ts';
 import { WorldAssembly, type WorldDefinition, type WorldDeclaration, type WorldSection } from './world.ts';
 import { Core, type WorldStopFailure } from './core/core.ts';
 import { UndeclaredNames } from './undeclared-names.ts';
@@ -68,6 +72,11 @@ export const WEB_PASSWORD_SECRET = 'CORTICO_WEB_PASSWORD';
 export interface BotDefinition<C extends CoreConfig = CoreConfig> {
   /** WebUI 页 id `persona:<id>` 与产物键取它;仓内包的 id 与目录同名。 */
   id: string;
+  /**
+   * 这个 bot 的 Persona 继承自哪个公开的仓内 bot。包自己没有面板产物时,Persona 页与 Memory 页用那个 bot 的;
+   * 自己有产物时只用自己的。
+   */
+  basedOn?: typeof PUBLIC_BOT;
   /** Memory 系统的名字,作 Memory 页的标题;缺省回落到 persona.memory 的类名,再缺省是 Memory。 */
   memoryName?: string;
   /** 框架默认值与 Persona 默认值；World 默认段由 withWorlds() 补充。 */
@@ -330,9 +339,20 @@ function deriveStorage<C extends CoreConfig>(core: Core<C>, dataDir: string, lan
   ];
 }
 
+/** 路径归这份部署:在 Memory 目录下,或在部署目录下而不在包目录里。 */
+function ownedByDeployment(loaded: LoadedConfig<CoreConfig>): (path: string) => boolean {
+  const under = (dir: string, path: string): boolean => {
+    const rel = relative(dir, path);
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  };
+  const packageDir = loaded.packageDir ?? loaded.rootDir;
+  return (path) => under(loaded.memoryDir, path) || (under(loaded.rootDir, path) && !under(packageDir, path));
+}
+
 /**
  * 环境提示词按 World、bot 包、部署的顺序覆盖，WebUI 只写部署覆盖文件。
- * Persona 声明 deploymentPath 时写该路径，否则读写 path；扩展包中的模板只读，避免修改 pnpm store 的硬链接。
+ * Persona 声明 deploymentPath 时写该路径，否则读写 path。给了 `writable`(扩展包来源的 bot)时，Persona 的模板
+ * 只有它放行的路径能写:包里的与框架里的都只读，避免修改 pnpm store 的硬链接。
  */
 function derivePrompts<C extends CoreConfig>(
   parts: BotParts<C>,
@@ -340,7 +360,7 @@ function derivePrompts<C extends CoreConfig>(
   contribution: WebUiContribution,
   timezone: string,
   dirs: EnvPromptDirs,
-  packageReadOnly: boolean,
+  writable: ((path: string) => boolean) | null,
 ): WebAppPromptDeps | undefined {
   // 同 key 采用第一个声明；装配层优先于 Persona。
   // 标题与说明按请求语言读取；key 与路径必须保持一致。
@@ -436,10 +456,10 @@ function derivePrompts<C extends CoreConfig>(
     write: (key, content, baseRevision, language) => {
       const t = botText(language).prompts;
       const doc = docOf(key, language);
-      if (packageReadOnly && doc.scope === 'persona' && !doc.deploymentPath) {
+      const { readPath, writePath, origin } = sourceOf(doc);
+      if (writable && doc.scope === 'persona' && !doc.deploymentPath && !writable(writePath)) {
         throw new Error(t.packageReadOnly(doc.title));
       }
-      const { readPath, writePath, origin } = sourceOf(doc);
       if (baseRevision) {
         const cur = revisionOf(readSource(readPath));
         if (cur !== baseRevision) throw new PromptRevisionConflict(t.conflict(doc.title));
@@ -547,7 +567,9 @@ const BUILTIN_AUTHOR = 'phantivia';
  * 随框架提供的 World 与 provider 在扩展页的条目:装配里不来自扩展的 World 定义与预建实例,
  * 以及不来自扩展的 provider 模块。World 的状态取本进程的装配。
  */
-export function builtinExtensions(assembly: WorldAssembly, set: ExtensionSet, language: Language): ExtensionInfo[] {
+export function builtinExtensions(
+  assembly: WorldAssembly, set: ExtensionSet, language: Language, elsewhere: (worldId: string) => boolean = () => false,
+): ExtensionInfo[] {
   const pkg = JSON.parse(readTextFile(join(repoRoot(), 'package.json'))) as ExtensionPackageJson;
   const version = pkg.version ?? null;
   const common = {
@@ -556,7 +578,7 @@ export function builtinExtensions(assembly: WorldAssembly, set: ExtensionSet, la
   } as const;
   const external = new Set(set.worlds.map((world) => world.id));
   const candidates = [...assembly.definitions, ...assembly.slots.filter((slot) => !slot.definition)];
-  const worlds = candidates.filter((world) => !external.has(world.id)).flatMap((world): ExtensionInfo[] => {
+  const worlds = candidates.filter((world) => !external.has(world.id) && !elsewhere(world.id)).flatMap((world): ExtensionInfo[] => {
     const slot = assembly.slots.find((item) => item.id === world.id);
     const missing = assembly.missing.find((item) => item.id === world.id);
     const base = { ...common, name: `builtin:world:${world.id}`, kind: 'world' as const, worldId: world.id, label: assembly.labelIn(world.id, language) };
@@ -621,12 +643,13 @@ function deriveSlotStorage(assembly: WorldAssembly, language: Language): OwnedSt
 // WebUI 声明异常由 WebUiPageRegistry 按来源隔离。
 function normalizePanelDecls(
   panels: readonly WorldPanelDecl[],
-): Array<{ id: string; title: string; description?: string; getMethods?: readonly string[] }> {
+): Array<{ id: string; title: string; description?: string; getMethods?: readonly string[]; slot?: string }> {
   return panels.map((p) => ({
     id: p.id,
     title: p.title,
     ...(p.description ? { description: p.description } : {}),
     ...(p.getMethods ? { getMethods: [...p.getMethods] } : {}),
+    ...(p.slot !== undefined ? { slot: p.slot } : {}),
   }));
 }
 
@@ -803,7 +826,7 @@ export function deriveWebUiPageSources(
    * bot 标识、展示名、Memory 名与配置组;配置组归入 Persona 页面。
    * 展示名是这一台 bot 的名字(底栏头像旁边那个),Persona 页的标题另取 Persona 的类名。
    */
-  bot?: { id: string; label: string; memoryName?: string; configGroups?: PersonaConfigGroups },
+  bot?: { id: string; label: string; basedOn?: string; memoryName?: string; configGroups?: PersonaConfigGroups },
 
   extra?: (language: Language) => WebUiPageContribution[],
 ): () => WebUiPageSource[] {
@@ -849,6 +872,7 @@ export function deriveWebUiPageSources(
     if (bot && selfId) {
       // Persona 页写 Persona 的名字:一台 bot 的展示名是部署给的,类名才是这一层的身份。
       const personaLabel = (persona && personaClassName(persona)) || bot.label;
+      const assetsOf = bot.basedOn ? { assetsOf: pageIdFor('persona', bot.basedOn) } : {};
       const botConfig = (language: Language): WebUiPageContribution[] => {
         const claimedGroups = [...personaConfigGroups(bot.configGroups, language)];
         return claimedGroups.length ? [{ id: selfId, kind: 'persona', label: personaLabel, config: claimedGroups }] : [];
@@ -864,14 +888,17 @@ export function deriveWebUiPageSources(
             language,
           );
           const undeclared = parts.undeclared?.of('persona');
-          return page && undeclared ? { ...page, undeclared } : page;
+          return page && { ...page, ...assetsOf, ...(undeclared ? { undeclared } : {}) };
         },
       });
       if (persona) {
         const memoryLabel = bot.memoryName ?? memoryClassName(persona) ?? 'Memory';
         sources.push({
           id: pageIdFor('memory', bot.id),
-          contribute: (language) => memoryPageContribution(bot.id, memoryLabel, persona, language),
+          contribute: (language) => {
+            const page = memoryPageContribution(bot.id, memoryLabel, persona, language);
+            return page && { ...page, ...assetsOf };
+          },
         });
       }
     }
@@ -899,8 +926,23 @@ export function createBot<C extends CoreConfig>(
   };
   // 默认语言用于 HTML 和未指定语言的请求。
 
-  const language = resolveLanguage(cfg.language);
-  const assembly = new WorldAssembly(loaded, definition.worlds ?? [], definition.declares ?? []);
+  const language = (): Language => resolveLanguage(cfg.language);
+  const link = new LinkHost({
+    dir: join(loaded.dataDir, 'link'),
+    language, timezone: cfg.timezone,
+    api: () => core.api?.() ?? null,
+    isLoginToken: (token) => webApp?.isLoginToken(token) ?? false,
+    version: (JSON.parse(readTextFile(join(repoRoot(), 'package.json'))) as { version?: string }).version ?? '0',
+    botName: () => cfg.displayName,
+    log: () => core.runlog.logger('link'),
+    lifecycle: (event) => notifyLifecycle(event),
+  });
+  /** 扩展集里经 Link 跑的 World,定义由 `link` 给;其余原样。 */
+  const runnable = (world: WorldDefinition<WorldSection>): WorldDefinition<WorldSection> => {
+    const linked = opts.extensions?.linked.get(world.id);
+    return linked ? link.local(linked.pkgDir, linked.decl) : world;
+  };
+  const assembly = new WorldAssembly(loaded, (definition.worlds ?? []).map(runnable), definition.declares ?? []);
   const parts = definition.build(loaded, assembly.mounted);
   if (parts.worlds?.length) assembly.addPrebuilt(parts.worlds);
   const contribution = parts.webUi ?? {};
@@ -920,10 +962,14 @@ export function createBot<C extends CoreConfig>(
     },
     onWorldFailed: (failure) => assembly.failed(failure),
   });
+  core.bus.onPauseChanged = () => link.sync();
   undeclared.tools('persona', definition.describe?.tools, parts.persona.ownToolNames?.() ?? []);
 
   // 运行中读取失败的事件从主循环建前缀时发出,钩子的异常不能穿过主循环
+  /** 启动时把以前见过的别处的 World 挂回来,和别的 World 的初始挂载一样不报。 */
+  let rebinding = false;
   const notifyLifecycle = (event: WorldLifecycleEvent): void => {
+    if (rebinding) return;
     try {
       parts.persona.onWorldLifecycle?.(event);
     } catch (error) {
@@ -968,13 +1014,29 @@ export function createBot<C extends CoreConfig>(
   const llmManagers = new Map<string,{stop():Promise<unknown>}>([['providers',{stop:()=>core.providers.stopAll()}]]);
 
   let webApp: WebApp | null = null;
+  const linkAssembly = {
+    has: (id: string) => assembly.definitions.some((world) => world.id === id),
+    enabled: (id: string) => (cfg as unknown as { worlds?: Record<string, WorldSection> }).worlds?.[id]?.enabled,
+    add: (world: WorldDefinition<WorldSection>, enable: boolean) => assembly.addDefinition(world, language(), enable || undefined),
+    replace: (world: WorldDefinition<WorldSection>, report: boolean) => assembly.replaceDefinition(world, language(), report),
+    remove: async (id: string) => {
+      if (assembly.slots.find((slot) => slot.id === id)?.mounted) await assembly.deactivate(id, language());
+      // 设备重新配对、包重新装上之后按头一次见到来定,不接着上回的停用
+      await assembly.removeDefinition(id, async () => '', true);
+    },
+  };
   const extensions = opts.extensions ? new ExtensionManager(loaded.repoRoot ?? loaded.rootDir, opts.extensions, {
-    builtins: (language) => builtinExtensions(assembly, opts.extensions!, language),
+    builtins: (language) => builtinExtensions(assembly, opts.extensions!, language, (id) => link.worldOf(id)?.remote ?? false),
     decorate: extensionRuntimeState(assembly, (id) => core.isWorldVisible(id),
       (id) => Object.values(loaded.config.providers).some((entry) => entry.kind === id)),
-    removeWorld: (id, remove) => assembly.removeDefinition(id, remove),
+    removeWorld: async (id, remove) => {
+      const receipt = await assembly.removeDefinition(id, remove);
+      link.forgetLocal(id);
+      return receipt;
+    },
     removeProvider: (id, remove) => providerHub.removeModule(id, remove),
-    addWorld: (world, language) => assembly.addDefinition(world, language),
+    addWorld: (world, language) => assembly.addDefinition(runnable(world), language),
+    replaceWorld: (world, language) => assembly.replaceDefinition(runnable(world), language),
     takenWorldIds: () => assembly.definitions.map((world) => world.id),
   }) : undefined;
 
@@ -998,10 +1060,12 @@ export function createBot<C extends CoreConfig>(
       extensions,
       worlds: () => [...assembly.mounted],
       stopCore,
+      partLink: () => link.part(),
+      closeLink: () => link.close(),
       llmManagers,
       webApp: opts.closeWeb ? webApp : null,
       log: core.runlog.logger('shutdown'),
-      language: opts.language ?? language,
+      language: opts.language ?? language(),
     }).then((report) => {
       instanceLock?.release();
       instanceLock = null;
@@ -1040,7 +1104,7 @@ export function createBot<C extends CoreConfig>(
       dataDir: loaded.dataDir,
       botDir: loaded.rootDir,
       blob: (handle) => core.resolveBlob(handle),
-      language,
+      get language() { return language(); },
       ...(cfg.web.host ? { host: cfg.web.host } : {}),
       allowedHosts: cfg.web.allowedHosts ?? [],
       password: loaded.secret(WEB_PASSWORD_SECRET) || (cfg.web.password ?? ''),
@@ -1067,14 +1131,17 @@ export function createBot<C extends CoreConfig>(
           if (!group) return botText(language).config.unknownGroup(groupId);
           const root = cfg as unknown as Record<string, unknown>;
           for (const [path, v] of Object.entries(values)) setConfigPath(root, path, v);
-          return botText(language).config.updated(group.schema.title, persistConfig(loaded, values));
+          const written = persistConfig(loaded, values);
+          link.sync();
+          return botText(language).config.updated(group.schema.title, written);
         },
 
-        options: (kind, language) => {
+        options: async (kind, language) => {
+          if (kind === LANGUAGE_OPTIONS) return LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAMES[value] }));
           const own = contribution.configOptions?.(kind, language);
           if (own?.length) return own;
           for (const def of assembly.definitions) {
-            const opts = def.configOptions?.(kind, language);
+            const opts = await def.configOptions?.(kind, language);
             if (opts?.length) return opts;
           }
           return [];
@@ -1088,6 +1155,7 @@ export function createBot<C extends CoreConfig>(
         {
           id: definition.id,
           label: cfg.displayName || definition.id,
+          ...(definition.basedOn ? { basedOn: definition.basedOn } : {}),
           ...(definition.memoryName ? { memoryName: definition.memoryName } : {}),
 
           ...(contribution.configGroups ? { configGroups: contribution.configGroups } : {}),
@@ -1130,7 +1198,35 @@ export function createBot<C extends CoreConfig>(
       onboarding: {
         dismiss: () => { try { unlinkSync(join(loaded.rootDir, ONBOARDING_FLAG_FILE)); } catch { /* 已经删过 */ } },
       },
-      ...(extensions ? { extensions, market: new ExtensionMarket({ dir: opts.extensions!.dir, log: core.runlog.logger('market') }) } : {}),
+      link: {
+        info: () => link.info(),
+        pair: (body) => link.pair(body),
+        prove: (hub, nonce) => link.prove(hub, nonce),
+        authorize: (token) => link.pairing.authorize(token),
+        createCode: () => link.pairing.createCode(),
+        cancelCode: () => link.pairing.cancelCode(),
+        hubs: () => link.hubs(),
+        removeHub: (id) => link.removeHub(id),
+        worlds: () => link.worlds(),
+        removeWorld: (id) => link.removeWorld(id),
+        pickPath: (id, options, language) => {
+          const world = link.worldOf(id);
+          return world?.remote ? world.pickPath(options, language) : null;
+        },
+        icon: (id) => link.icon(id),
+        webUiAssets: () => link.webUiAssets(),
+        accept: (ws, trusted) => {
+          link.accept(acceptedSocket(ws), { trusted }).catch((err: unknown) =>
+            core.runlog.logger('link').info('一条连接没有接上或断开了', { reason: err instanceof Error ? err.message : String(err) }));
+        },
+        settings: () => ({ enabled: cfg.link?.enabled ?? false, port: cfg.link?.port ?? LINK_PORT, host: cfg.link?.host ?? '0.0.0.0' }),
+        setEnabled: (enabled) => {
+          cfg.link = { ...cfg.link, enabled };
+          persistConfig(loaded, { 'link.enabled': enabled });
+        },
+        listening: (port) => link.listening(port, cfg.link?.host),
+      },
+      ...(extensions ? { extensions, market: new ExtensionMarket({ dir: opts.extensions!.dir, snapshotFile: join(repoRoot(), 'dist', SNAPSHOT_FILE), log: core.runlog.logger('market') }) } : {}),
       debug: {
         sessionMessages: () => core.session.records,
         sessionHead: () => core.loop.sessionHead(),
@@ -1174,7 +1270,7 @@ export function createBot<C extends CoreConfig>(
       },
       getStatus: () => ({
         displayName: cfg.displayName,
-        modelConnection: providerHub.current(language),
+        modelConnection: providerHub.current(language()),
         startedAt,
         loop: core.loop.getStatus(),
         latestEventCursor: core.store.latestCursor(),
@@ -1182,7 +1278,7 @@ export function createBot<C extends CoreConfig>(
         ...(contribution.status?.() ?? {}),
       }),
       log: core.runlog.logger('webui'),
-      prompts: derivePrompts(parts, assembly, contribution, cfg.timezone, promptDirs, opts.extensions?.bot !== undefined),
+      prompts: derivePrompts(parts, assembly, contribution, cfg.timezone, promptDirs, opts.extensions?.bot ? ownedByDeployment(loaded) : null),
 
       worldActivation: {
         set: (id, enabled, language) => (enabled ? assembly.activate(id, language) : assembly.deactivate(id, language)),
@@ -1205,14 +1301,26 @@ export function createBot<C extends CoreConfig>(
       });
 
       const port = app ? await app.start(cfg.web.port) : null;
+      if (app && port !== null) {
+        const url = webUiUrlOf(app.boundAddress, port);
+        instanceLock.announce(url);
+        core.api = () => {
+          const token = app.localToken();
+          const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+          return { url: url.replace(/\/$/, ''), headers };
+        };
+      }
       // 启动 Provider 不等待健康检查完成；健康轮询由托管器执行。
 
       const orphans = Object.entries(cfg.providers).filter(([, entry]) => !providerModules.some((m) => m.id === entry.kind)).map(([name, entry]) => `${name}(kind=${entry.kind})`);
       if (orphans.length) core.runlog.logger('provider').warn('端点条目没有对应的 Provider 模块,不可用', { orphans });
       if (cfg.activeProvider && cfg.providers[cfg.activeProvider]) void core.providers.start(cfg.activeProvider).catch(error=>core.runlog.logger('provider').error('Provider 启动失败',{error:String(error)}));
       await parts.onStart?.({ core, loaded, port });
+      rebinding = true;
+      try { await link.bind(linkAssembly); } finally { rebinding = false; }
       for (const failure of await core.start()) assembly.startFailed(failure.worldId, failure.detail);
       app?.markReady();
+      await app?.startLink();
       return { port };
     },
     async stop() {
@@ -1220,7 +1328,9 @@ export function createBot<C extends CoreConfig>(
         await withDeadline(extensions.close(), SHUTDOWN_BUDGET_MS.extensions, 'extensions')
           .catch(() => core.runlog.logger('shutdown').warn('扩展装卸没在时限内结束，照常停止'));
       }
+      link.part();
       await core.stop();
+      link.close();
       await stopCore();
       await Promise.all([...llmManagers.values()].map((m) => m.stop()));
       if (app) await app.stop();
@@ -1242,6 +1352,10 @@ async function runShutdown<C extends CoreConfig>(ctx: {
   stopCore: () => Promise<void>;
   llmManagers: Map<string, {stop():Promise<unknown>}>;
   webApp: WebApp | null;
+  /** 停 World 之前告诉 Link:别处的本体不停。 */
+  partLink: () => void;
+  /** World 都停好之后断开别处的本体。 */
+  closeLink: () => void;
   log: Logger;
   /** 步骤名和总结使用 WebUI 请求语言。 */
   language: Language;
@@ -1279,6 +1393,7 @@ async function runShutdown<C extends CoreConfig>(ctx: {
   if (extensions) await run('extensions', t.extensions, SHUTDOWN_BUDGET_MS.extensions, () => extensions.close());
   announceShutdown('stopping');
   const worlds = ctx.worlds();
+  ctx.partLink();
   await run('worlds', t.worlds, SHUTDOWN_BUDGET_MS.worlds, async () => {
     moduleFailures = await ctx.core.stop();
     modulesSettled = true;
@@ -1286,6 +1401,7 @@ async function runShutdown<C extends CoreConfig>(ctx: {
       throw new Error(moduleFailures.map((failure) => `${failure.worldId}:${failure.detail}`).join('；'));
     }
   });
+  ctx.closeLink();
   await run('core', t.core, SHUTDOWN_BUDGET_MS.core, ctx.stopCore);
   externalChecks = worlds.flatMap((module) => {
     if (!module.shutdownVerification) return [];

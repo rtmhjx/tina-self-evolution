@@ -1,6 +1,8 @@
 # Tina Self Evolution
 
-**Tina 自我进化** 是 rtmhjx 基于 [Coopanion 0.2.30](https://github.com/Pal-AI-Lab/Coopanion/tree/d24a554b89ce1a5509cc1782e1e059a7ceadc67a) 的独立桌面项目。Coo 可以记录笔记、从工具调用结果积累经验、搜索网页和分派任务。电脑端、移动客户端源代码、命令行和可复现的离线测试放在同一个仓库，使用同一份 [Cortico 0.2.22](vendor/cortico) 框架。
+**0.3.0-beta.1 试用版** · [本轮改动、启用条件及回退说明](tina/RUNBOOK.md#030-候选版)。基于官方 Cortico 开发分支，保留 Tina 桌面和本地数据目录。发布仓库的默认分支可能与此候选版不同。
+
+**Tina 自我进化** 是 rtmhjx 基于 [Coopanion 0.2.30](https://github.com/Pal-AI-Lab/Coopanion/tree/d24a554b89ce1a5509cc1782e1e059a7ceadc67a) 的独立桌面项目。Coo 可以记录笔记、从工具调用结果积累经验、搜索网页和分派任务。电脑端、移动客户端源代码、命令行和可复现的离线测试放在同一个仓库，使用同一份 [Cortico 0.3.0-beta.0](vendor/cortico) 框架。
 
 [安装与运行](#安装与运行) · [五件套](#自我进化五件套) · [多进程](#多进程协作) · [手机与社区](#手机与社区) · [来源和授权](tina/UPSTREAM.md) · [English](#english)
 
@@ -19,9 +21,11 @@ pnpm run smoke
 pnpm start
 ```
 
-`smoke` 用临时目录启动真实桌面 Core，检查十个 World 和开关，不需要模型密钥。启动图形界面后，在设置里选择服务商和模型，再填写自己的密钥。若首次安装未自动下载 Electron，运行 `pnpm run setup:electron` 后重试。Windows x64 便携版可通过 `pnpm run build:windows-portable` 构建。修改前端后用 `pnpm dev` 重新构建并启动。
+`smoke` 用临时目录启动真实桌面 Core，检查十二个 World 和开关，不需要模型密钥。启动图形界面后，在设置里选择服务商和模型，再填写自己的密钥。若首次安装未自动下载 Electron，运行 `pnpm run setup:electron` 后重试。Windows x64 便携版可通过 `pnpm run build:windows-portable` 构建。修改前端后用 `pnpm dev` 重新构建并启动。
 
-首次运行会启用控制台、桌宠、Free Search 和 Step 4/5。工作区、热加载、多进程通信、CooDock、星邮与花语乡初始关闭，在设置的 World 列表按需启用。启用联网功能前，请确认希望向哪些服务发送内容。
+首次运行会启用控制台、桌宠、Free Search 和 Step 4/5。工作区、热加载、多进程通信、Fast CUA、Step 5 配对回放、CooDock、星邮与花语乡初始关闭，在设置的 World 列表按需启用。启用联网功能前，请确认希望向哪些服务发送内容。
+
+[Fast CUA](packages/cortico-world-fast-cua) 支持 X11 和单独配置的 Windows 桥。[Step 5](packages/cortico-world-step5-advisory) 支持离线规则删减和配对回放。两者均需手动启用。
 
 ## 自我进化五件套
 
@@ -33,7 +37,7 @@ pnpm start
 | [经验反馈](packages/cortico-self-evo) | 3.5.2 | Coo 默认用 `shadow` 观察结果。选择 `active` 才会给后续请求加入临时建议，`off` 停用 |
 | [长期记忆](packages/cortico-self-mem) | 3.5.1 | Coo 在部署内写笔记和检索，默认关闭自主改写身份文档，不采集模型推理内容 |
 
-前四项采用本机较新的候选源码。记忆和 [Swarm CLI 3.5.1](packages/cortico-swarm-cli) 采用已核对的 npm 版本。[版本记录](tina/locks/series.json) 保存原始来源摘要。[Step 4/5](packages/cortico-world-step45-advisory) 会根据明确提供的统计生成只读改进建议。这里的学习指记忆和调用经验，不会训练模型权重。
+版本号表示各组件的来源。工作区、经验反馈和长期记忆含本地修订。 [Swarm CLI 3.5.1](packages/cortico-swarm-cli) 采用已核对的 npm 版本。[版本记录](tina/locks/series.json) 保存原始来源摘要。[Step 4/5](packages/cortico-world-step45-advisory) 会根据明确提供的统计生成只读改进建议。这里的学习指记忆和调用经验，不会训练模型权重。
 
 `cortico-world-self-evolution` 包本身零外部运行时依赖、无内置遥测、无主动外连。通过 `workspace_run` 执行的 shell 命令与当前宿主账户具有相同的网络访问权限。
 
@@ -47,7 +51,7 @@ pnpm start
 
 ## 手机与社区
 
-- [CooDock](packages/cortico-world-milkcoo-app) 主机 World 为 0.6.0-beta.1。独立的 [Android Companion](mobile/android) 为 0.6.0-beta.17（87），[iOS](mobile/ios) 为 0.2.2。源码运行桌面端无需手机安装包。需要上游通用下载模板时运行 `pnpm run assets:mobile`，校验通过后再打包。这些模板与独立客户端有各自的版本。
+- [CooDock](packages/cortico-world-milkcoo-app) 主机 World 基于 0.6.0-beta.1，加入预设回滚、同设备回复和可选本地语音。独立的 [Android Companion](mobile/android) 为 0.6.0-beta.18（88），[iOS](mobile/ios) 为 0.2.2。源码运行桌面端无需手机安装包。需要上游通用下载模板时运行 `pnpm run assets:mobile`，校验通过后再打包。这些模板与独立客户端有各自的版本。
 - [Free Search 0.2.1](packages/cortico-world-free-search) 提供 `free_search`。默认启用七个搜索源，无需申请搜索密钥。调用会把查询词发送到所选搜索引擎。不同地区可用性会变化。
 - [星邮 0.36.3](packages/cortico-world-starpost) 和 [花语乡 2.6.1](packages/cortico-world-bloom-kpect) 使用各自的登录与服务。想使用形象工坊时，退出应用后运行 `pnpm run install:workshop`，再启动桌面端。该命令校验并安装单独发行的 0.3.0。
 - [FFAHub 小程序目录](tina/verified) 可用 `pnpm run verify:hub` 离线验签，也可用 `pnpm run verify:hub --check-online` 在线核对。签名目录目前包含 CooDock 1.1.0、剧本杀 1.0.1 和狼人杀 1.1.0。在星邮面板打开网页版，登录后从「游戏和小程序」安装或更新这三项。面板会离线校验内置目录签名。

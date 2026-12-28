@@ -3,6 +3,10 @@ import type { coreGroupEn, validationEn } from './strings.ts';
 export const coreGroupText: Partial<typeof coreGroupEn> = {
   title: 'Agrupamento de eventos, raciocínio e logs',
   description: '',
+  language: {
+    title: 'Idioma',
+    description: 'Idioma padrão da WebUI; os World também escolhem por ele o texto que o modelo lê. Um idioma escolhido em um navegador prevalece nele.',
+  },
   displayName: {
     title: 'Nome de exibição',
     description: 'Usado no título da WebUI e como nome do remetente nas mensagens que o bot envia. A WebUI aplica na hora; um World montado aplica quando esse World reinicia.',
@@ -23,10 +27,6 @@ export const coreGroupText: Partial<typeof coreGroupEn> = {
     title: 'Tamanho máximo do lote',
     suffix: 'itens',
     description: 'Entrega quando os eventos externos e os candidatos atingem esta quantidade; itens de renderização adiada e piggyback não contam.',
-  },
-  keepPastThinking: {
-    title: 'Manter raciocínio anterior',
-    description: 'Permite que o provedor reenvie o raciocínio anterior compatível. Quando desativado, as requisições omitem o raciocínio anterior. As sessões salvas não mudam.',
   },
   cancelRetryWaitOnProviderSwitch: {
     title: 'Encerrar a espera de nova tentativa ao trocar de provedor',

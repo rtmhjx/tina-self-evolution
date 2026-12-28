@@ -59,10 +59,15 @@ export async function workspaceWrite(args = {}, ctx = {}) {
   const signal = ctx?.signal;
   signal?.throwIfAborted();
 
-  const { path, text, append = false, exec, executable, overwrite, version } = args;
+  const { path, text = args.content, append = false, exec, executable, overwrite, version } = args;
   const targetPath = resolvePath(ctx?.rootDir, path);
   const displayPath = path.trim();
-  if (typeof text !== 'string') throw new TypeError('text must be a string');
+  if (args.text !== undefined && args.content !== undefined) throw new TypeError('pass either text or content');
+  if (typeof text !== 'string') {
+    const alias = ['body', 'code', 'data', 'newText', 'value', 'contents', 'fileContent', 'payload'].find(k => args[k] !== undefined);
+    const tip = alias ? 'rename "' + alias + '" to "text"' : 'expected { path, text: "..." }';
+    throw new TypeError('text must be a string. ' + tip);
+  }
   if (typeof append !== 'boolean') throw new TypeError('append must be a boolean');
   if (exec !== undefined && typeof exec !== 'boolean') throw new TypeError('exec must be a boolean');
   if (executable !== undefined && typeof executable !== 'boolean') throw new TypeError('executable must be a boolean');
@@ -113,12 +118,12 @@ export async function workspaceEdit(args = {}, ctx = {}) {
   const signal = ctx?.signal;
   signal?.throwIfAborted();
 
-  const { path, edits, at, oldString, old, newString, new: newAlias, startLine, endLine, version, preview = true } = args;
+  const { path, version, preview = true } = args;
   const targetPath = resolvePath(ctx?.rootDir, path);
   const displayPath = path.trim();
   validateVersionArg(version);
   if (typeof preview !== 'boolean') throw new TypeError('preview must be a boolean');
-  const normalizedEdits = editList({ edits, at, oldString, old, newString, new: newAlias, startLine, endLine });
+  const normalizedEdits = editList(args);
   if (ctx?.invalidUrlGuard !== false) assertEditInputClean(displayPath, normalizedEdits);
   const withHash = ctx?.withHash ?? true;
 
