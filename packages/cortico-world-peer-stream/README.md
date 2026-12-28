@@ -22,6 +22,10 @@
 - **`allowSelfPatch: false` worker gate** and `{ soft: 24, hard: 30 }` round cap templates under `deploy/`.
 - **Bundled `peer-cli`** for dispatching, steering, cancelling, waiting, and compact status inspection.
 
+## Heartbeat warnings
+
+`peer-cli status` and `peers` use the latest worker timestamp. The warning and critical ages default to 3,600 and 86,400 seconds. Use `--stale-warn-sec` and `--stale-crit-sec` to change the thresholds.
+
 ## Install
 
 ```bash
