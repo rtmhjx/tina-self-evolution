@@ -10,3 +10,5 @@
 - [FFAHub 星邮目录验签](tina/verified/README.md)
 
 在星邮面板打开网页版，登录后从「游戏和小程序」安装或更新 CooDock、剧本杀、狼人杀。面板会离线校验内置目录签名。当前桌面版请使用 CooDock 连接手机，CooLink 需要另配支持 Cortico Link v1 的宿主。
+
+工作区搜索按目录和规则顺序处理 `.gitignore`，支持 `!keep.log` 等重新包含规则。副事件流的 `peer-cli status` 和 `peers` 支持 `--stale-warn-sec`、`--stale-crit-sec`，默认分别在 1 小时和 24 小时提示心跳超时。
