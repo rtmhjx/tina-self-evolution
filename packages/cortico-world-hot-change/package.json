@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-hot-change",
-  "version": "0.1.6",
+  "version": "0.1.7-tina.0",
   "type": "module",
   "description": "World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。",
   "main": "./src/world.mjs",
@@ -64,7 +64,8 @@
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
-    "assets"
+    "assets",
+    "LICENSES"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
@@ -72,7 +73,7 @@
     "describe:check": "node scripts/gen-describe.mjs --check",
     "prepack": "npm run describe:check"
   },
-  "license": "MIT",
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "author": "rtmhjx (https://github.com/rtmhjx)",
   "repository": {
     "type": "git",

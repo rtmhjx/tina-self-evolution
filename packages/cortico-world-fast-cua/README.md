@@ -1,5 +1,7 @@
 # Fast CUA · Cortico 0.3.0
 
+**cortico-world-fast-cua 0.1.8-tina.2** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.8-tina.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+
 Tina bundles this optional World with the desktop app. It is disabled by default. Enabling it grants desktop access separate from the desktop pet's own controls. Use a dedicated desktop and synthetic content for trials.
 
 Configure the deployment's `worlds.fast-cua` section before enabling it. Use `driver` set to `x11` on Linux, or `win_http` with an independently configured Windows bridge. Restart this World after changing drivers.

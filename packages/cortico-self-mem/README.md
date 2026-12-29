@@ -1,5 +1,7 @@
 # cortico-self-mem
 
+**cortico-self-mem 3.5.2-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
+
 Git-backed declarative memory engine for AI agents, built on **Node.js >= 24** ESM and built-in `node:sqlite` (WAL + FTS5) with zero third-party runtime dependencies.
 
 It complements procedural skill/evolution cores (such as `cortico-self-evo`) with an auditable declarative memory substrate covering immutable verbatim sources (L0), promoted notes and bookmarks (L1..Ln), per-window ledgers, and an always-on Markdown canvas (`SELF.md` by default).
@@ -142,4 +144,4 @@ Continuous integration (`.github/workflows/ci.yml`) validates the full `node --t
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+See the license notice above.

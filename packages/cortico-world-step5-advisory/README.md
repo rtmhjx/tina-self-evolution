@@ -1,5 +1,7 @@
 # cortico-world-step5-advisory
 
+**cortico-world-step5-advisory 0.1.0-beta.2.tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-beta.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+
 Read-only Step 5 offline prompt ablation and multi-adapter replay evaluation World for Cortico `0.3.0` (`cortico.kind = "world"`, `cortico.api = 6`).
 Maintained by **Coopanion Self Evolution**.
 
@@ -145,4 +147,4 @@ node --test tests/step5.test.mjs
 
 ## License
 
-MIT License. See `LICENSE`.
+See the license notice above.

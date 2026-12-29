@@ -37,3 +37,7 @@ JVM 测试覆盖语音播放与打断、流式音频回退、轮询间隔和息�
 2026-12-24 取自项目所有者的 CooDock 提交 `238badd5df0006c3ed90695e734f7f195b6ad4be`，提取 `coo-lite/android` 的主源码、公开版关闭定位和私有更新的实现、四个 JVM 测试，以及 Android 公共认证适配器。此副本使用独立应用 ID 和名称，保留主机连接方式，以公开 World 配套的离线手册替代内部版本，未打包内部地址配置、预设凭据、私有更新包或本地运行时。
 
 项目整体许可见 [仓库根目录](../../LICENSE)。保留 [认证适配器 MIT 许可](app/src/main/java/net/coodock/auth/LICENSE)、[星邮 MIT 许可](app/src/main/java/net/tina/mobile/starpost/LICENSE.starpost.txt) 及 [上游来源映射](app/src/main/java/net/tina/mobile/starpost/UPSTREAM-SOURCES.json)。映射中的 `adaptedSha256` 是原始移植时的记录，v88 包含后续变动。AndroidX、Compose、Kotlin 和二维码组件的说明见 [移动端手册](app/src/main/assets/guide.html)。
+
+## 后续版本的许可
+
+此客户端快照沿用原有许可。后续版本中权属完整的新增代码适用[组件双授权政策](../../LICENSING.md)，首次采用时会标明具体版本及文件。第三方资源、认证库副本和历史安装包继续按各自条款使用。

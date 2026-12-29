@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-step45-advisory",
-  "version": "0.1.0-tina.2",
+  "version": "0.1.0-tina.3",
   "type": "module",
   "description": "Read-only improvement briefs, routing suggestions and human review for Cortico World API 6.",
-  "license": "MIT",
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "keywords": [
     "cortico-world",
     "cortico"
@@ -27,7 +27,8 @@
     "src",
     "describe.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSES"
   ],
   "scripts": {
     "test": "node --test tests/step45.test.mjs"

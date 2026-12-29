@@ -20,3 +20,7 @@ node Tests/pet-bridge-smoke.mjs
 ## 来源与修改
 
 上游来自 [rtmhjx 的 CooDock 公开包](https://registry.npmjs.org/cortico-world-milkcoo-app/-/cortico-world-milkcoo-app-0.6.0-beta.1.tgz) 内的 `client/MilkCoo-iOS-0.2.2-source.zip`。压缩包 SHA-256 为 `32b18ef65c7652d23a77122b641b77d3334e89beb41e4e35fbf1e9eaac5b4cab`。随包保留 [MIT 许可](LICENSE) 和 [原版说明](README.upstream.md)。本副本于 2026-12-24 将 Bundle ID 改为 `net.tina.selfevolution.coodock`，连接示例改用文档保留网段及 World 的默认端口 7801，测试用例同步调整。
+
+## 后续版本的许可
+
+此客户端快照沿用原有许可。后续版本中权属完整的新增代码适用[组件双授权政策](../../LICENSING.md)，首次采用时会标明具体版本及文件。第三方资源、认证库副本和历史安装包继续按各自条款使用。

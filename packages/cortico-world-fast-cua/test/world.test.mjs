@@ -275,7 +275,7 @@ function makeMinimizedQqExecStub() {
 
 test('cua_status reports hidden_minimized read-only and cua_qq_send_sticker handles dryRun vs autoActivateWindow', async () => {
   const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
-  assert.equal(pkg.version, '0.1.8-tina.1');
+  assert.equal(pkg.version, '0.1.8-tina.2');
   assert.equal(worldPlugin.defaults().enabled, false);
 
   const apiKey = makeFakeSecret('activate');

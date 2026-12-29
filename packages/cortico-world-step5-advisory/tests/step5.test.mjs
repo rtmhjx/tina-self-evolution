@@ -20,8 +20,8 @@ test('manifest, defaults, describe.json and ENV_PROMPT.md stay aligned', () => {
   const envPrompt = readFileSync(join(PKG_DIR, 'src', 'ENV_PROMPT.md'), 'utf8');
 
   assert.equal(pkg.name, 'cortico-world-step5-advisory');
-  assert.equal(pkg.version, '0.1.0-beta.2');
-  assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.version, '0.1.0-beta.2.tina.0');
+  assert.equal(pkg.license, '(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)');
   assert.equal(pkg.author, 'Coopanion Self Evolution');
   assert.deepEqual(pkg.cortico, {
     kind: 'world',

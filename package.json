@@ -1,7 +1,7 @@
 {
   "name": "tina-self-evolution",
   "productName": "Tina Self Evolution",
-  "version": "0.3.0-beta.1",
+  "version": "0.3.0-beta.2",
   "private": true,
   "description": "Tina desktop companion with local memory, procedural learning, multi-worker dispatch, mobile clients and community Worlds",
   "license": "AGPL-3.0-only",
@@ -39,6 +39,7 @@
     "assets:mobile": "node scripts/fetch-release.mjs mobile",
     "install:workshop": "node scripts/fetch-release.mjs workshop",
     "doctor": "node scripts/doctor.mjs",
+    "check:licenses": "node scripts/check-licensing.mjs --pack",
     "smoke": "node scripts/smoke.mjs",
     "verify:hub": "node tina/verified/verify.mjs",
     "state": "node scripts/tina-state.mjs",

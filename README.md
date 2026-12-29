@@ -1,6 +1,8 @@
 # Tina Self Evolution
 
-**0.3.0-beta.1 试用版** · [本轮改动、启用条件及回退说明](tina/RUNBOOK.md#030-候选版)。基于官方 Cortico 开发分支，保留 Tina 桌面和本地数据目录。发布仓库的默认分支可能与此候选版不同。
+桌面整包继续使用 [AGPL-3.0-only](LICENSE)。自我进化、Fast CUA、CooDock 等组件从各自的新候选版起，对权属完整的新增部分提供[双授权选项](LICENSING.md)。既有 MIT 许可继续有效。贡献者请阅读 [rtmhjx CLA](CLA.md)。
+
+**0.3.0-beta.2 试用版** · [本轮改动、启用条件及回退说明](tina/RUNBOOK.md#030-候选版)。基于官方 Cortico 开发分支，保留 Tina 桌面和本地数据目录。发布仓库的默认分支可能与此候选版不同。
 
 **Tina 自我进化** 是 rtmhjx 基于 [Coopanion 0.2.30](https://github.com/Pal-AI-Lab/Coopanion/tree/d24a554b89ce1a5509cc1782e1e059a7ceadc67a) 的独立桌面项目。Coo 可以记录笔记、从工具调用结果积累经验、搜索网页和分派任务。电脑端、移动客户端源代码、命令行和可复现的离线测试放在同一个仓库，使用同一份 [Cortico 0.3.0-beta.0](vendor/cortico) 框架。
 
@@ -29,7 +31,7 @@ pnpm start
 
 ## 自我进化五件套
 
-| 功能 | 版本 | 用法 |
+| 功能 | 来源版本 | 用法 |
 | --- | --- | --- |
 | [工作区](packages/cortico-world-self-evolution) | 3.5.5 | 启用 `workspace`，指定一个独立工作目录，再开放文件编辑和命令执行 |
 | [副事件流](packages/cortico-world-peer-stream) | 3.5.3 | `peer-stream` 支持派单、接收回执和心跳超时提示 |
@@ -37,7 +39,7 @@ pnpm start
 | [经验反馈](packages/cortico-self-evo) | 3.5.2 | Coo 默认用 `shadow` 观察结果。选择 `active` 才会给后续请求加入临时建议，`off` 停用 |
 | [长期记忆](packages/cortico-self-mem) | 3.5.1 | Coo 在部署内写笔记和检索，默认关闭自主改写身份文档，不采集模型推理内容 |
 
-版本号表示各组件的来源。工作区、经验反馈和长期记忆含本地修订。 [Swarm CLI 3.5.1](packages/cortico-swarm-cli) 采用已核对的 npm 版本。[版本记录](tina/locks/series.json) 保存原始来源摘要。[Step 4/5](packages/cortico-world-step45-advisory) 会根据明确提供的统计生成只读改进建议。这里的学习指记忆和调用经验，不会训练模型权重。
+版本号表示各组件的来源。工作区、经验反馈和长期记忆含本地修订。 [Swarm CLI 3.5.1](packages/cortico-swarm-cli) 以已核对的 npm 包为基础。[版本记录](tina/locks/series.json) 保存原始来源摘要。[Step 4/5](packages/cortico-world-step45-advisory) 会根据明确提供的统计生成只读改进建议。这里的学习指记忆和调用经验，不会训练模型权重。
 
 `cortico-world-self-evolution` 包本身零外部运行时依赖、无内置遥测、无主动外连。通过 `workspace_run` 执行的 shell 命令与当前宿主账户具有相同的网络访问权限。
 
@@ -78,4 +80,4 @@ Tina Self Evolution is an independent desktop distribution based on Coopanion, w
 
 `cortico-world-self-evolution` has no external runtime dependencies, includes no built-in telemetry, and initiates no outbound connections. Shell commands run through `workspace_run` have the same network access as the current host account.
 
-The combined work is distributed under [GNU AGPL version 3](LICENSE). See [source and component notices](tina/UPSTREAM.md) for original authors, upstream commits and separately distributed assets.
+The combined work is distributed under [GNU AGPL version 3](LICENSE). Eligible changes in selected components have a [separate commercial option](LICENSING.md). See [source and component notices](tina/UPSTREAM.md) for original authors, upstream commits and separately distributed assets.

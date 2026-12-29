@@ -1,7 +1,7 @@
 {
   "name": "cortico-self-evo",
-  "version": "3.5.2",
-  "license": "MIT",
+  "version": "3.5.3-tina.0",
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "description": "零依赖 Cortico 自我进化程序记忆核心：SQLite WAL 反射与 Step 5 演进账本、<2ms 精度门控路由、Shell Gravity 检测、契约检查、反事实回放、Step 4 提案与跨模型脱敏审计。",
   "type": "module",
   "engines": {
@@ -51,7 +51,8 @@
     "src",
     "LICENSE",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSES"
   ],
   "scripts": {
     "test": "node --test \"test/**/*.test.mjs\"",

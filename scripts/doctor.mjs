@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Offline prerequisites and release provenance. Never opens an existing deployment. */
 import { spawnSync } from 'node:child_process';
+import { verifyLicenses } from './check-licensing.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,11 +35,17 @@ for (const path of ['vendor/cortico/src/core', 'vendor/cortico/LICENSE', 'tina/v
 }
 must(json('vendor/cortico/package.json').version === base.framework.version, 'Cortico version mismatch.');
 
+const licensed = verifyLicenses();
 const items = [...lock('series'), ...lock('community').components, base.mobileWorld, base.advisory, base.step5, base.fastCua];
 for (const item of items) {
   const dir = item.directory || 'packages/' + item.name;
   const manifest = json(dir, 'package.json');
-  must(manifest.name === item.name && manifest.version === item.version && manifest.license === item.license, 'Version or license mismatch in ' + dir);
+  const policy = licensed.get(dir);
+  // Source locks identify the imported release. The candidate carries a separate version and license.
+  const matches = policy
+    ? item.version === policy.previousVersion && item.license === 'MIT'
+    : manifest.version === item.version && manifest.license === item.license;
+  must(manifest.name === item.name && matches, 'Version or license mismatch in ' + dir);
   must(existsSync(file(dir, 'LICENSE')), 'Missing license in ' + dir);
   const entry = manifest.main;
   must(entry && existsSync(file(dir, entry)), 'Missing entry in ' + dir);
@@ -46,7 +53,7 @@ for (const item of items) {
     must(manifest.cortico.kind === 'world' && manifest.cortico.api === 6, 'Cortico World API mismatch in ' + dir);
     must(existsSync(file(dir, manifest.cortico.describe || 'describe.json')), 'Missing World description in ' + dir);
   }
-  report.packages.push(item.name + '@' + item.version);
+  report.packages.push(item.name + '@' + manifest.version);
 }
 for (const [name, spec] of Object.entries(current.dependencies)) {
   if (spec !== 'workspace:*') continue;
@@ -55,7 +62,8 @@ for (const [name, spec] of Object.entries(current.dependencies)) {
 }
 const adapter = 'packages/cortico-world-milkcoo-app/src/vendor/coodock-auth-adapter';
 for (const entry of json(adapter, 'UPSTREAM.json').files) {
-  for (const candidate of [file('packages', entry.source), file(adapter, entry.file)]) {
+  const original = entry.source === 'auth-adapter/LICENSE' ? 'auth-adapter/LICENSES/MIT.txt' : entry.source;
+  for (const candidate of [file('packages', original), file(adapter, entry.file)]) {
     must(digest(readFileSync(candidate)) === entry.sha256, 'CooDock adapter mismatch for ' + entry.file);
   }
 }

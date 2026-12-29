@@ -2,6 +2,10 @@
 
 Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者为 [rtmhjx](https://github.com/rtmhjx)。当前项目在 [GNU Affero General Public License 第 3 版](../LICENSE) 下发布。保留原作者的版权、附加许可及各组件的许可文件。修改记录可通过本项目 Git 历史查看。
 
+## 许可范围
+
+桌面整包保留 [AGPL-3.0-only](../LICENSE)。本页及 `tina/locks` 记录输入版本及其原许可。新组件的版本、授权起点和排除项见[许可范围](../LICENSING.md)和[组件清单](../licensing.json)。已发布的 MIT 版本保留原权利。
+
 ## 桌面和框架
 
 | 组件 | 本次来源 | 本仓处理 |
@@ -20,7 +24,7 @@ Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者�
 
 ## 移动端
 
-- [CooDock World](https://github.com/rtmhjx/cortico-world-milkcoo-app/tree/101fcaa3458da08a5125dd66fea2a8b664b14d2f) 采用 rtmhjx 的 0.6.0-beta.1，[MIT](../packages/cortico-world-milkcoo-app/LICENSE)。本项目补齐了配置默认值、FFAHub 域名及公开可运行的协议测试。保留 [auth-adapter](../packages/auth-adapter) 0.1.0-dev.1 和包内副本的来源校验。
+- [CooDock World](https://github.com/rtmhjx/cortico-world-milkcoo-app/tree/101fcaa3458da08a5125dd66fea2a8b664b14d2f) 采用 rtmhjx 的 0.6.0-beta.1，[MIT](../packages/cortico-world-milkcoo-app/LICENSES/MIT.txt)。本项目补齐了配置默认值、FFAHub 域名及公开可运行的协议测试。保留 [auth-adapter](../packages/auth-adapter) 0.1.0-dev.1 和包内副本的来源校验。
 - [Android Companion](../mobile/android) 0.6.0-beta.18（88）来自本机较新的客户端源码，独立应用 ID 为 `net.tina.selfevolution.coodock`。[iOS](../mobile/ios) 0.2.2 来自 CooDock 发布包内的源码归档。各客户端内的第三方组件遵循其原有许可。
 - [CooLink FFA](../mobile/coolink-ffa) 是单独的 Android 工程，0.1.0-beta.8（10009）。[逐文件清单](../mobile/coolink-ffa/sources.json) 记录来源与校验和。需要支持 Cortico Link v1 的宿主，当前桌面端使用 CooDock。
 - 上游通用 APK、IPA 和 ZIP 由用户选择下载。[CooDock 锁文件](locks/coodock.json) 记录原版 npm 包 SRI 及五个文件各自的字节数、SHA-256。恢复脚本不会替换内容异常的已有文件。个性化安装包可能携带设备连接信息，请留在设备所有者控制的目录。

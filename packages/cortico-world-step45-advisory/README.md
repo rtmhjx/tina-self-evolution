@@ -1,5 +1,7 @@
 # Step 4/5 · 改进建议
 
+**cortico-world-step45-advisory 0.1.0-tina.3** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-tina.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+
 这个 World 提供三个只读工具。它只处理明确传入的数据，不读取宿主的历史记录，也不会派单、改写提示词、更新模型或部署候选版本。默认关闭，宿主可用 `worlds.step45.enabled` 选择启用。
 
 | 工具 | 输入和结果 |
@@ -16,4 +18,4 @@
 
 返回 `reread-anchors`，提示重新读取文件、确认当前锚点。若连续三次发生同类错误，工具会建议 `stop-and-diagnose`。
 
-在包目录中执行 `node --test tests/step45.test.mjs` 运行离线测试。宿主采用 Cortico World API 6。项目保留原 MIT 许可。Tina 集成版在 2026-12-24 同步了工作区错误分类，增加对成功回执、隐私、空基线和大数值的处理。
+在包目录中执行 `node --test tests/step45.test.mjs` 运行离线测试。宿主采用 Cortico World API 6。Tina 集成版在 2026-12-24 同步了工作区错误分类，增加对成功回执、隐私、空基线和大数值的处理。

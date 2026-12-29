@@ -1,8 +1,8 @@
 {
   "name": "cortico-self-mem",
-  "version": "3.5.1",
+  "version": "3.5.2-tina.0",
   "description": "面向 AI Agent 的 Git 持久声明式记忆引擎：基于 Node.js 24 内置 SQLite WAL + FTS5、ref_edges 引用图谱、分节 CAS 小账本与常驻 SELF.md 画布演进。",
-  "license": "MIT",
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
@@ -32,7 +32,8 @@
     "src",
     "presets",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "LICENSES"
   ],
   "engines": {
     "node": ">=24.0.0"

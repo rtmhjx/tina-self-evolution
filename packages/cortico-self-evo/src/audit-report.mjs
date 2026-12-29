@@ -17,9 +17,9 @@ const PACKAGE_JSON_PATH = fileURLToPath(new URL('../package.json', import.meta.u
 function readPackageVersion() {
   try {
     const pkg = JSON.parse(readFileSync(PACKAGE_JSON_PATH, 'utf8'));
-    return pkg?.version || '3.5.2';
+    return pkg?.version || '3.5.3-tina.0';
   } catch {
-    return '3.5.2';
+    return '3.5.3-tina.0';
   }
 }
 

@@ -24,8 +24,10 @@ test('World vendored generic source matches standalone package byte-for-byte', (
   const manifest = JSON.parse(readFileSync(new URL('UPSTREAM.json', root), 'utf8'));
   for (const entry of manifest.files) {
     const actual = readFileSync(new URL(entry.file, root));
-    const original = readFileSync(new URL(`../../${entry.source}`, import.meta.url));
-    assert.deepEqual(actual, original);
+    // The embedded dev.1 copy keeps its MIT terms after the standalone package changed.
+    const source = entry.source === 'auth-adapter/LICENSE' ? 'auth-adapter/LICENSES/MIT.txt' : entry.source;
+    const original = readFileSync(new URL(`../../${source}`, import.meta.url));
+    assert.ok(actual.equals(original), entry.file + ' differs from the pinned source');
     assert.equal(createHash('sha256').update(actual).digest('hex'), entry.sha256);
   }
 });
