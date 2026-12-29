@@ -487,6 +487,11 @@ export interface OutputTap {
    * defaultExternalizes 判定；合并多个接收器时逐个按同一规则判定。
    */
   externalizes?(event: StreamEvent): boolean;
+  /**
+   * 这个接收器从不把输出说出去，等同 externalizes 恒为 false。本体不在 Core 进程里时 externalizes 问不到，
+   * 只看这一项：没写时按 defaultExternalizes 判定。
+   */
+  silent?: true;
   onRoundEnd?(): void;
   onAbort?(reason: string): void;
 }
@@ -783,6 +788,22 @@ export interface WorldHost {
    * 未接入此查询的宿主可省略。
    */
   llmStalls?(withinMs: number): Promise<number>;
+  /**
+   * 本 World 的工具或环境提示词变了，请 Core 重建前缀：重新读一遍 tools() 与 envPromptVars(),对话历史保留，
+   * 下一次请求的提示词缓存重建。当前这批处理完才做，同时到的请求合并成一次；做完时返回。
+   * 工具 handler 里不要等它返回：这批要等 handler 结束才算处理完。
+   * 未接入的宿主可省略。
+   */
+  refreshPrefix?(): Promise<void>;
+  /** 部署配置的语言,每次现读:给模型看的文字和没有请求语言时给人看的文字按它选。 */
+  language?(): Language;
+  /** 事件投递暂停着。 */
+  paused?(): boolean;
+  /**
+   * 这个 Core 的 HTTP 接口(docs/webui.md 的公开范围)在 World 所在的机器上怎么打开,每次请求都带上 `headers`。自己画管理界面的
+   * World 用它;WebUI 没开时为 null。
+   */
+  coreApi?(): { url: string; headers: Record<string, string> } | null;
   /** Persona 未实现、全局关闭或宿主未接入时为 undefined。 */
   cognition?: CognitionHost;
   log: Logger;
@@ -825,6 +846,8 @@ export interface WorldPanelDecl {
   description?: string;
   /** 允许经 HTTP GET 调用的方法；省略时本面板只接受 POST。 */
   getMethods?: readonly string[];
+  /** 挂进哪个插槽，使用 [a-z0-9-]；给了就没有自己的页签。`header` 是宿主在页头开的，其余由同页的面板开。 */
+  slot?: string;
 }
 
 /** 提示词模板占位符；WebUI 展示声明及当前展开值。 */
@@ -945,6 +968,22 @@ export interface RunPhase {
   retryAt?: string;
   /** 进入当前 state 的时刻(ISO,部署时区)。 */
   enteredAt: string;
+  /** 主循环最近一次模型请求失败了;从失败起到下一次成功之前的每个阶段都带。被新输入或关机取消的不算失败。 */
+  failure?: ModelFailure;
+}
+
+/** 主循环一次失败的模型请求。 */
+export interface ModelFailure {
+  /** 连续失败的次数,跨批累计,成功一次归零;进程重启后从头数。 */
+  count: number;
+  /** HTTP 状态;没连上或流内失败时为 0。 */
+  status: number;
+  /** 抛出的错误自己的消息,provider 补充的说明在这里。 */
+  message: string;
+  /** 上游回的正文,截到 500 字符;没有正文时缺省。 */
+  body?: string;
+  /** 最内层错误的消息(如 `getaddrinfo ENOTFOUND …`);错误没有 cause 时缺省。 */
+  cause?: string;
 }
 
 /** 一轮因回复截断而结束：模型服务回的 Response 是 incomplete,且没有要执行的工具调用。 */
@@ -1041,12 +1080,16 @@ export interface MemoryAssemblyContext {
 /**
  * 一个 World 的挂载或可见状态被装配层改变,启动期 `start()` 抛错(`start-failed`),或运行中读取它的
  * 环境段或 `tools()` 失败而被卸载(`failed`)。`label` 是 WebUI 显示名;`reason` 是原始错误文本,
- * `failed` 的带上出错的成员名。
+ * `failed` 的带上出错的成员名。Cortico 以后可能再加 kind,Persona 遇到不认识的忽略。
  */
 export type WorldLifecycleEvent =
   | { kind: 'mounted' | 'unmounted' | 'restarted'; id: string; label: string }
   | { kind: 'visibility'; id: string; label: string; visible: boolean }
-  | { kind: 'start-failed' | 'failed'; id: string; label: string; reason: string };
+  | { kind: 'start-failed' | 'failed'; id: string; label: string; reason: string }
+  /** 经 Cortico Link 挂着的 World,本体断开了:工具和环境段还在，调用会回失败。 */
+  | { kind: 'disconnected'; id: string; label: string }
+  /** 本体连回来了。replayed 是断开期间攒着、这次补发的事件条数,dropped 是没攒下的。 */
+  | { kind: 'reconnected'; id: string; label: string; replayed: number; dropped: number };
 
 /**
  * Persona 定义上下文内容、session 和 Memory 操作。Core 在生命周期边界调用可选钩子。
@@ -1267,10 +1310,6 @@ export interface CoreConfig {
   cancelRetryWaitOnProviderSwitch: boolean;
   /** provider 配置格式版本，保存配置时写入。 */
   providerSchemaVersion?: number;
-  context: {
-    /** 是否在请求中保留 provider 支持回传的历史推理内容；不改变已保存的 session。 */
-    keepPastThinking: boolean;
-  };
   batching: {
     /** debounce 批距末次事件到达的等待时间。 */
     quietGapMs: number;
@@ -1297,6 +1336,14 @@ export interface CoreConfig {
     password?: string;
     /** WebUI 配色方案 id；浏览器没有保存过选择时用它，认不出的 id 落到框架默认方案。 */
     theme: string;
+  };
+  /** 让别的设备经 Cortico Link 或 WebUI 接口连上来;缺省不开。 */
+  link?: {
+    enabled: boolean;
+    /** 给别的设备用的端口;那个端口上一律要配对得到的 token。 */
+    port?: number;
+    /** 监听地址;缺省所有网卡。 */
+    host?: string;
   };
   paths: {
     /** 相对部署目录或绝对路径；目录名由 Persona 指定。 */

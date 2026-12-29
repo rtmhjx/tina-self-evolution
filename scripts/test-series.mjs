@@ -7,6 +7,7 @@ for (const name of [
   check(name, 'packages/' + name, ['--test', '--test-concurrency=1', 'test/**/*.test.mjs']);
 }
 check('Step 4/5 advisory', 'packages/cortico-world-step45-advisory', ['--test', 'tests/step45.test.mjs']);
+check('Step 5 · paired replay', 'packages/cortico-world-step5-advisory', ['--test', 'tests/step5.test.mjs']);
 check('Workspace · description', 'packages/cortico-world-self-evolution', ['scripts/describe.mjs', '--check']);
 check('Hot Change · description', 'packages/cortico-world-hot-change', ['scripts/gen-describe.mjs', '--check']);
 check('Self Evo · lint', 'packages/cortico-self-evo', ['bin/self-evo.mjs', 'lint']);

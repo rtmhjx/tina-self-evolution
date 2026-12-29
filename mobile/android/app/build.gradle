@@ -11,8 +11,8 @@ android {
         applicationId 'net.tina.selfevolution.coodock'
         minSdk 26
         targetSdk 34
-        versionCode 87
-        versionName '0.6.0-beta.17'
+        versionCode 88
+        versionName '0.6.0-beta.18'
         buildConfigField 'boolean', 'PRIVATE_SELF_UPDATE', 'false'
         buildConfigField 'boolean', 'LOCAL_WORKBENCH', 'false'
         manifestPlaceholders.cooApplicationLabel = 'Tina · CooDock'

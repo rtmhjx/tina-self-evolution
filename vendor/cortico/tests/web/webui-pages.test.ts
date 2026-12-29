@@ -117,7 +117,7 @@ describe('manifest 组装', () => {
 
   it('单个 World 出一个 worlds: provider,panel id 原样进 manifest', async () => {
       const mod = new FakeWorld('demo', () => ({
-        panels: [ { id: 'gate', title: '接入门' }, { id: 'roster', title: '名单' }, { id: 'loose', title: 'loose' }],
+        panels: [ { id: 'gate', title: '接入门' }, { id: 'roster', title: '名单' }, { id: 'loose', title: 'loose', slot: 'header' }],
         promptDocs: [{ key: 'worlds.demo.envPrompt', title: '环境提示词', description: '环境提示词', path: 'C:\\private\\demo.md' }],
       }));
     const sources = deriveWebUiPageSources(facts({ demo: true }), { assembly: WorldAssembly.ofInstances([mod]) });
@@ -127,6 +127,7 @@ describe('manifest 组装', () => {
       expect(p?.kind).toBe('world');
       expect(p?.availability).toBe('active');
       expect(p?.panels?.map((x) => x.id)).toEqual(['gate', 'roster', 'loose']);
+      expect(p?.panels?.map((x) => x.slot)).toEqual([undefined, undefined, 'header']);
       // 标题是声明方自己给的,框架不改写
         expect(p?.panels?.map((x) => x.title)).toEqual(['接入门', '名单', 'loose']);
         expect(p?.prompts).toEqual([{ key: 'worlds.demo.envPrompt', title: '环境提示词', description: '环境提示词' }]);
@@ -621,6 +622,25 @@ describe('浏览器扩展资源', () => {
       const p = byId(await manifestOf(base), 'world:demo');
       expect(p?.client).toEqual({ js: '/assets/worlds/demo/client.js' });
     });
+  });
+
+  it('bot 声明 basedOn 时 Persona 页与 Memory 页用那个仓内 bot 的产物,自己有产物时用自己的', async () => {
+    const persona = { webUi: () => ({ panels: [{ id: 'p', title: 'P' }], memory: { panels: [{ id: 'm', title: 'M' }] } }) } as unknown as Persona;
+    const sources = (basedOn?: string) => deriveWebUiPageSources(facts(), { assembly: WorldAssembly.ofInstances([]), persona },
+      { id: 'derived', label: 'Derived', ...(basedOn ? { basedOn } : {}) });
+    const clients = async (webDistDir: string, basedOn?: string) => {
+      let got: unknown;
+      await withApp({ webUiPageSources: sources(basedOn), webDistDir }, async (base) => {
+        const m = await manifestOf(base);
+        got = [byId(m, 'persona:derived')?.client, byId(m, 'memory:derived')?.client];
+        expect(JSON.stringify(m)).not.toContain('assetsOf');
+      });
+      return got;
+    };
+    const base = { js: '/assets/providers/persona-cormini.js' }, own = { js: '/assets/providers/persona-derived.js' };
+    expect(await clients(distWith('based', { 'persona:cormini': base }), 'cormini')).toEqual([base, base]);
+    expect(await clients(distWith('based', { 'persona:cormini': base }))).toEqual([undefined, undefined]);
+    expect(await clients(distWith('both', { 'persona:cormini': base, 'persona:derived': own }), 'cormini')).toEqual([own, own]);
   });
 
   it('没构建过不是错误:provider 照常出现,只是没有 client', async () => {

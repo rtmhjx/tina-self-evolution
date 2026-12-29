@@ -306,12 +306,18 @@ function matchOldInWindow(original, lines, fileEol, oldString, newString, index,
   };
 }
 
+function checkNewField(edit, label) {
+  const key = ['newText', 'replacement', 'text'].find(k => typeof edit[k] === 'string');
+  if (key) throw new TypeError(label + ' uses "' + key + '". Rename it to "new".');
+}
+
 function resolveSingleEdit(original, lines, fileEol, edit, index, currentVersion, anchorWindow) {
   const e = edit ?? {};
   if (e.oldString !== undefined && e.old !== undefined) throw new TypeError(`edits[${index}] cannot pass both oldString and old`);
   if (e.newString !== undefined && e.new !== undefined) throw new TypeError(`edits[${index}] cannot pass both newString and new`);
   const rawOld = e.oldString !== undefined ? e.oldString : e.old;
   const newString = e.newString !== undefined ? e.newString : e.new;
+  if (newString === undefined) checkNewField(e, 'edits[' + index + ']');
   if (typeof newString !== 'string') throw new TypeError(`edits[${index}] requires string new`);
   if (rawOld !== undefined && typeof rawOld !== 'string') throw new TypeError(`edits[${index}].old must be a non-empty string`);
   const at = nonBlank(e.at);
@@ -375,12 +381,14 @@ function resolveSingleEdit(original, lines, fileEol, edit, index, currentVersion
 }
 
 /** Normalize single-edit or edits-array payload into an array of edit descriptors. */
-export function editList({ edits, at, oldString, old, newString, new: newAlias, startLine, endLine } = {}) {
+export function editList(args = {}) {
+  const { edits, at, oldString, old, newString, new: newAlias, startLine, endLine } = args;
   if (edits !== undefined) {
     if (Array.isArray(edits) && edits.length && [at, oldString, old, newString, newAlias, startLine, endLine].every(v => v === undefined)) return edits;
     throw new TypeError('provide a non-empty edits array (do not mix with top-level edit fields)');
   }
   const resolvedNew = newString !== undefined ? newString : newAlias;
+  if (resolvedNew === undefined) checkNewField(args, 'edit');
   if (oldString !== undefined && old !== undefined) throw new TypeError('cannot pass both oldString and old');
   if (newString !== undefined && newAlias !== undefined) throw new TypeError('cannot pass both newString and new');
   const rawOld = oldString !== undefined ? oldString : old;
@@ -401,10 +409,12 @@ export function buildContextPreview(text, ranges, maxBytesOrOpts = 700) {
   const withHash = opts.withHash ?? true;
   if (!(maxBytes > 0)) return '';
   const newLines = indexLines(text);
-  if (!newLines.length) return '(empty file)';
+  if (!newLines.length) return sliceUtf8Head('(empty file)', maxBytes);
+  const boundaries = new Set();
   const windows = ranges.map(r => {
     const sLine = r.startLine ?? lineNumberForOffset(newLines, r.newStart);
     const eLine = r.endLine ?? (r.newEnd > r.newStart ? lineNumberForOffset(newLines, r.newEnd - 1) : sLine);
+    for (const ln of [sLine, eLine]) boundaries.add(Math.min(newLines.length, Math.max(1, ln)));
     return { start: Math.max(1, sLine - 2), end: Math.min(newLines.length, eLine + 2) };
   }).sort((a, b) => a.start - b.start || a.end - b.end);
 
@@ -414,18 +424,36 @@ export function buildContextPreview(text, ranges, maxBytesOrOpts = 700) {
     if (windows[i].start <= prev.end + 2) prev.end = Math.max(prev.end, windows[i].end);
     else hunks.push({ ...windows[i] });
   }
-  const fullHunks = hunks.map(h => formatAnchoredLines(newLines, h.start, h.end, { withHash }).text);
-  const direct = fullHunks.join('\n...\n');
-  if (utf8ByteLength(direct) <= maxBytes) return direct;
+  // Stop formatting once the complete preview no longer fits.
+  const full = [];
+  let remaining = maxBytes;
+  for (const h of hunks) {
+    const part = formatAnchoredLines(newLines, h.start, h.end, { withHash, maxBytes: remaining });
+    if (part.truncated) break;
+    full.push(part.text);
+    remaining -= part.bytes + 5;
+  }
+  if (full.length === hunks.length) return full.join('\n...\n');
 
-  const maxVis = Math.max(1, Math.min(hunks.length, Math.floor((maxBytes + 5) / 80)));
-  const visible = hunks.slice(0, maxVis);
-  const more = hunks.length > maxVis ? `\n... (+${hunks.length - maxVis} more)` : '';
-  const avail = Math.max(0, maxBytes - (visible.length - 1) * 5 - utf8ByteLength(more));
-  const alloc = waterFill(fullHunks.slice(0, maxVis).map(utf8ByteLength), avail, 24);
-  const out = visible.map((h, i) => formatAnchoredLines(newLines, h.start, h.end, { maxBytes: alloc[i], withHash }).text).join('\n...\n') + more;
-  if (utf8ByteLength(out) <= maxBytes) return out;
-  return maxBytes <= 3 ? sliceUtf8Head(out, maxBytes) : `${sliceUtf8Head(out, maxBytes - 3)}...`;
+  // Overlapping context windows must retain each edit's own pair of anchors.
+  // Reserve prefixes before sharing the remaining bytes between line bodies.
+  const rows = [];
+  let space = maxBytes;
+  for (const ln of [...boundaries].sort((a, b) => a - b)) {
+    const line = newLines[ln - 1].text;
+    const prefix = withHash ? String(ln) + ':' + lineHash(line) + '|' : String(ln) + '|';
+    const gap = !rows.length ? '' : ln === rows.at(-1).ln + 1 ? '\n' : '\n...\n';
+    const cost = gap.length + prefix.length;
+    if (space < cost) break;
+    rows.push({ ln, gap, prefix, line });
+    space -= cost;
+  }
+  const more = rows.length < boundaries.size && space >= 4 ? '\n...' : '';
+  const alloc = waterFill(rows.map(r => utf8ByteLength(r.line)), space - more.length);
+  return rows.map(({ gap, prefix, line }, i) => {
+    const clip = utf8ByteLength(line) > alloc[i] && alloc[i] >= 3;
+    return gap + prefix + (clip ? sliceUtf8Head(line, alloc[i] - 3) + '…' : sliceUtf8Head(line, alloc[i]));
+  }).join('') + more;
 }
 
 /** Validate and atomically apply edits (at-anchor, line-range, and 3-level oldString). */

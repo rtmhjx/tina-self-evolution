@@ -1,5 +1,7 @@
 # cortico-self-evo
 
+**cortico-self-evo 3.5.3-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
+
 **Cortico Step 3/4/5 程序性肌肉核、离线消融裁判、进化账本与社区一键诊断器（Procedural Muscle Core, Ablation Auditor, Evolution Ledger & One-Shot Audit）** — 零第三方运行时依赖、跨平台（Linux / macOS / Windows，Node.js ≥ 24 + 内置 `node:sqlite`）的微反射卡存储、亚 2ms 精准门控三通道路由器（支持冷却窗口与会话硬预算）、Shell Gravity 识别器、契约门禁校验器、反事实影子回放、Step 4 离线提案器、Step 5 进化账本自动裁决/快照回滚、卡片边际效用消融裁判、跨模型换脑矩阵与默认脱敏全景诊断报告器（`self-evo audit`）。
 
 **Zero-dependency procedural memory, precision reflex runtime, offline Step 4 proposer, Step 5 evolution ledger, and one-shot privacy-redacted audit reporter for Cortico.** Built on Node.js ≥ 24 ESM and built-in `node:sqlite` (WAL mode), supporting Linux, macOS, and Windows (verified across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Node 24).

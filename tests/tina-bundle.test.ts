@@ -9,7 +9,7 @@ describe('Tina distribution', () => {
   it('loads the pinned definitions without a registry or an extension directory', async () => {
     const definitions = await tinaWorlds();
     expect(definitions.map(d => d.id)).toEqual([
-      'workspace', 'peer-stream', 'hot-change', 'step45', 'free-search', 'milkcoo-app', 'starpost', 'bloom',
+      'workspace', 'peer-stream', 'hot-change', 'step45', 'step5', 'fast-cua', 'free-search', 'milkcoo-app', 'starpost', 'bloom',
     ]);
     expect(new Set(definitions.map(d => d.id)).size).toBe(definitions.length);
     for (const { name } of TINA_WORLDS) expect(isBuiltinPackage(name)).toBe(true);

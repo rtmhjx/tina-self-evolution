@@ -1,5 +1,7 @@
 # cortico-swarm-cli
 
+**cortico-swarm-cli 3.5.2-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
+
 Zero-dependency, cross-platform (`linux` / `darwin` / `win32`) CLI scaffolder and process-tree manager for multi-stream Cortico swarms (`1 Flagship + 2 Workers + Self-Mem + Self-Evo`) on Node.js `>=24`.
 
 ## Security & Cost Guardrails by Default

@@ -483,7 +483,7 @@ if (cmd === 'lint') {
   process.exitCode = res.slaPass ? 0 : 1;
 } else {
   console.log([
-    'cortico-self-evo CLI (v3.5.2)',
+    'cortico-self-evo CLI (v3.5.3-tina.0)',
     '',
     'Commands:',
     '  lint    [--catalog <path>] [--extra-catalog <path>] [--contracts <path>] [--diagnostics <path>] [--json]',

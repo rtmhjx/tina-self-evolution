@@ -25,7 +25,7 @@ test('package.json & describe.json satisfy Cortico World API 6 manifest and live
   const describe = JSON.parse(readFileSync(resolve(PKG_DIR, 'describe.json'), 'utf8'));
 
   assert.equal(pkg.name, 'cortico-world-hot-change');
-  assert.equal(pkg.version, '0.1.6');
+  assert.equal(pkg.version, '0.1.7-tina.0');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.cortico.kind, 'world');
   assert.equal(pkg.cortico.api, 6);

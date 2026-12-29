@@ -1,7 +1,7 @@
 /** Core 默认配置与深合并工具。Persona 和 World 参数由各自声明，部署合并顺序见 src/deploy.ts。 */
 import type { CoreConfig } from './types.ts';
 import type { ConfigGroup } from './config-schema.ts';
-import type { Language } from './language.ts';
+import { LANGUAGES, type Language } from './language.ts';
 import { coreGroupText } from './strings.ts';
 import { SYSTEM_TIMEZONE } from './util.ts';
 
@@ -11,6 +11,9 @@ export const USAGE_RATES: Readonly<Record<string, number>> = {
 };
 /** USAGE_RATES 取的是这一天的中间价。 */
 export const USAGE_RATES_DATE = '2026-10-10';
+
+/** `language` 的下拉选项,每种语言用自己的名字写。 */
+export const LANGUAGE_OPTIONS = 'core.language';
 
 /** 按请求语言生成配置文案；各语言使用相同的结构与取值范围。 */
 export function coreConfigGroup(language: Language): ConfigGroup {
@@ -28,6 +31,14 @@ export function coreConfigGroup(language: Language): ConfigGroup {
           title: t.displayName.title,
           'x-hot': true,
           description: t.displayName.description,
+        },
+        language: {
+          type: 'string',
+          title: t.language.title,
+          enum: [...LANGUAGES],
+          'x-options': LANGUAGE_OPTIONS,
+          'x-hot': true,
+          description: t.language.description,
         },
         'batching.quietGapMs': {
           type: 'integer',
@@ -70,12 +81,6 @@ export function coreConfigGroup(language: Language): ConfigGroup {
           'x-suffix': t.maxBatchSize.suffix,
           'x-hot': true,
           description: t.maxBatchSize.description,
-        },
-        'context.keepPastThinking': {
-          type: 'boolean',
-          title: t.keepPastThinking.title,
-          'x-hot': true,
-          description: t.keepPastThinking.description,
         },
         cancelRetryWaitOnProviderSwitch: {
           type: 'boolean',
@@ -121,7 +126,6 @@ export const CORE_DEFAULTS = {
   web: { port: 7777, theme: 'mint' },
   paths: { memory: 'memory', data: 'data' },
   batching: { quietGapMs: 2500, minBatchAgeMs: 0, maxBatchAgeMs: 15000, maxBatchSize: 100 },
-  context: { keepPastThinking: true },
   logging: { file: 'debug' as const, stdout: 'info' as const, areas: '' },
 } as const;
 

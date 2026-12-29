@@ -60,7 +60,8 @@ cpSync(VENDOR, OUT, {
   },
 });
 // the staged tree is its own package: ESM, and the runtime dependencies resolve from the app root
-writeFileSync(join(OUT, 'package.json'), JSON.stringify({ name: 'cortico', private: true, type: 'module' }, null, 2));
+const framework = JSON.parse(readFileSync(join(VENDOR, 'package.json'), 'utf8')) as { version: string };
+writeFileSync(join(OUT, 'package.json'), JSON.stringify({ name: 'cortico', version: framework.version, private: true, type: 'module' }, null, 2));
 console.log(`staged Cortico ${Date.now() - t0} ms`);
 
 const { buildWeb } = await import(pathToFileURL(join(VENDOR, 'scripts', 'build-web.ts')).href) as { buildWeb(root: string): Promise<unknown> };

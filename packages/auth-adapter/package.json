@@ -1,9 +1,9 @@
 {
   "name": "@coodock/auth-adapter",
-  "version": "0.1.0-dev.1",
+  "version": "0.1.0-dev.2",
   "type": "module",
   "description": "Host-independent service sessions, replaceable identity drivers and short-lived device handoff.",
-  "license": "MIT",
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "engines": { "node": ">=20" },
   "main": "./src/index.mjs",
   "exports": {
@@ -13,6 +13,12 @@
     "./starpost": "./src/starpost-provider.mjs",
     "./host-login": "./src/host-login.mjs"
   },
-  "files": ["src", "android", "README.md", "LICENSE"],
+  "files": [
+    "src",
+    "android",
+    "README.md",
+    "LICENSE",
+    "LICENSES"
+  ],
   "scripts": { "test": "node --test test/*.test.mjs" }
 }

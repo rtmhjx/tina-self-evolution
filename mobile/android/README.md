@@ -1,6 +1,6 @@
 # Tina · CooDock Android
 
-这是手机端 Companion 0.6.0-beta.17（versionCode 87）的独立工程。它可以与原有 CooDock 并存，应用 ID 为 `net.tina.selfevolution.coodock`。本版本使用电脑上的 [CooDock World](../../packages/cortico-world-milkcoo-app)，不在手机中嵌入第二份 Cortico 或个人记忆库。
+这是手机端 Companion 0.6.0-beta.18（versionCode 88）的独立工程。它可以与原有 CooDock 并存，应用 ID 为 `net.tina.selfevolution.coodock`。本版本使用电脑上的 [CooDock World](../../packages/cortico-world-milkcoo-app)，不在手机中嵌入第二份 Cortico 或个人记忆库。
 
 ## 连接电脑
 
@@ -8,7 +8,7 @@
 2. 在手机「连接与同步」里设置通道地址与连接凭据。仅在自己的设备上传递个人配对材料，避免把连接配置、日志、个性化安装包或扫码信息提交到版本库。
 3. 检查手机与桌面消息双向同步，再按需开启摄像头、麦克风、通知、屏幕分享或悬浮窗。这些功能取决于设备权限。公网服务、星邮及 FFAHub 需要各自的账号和可用服务。
 
-主机和手机都使用 `tina-mobile/1`。此目录提供 v87 客户端源码。World 公版 0.6.0-beta.1 自带的通用安装模板仍是 beta.1，不会因源码更新而自动替换。主机未声明 `media_stream` 时，客户端通过 `/v1/media` 获取完整音频。桌面实时状态镜像和桌面读屏由主机能力决定。手机端没有启用私人 OTA、定位或本地工作台，匿名统计默认关闭。
+主机和手机都使用 `tina-mobile/1`。此目录提供 v88 客户端源码。World 公版 0.6.0-beta.1 自带的通用安装模板仍是 beta.1，不会因源码更新而自动替换。主机未声明 `media_stream` 时，客户端通过 `/v1/media` 获取完整音频。桌面实时状态镜像和桌面读屏由主机能力决定。手机端没有启用私人 OTA、定位或本地工作台，匿名统计默认关闭。
 
 ## 构建
 
@@ -36,4 +36,8 @@ JVM 测试覆盖语音播放与打断、流式音频回退、轮询间隔和息�
 
 2026-12-24 取自项目所有者的 CooDock 提交 `238badd5df0006c3ed90695e734f7f195b6ad4be`，提取 `coo-lite/android` 的主源码、公开版关闭定位和私有更新的实现、四个 JVM 测试，以及 Android 公共认证适配器。此副本使用独立应用 ID 和名称，保留主机连接方式，以公开 World 配套的离线手册替代内部版本，未打包内部地址配置、预设凭据、私有更新包或本地运行时。
 
-项目整体许可见 [仓库根目录](../../LICENSE)。保留 [认证适配器 MIT 许可](app/src/main/java/net/coodock/auth/LICENSE)、[星邮 MIT 许可](app/src/main/java/net/tina/mobile/starpost/LICENSE.starpost.txt) 及 [上游来源映射](app/src/main/java/net/tina/mobile/starpost/UPSTREAM-SOURCES.json)。映射中的 `adaptedSha256` 是原始移植时的记录，v87 包含后续变动。AndroidX、Compose、Kotlin 和二维码组件的说明见 [移动端手册](app/src/main/assets/guide.html)。
+项目整体许可见 [仓库根目录](../../LICENSE)。保留 [认证适配器 MIT 许可](app/src/main/java/net/coodock/auth/LICENSE)、[星邮 MIT 许可](app/src/main/java/net/tina/mobile/starpost/LICENSE.starpost.txt) 及 [上游来源映射](app/src/main/java/net/tina/mobile/starpost/UPSTREAM-SOURCES.json)。映射中的 `adaptedSha256` 是原始移植时的记录，v88 包含后续变动。AndroidX、Compose、Kotlin 和二维码组件的说明见 [移动端手册](app/src/main/assets/guide.html)。
+
+## 后续版本的许可
+
+此客户端快照沿用原有许可。后续版本中权属完整的新增代码适用[组件双授权政策](../../LICENSING.md)，首次采用时会标明具体版本及文件。第三方资源、认证库副本和历史安装包继续按各自条款使用。

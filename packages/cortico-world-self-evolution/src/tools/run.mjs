@@ -1,3 +1,4 @@
+import { invalidWaitError, failedTailHint, shellFailureAdvice } from '../io/run-hints.mjs';
 import { trimHeadTailBytes, waterFill } from '../algos/budget.mjs';
 import { sliceUtf8Head, utf8ByteLength } from '../algos/lines.mjs';
 import { resolvePath } from '../io/fsx.mjs';
@@ -34,7 +35,7 @@ function validateEnv(env) {
 function resolveWaitSec(wait, waitMs, fallbackSec = DEFAULT_WAIT_SEC) {
   if (wait !== undefined && waitMs !== undefined) throw new TypeError('pass either wait or waitMs, not both');
   if (wait !== undefined) {
-    if (typeof wait !== 'number' || !Number.isFinite(wait) || wait < 0 || wait > MAX_WAIT_SEC) throw new RangeError(`wait must be 0..${MAX_WAIT_SEC} seconds`);
+    if (typeof wait !== 'number' || !Number.isFinite(wait) || wait < 0 || wait > MAX_WAIT_SEC) throw invalidWaitError(wait, MAX_WAIT_SEC);
     return wait;
   }
   if (waitMs !== undefined) {
@@ -278,6 +279,8 @@ export async function workspaceRun(args = {}, ctx = {}) {
     const tag = `${sessLabel}running >${fmtSec(waitSec)}, will auto-wake on exit`;
     return [capAnchor(`RUN bg id=${res.id} pid=${res.pid} (${tag})`), `log: ${res.logPath}`, view.text].filter(Boolean).join('\n');
   }
+  const failure = { exitCode: res.code, output: view.text, script };
+  const hint = ok ? '' : failedTailHint(failure) || shellFailureAdvice(failure);
   const exitLabel = res.code ?? res.signal ?? 'null';
   const sessPart = res.session ? `session=${res.session}${res.newSession ? '(new)' : ''} ` : '';
   const extras = [
@@ -290,6 +293,7 @@ export async function workspaceRun(args = {}, ctx = {}) {
   ].filter(Boolean).join(', ');
   return [
     capAnchor(`RUN ${sessPart}exit=${exitLabel} (${extras})`),
+    hint,
     res.diagnostic ? `note: ${res.diagnostic}` : '',
     view.truncated || res.logLimitExceeded ? `log: ${res.logPath}` : '',
     view.text,

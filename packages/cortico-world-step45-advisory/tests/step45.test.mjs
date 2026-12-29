@@ -18,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 test('package manifest and describe.json match Cortico 0.3.0 world api=6', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.type, 'module');
-  assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.license, '(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)');
   assert.equal(pkg.cortico.kind, 'world');
   assert.equal(pkg.cortico.api, 6);
   assert.ok(pkg.keywords.includes('cortico-world'));
@@ -290,4 +290,17 @@ test('mounting sends no wake-up request to the host', async () => {
   await world.start({ pushEvent: async (_, opts) => { options = opts; } });
   assert.deepEqual(options, { deliver: false });
   await world.stop();
+});
+
+test('low volume observations cannot promote a candidate and confirmed success clears a stale error', () => {
+  const base = { taskId: 'fixture', digest: 'rev', topic: 'edit', baseCalls: 40, baseHits: 4,
+    baseFailures: 2, calls: 29, hours: 200, hits: 0, failures: 0, minCalls: 1 };
+  assert.equal(evaluateMeasure(base).phase, 'observe');
+  assert.equal(evaluateMeasure({ ...base, calls: 30, baseCalls: 29 }).phase, 'observe');
+  assert.equal(evaluateMeasure({ ...base, calls: 30 }).phase, 'request-review');
+  const advice = routeAdvice([{ tool: 'workspace_run', receipt: 'RUN exit=2\nSyntaxError' },
+    { tool: 'workspace_run', receipt: 'RUN exit=0\nexample SyntaxError' }]);
+  assert.equal(advice.lastFailureCategory, 'syntax');
+  assert.equal(advice.category, null);
+  assert.equal(advice.streak, 0);
 });

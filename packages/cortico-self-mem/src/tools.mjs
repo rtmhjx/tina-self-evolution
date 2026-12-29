@@ -25,6 +25,20 @@ const COMPACT_REFS_MAX = 3;
 const NOTE_REFS_SHOWN = 8;
 
 const invalid = (code, message) => Object.assign(new Error(message), { code });
+// Mirror mem_ledger (W-616): tolerate body/text slips when content is absent/blank,
+// while preserving explicit content: "" section deletion when section is provided.
+function resolveNoteContentArgs(args = {}, { hasSection = false, hasAppendText = false } = {}) {
+  if (hasAppendText) return { content: args.append, aliasField: null };
+  const hasContent = args.content !== undefined && args.content !== null && String(args.content).trim() !== '';
+  const explicitEmptySectionDelete = hasSection && typeof args.content === 'string' && args.content.trim() === '';
+  const aliasField = !hasContent && !explicitEmptySectionDelete
+    ? ['body', 'text'].find((k) => typeof args[k] === 'string' && args[k].trim() !== '') || null
+    : null;
+  return {
+    content: aliasField ? args[aliasField] : args.content,
+    aliasField,
+  };
+}
 /** Full-fidelity projection (`compact:false`): every field the core returned, minus bulky duplicates. */
 export function projectSearchHit(hit, { compact = true } = {}) {
   const base = typeof hit.snippet === 'string'
@@ -279,7 +293,12 @@ export function createSelfMemToolkit(mem, {
       tags: ['write', 'memory'],
       parameters: buildToolSchema('mem_note', { surface: 'v1' }),
       handler: async (args = {}) => {
-        const r = await mem.addNote({ ...args, kind: 'memo', agentId });
+        const hasSection = args.section !== undefined && args.section !== null && String(args.section).trim() !== '';
+        const { content, aliasField } = resolveNoteContentArgs(args, { hasSection });
+        const callArgs = aliasField
+          ? (() => { const { [aliasField]: _dropped, ...rest } = args; return { ...rest, content }; })()
+          : args;
+        const r = await mem.addNote({ ...callArgs, kind: 'memo', agentId });
         return dropEmpty({
           ok: true,
           ref: r.ref,
@@ -288,6 +307,7 @@ export function createSelfMemToolkit(mem, {
           horizon: r.horizon,
           status: r.status === 'normal' ? null : r.status,
           unverifiedRefs: r.unverifiedRefs,
+          note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
         });
       },
     },
@@ -744,7 +764,8 @@ export function createSelfMemToolkitV2(mem, {
           }
           const prev = id ? await loadExisting() : undefined;
           const mappedStatus = explicitStatus || prev?.bookmarkStatus || 'watching';
-          let finalContent = args.content;
+          const { content: resolvedContent, aliasField } = resolveNoteContentArgs(args, { hasAppendText });
+          let finalContent = resolvedContent;
           if (hasAppendText) {
             const prevBody = String(prev?.content || '').replace(/<!--\s*(?:tags|horizon|notebook|bookmark-status|promoted-to):\s*[^>]*-->/gi, '').trim();
             finalContent = prevBody ? `${prevBody}\n\n${args.append.trim()}` : args.append.trim();
@@ -764,11 +785,12 @@ export function createSelfMemToolkitV2(mem, {
             status: BOOKMARK_TO_TODO_STATUS[r.status] || r.status,
             rev: r.commitId,
             updated: r.previousRev ? true : null,
+            note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
           });
         }
         const horizon = mapKeepToHorizon(args.keep, args.horizon);
         const useAppend = hasAppendText || hasAppendBool;
-        const content = hasAppendText ? args.append : args.content;
+        const { content, aliasField } = resolveNoteContentArgs(args, { hasSection, hasAppendText });
         const r = await mem.addNote({
           noteId: id,
           title: args.title,
@@ -788,6 +810,7 @@ export function createSelfMemToolkitV2(mem, {
           horizon: r.horizon,
           status: r.status === 'normal' ? null : r.status,
           unverifiedRefs: r.unverifiedRefs,
+          note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
         });
       },
     },

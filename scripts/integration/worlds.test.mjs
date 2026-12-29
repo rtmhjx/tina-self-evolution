@@ -12,7 +12,7 @@ const { dryMountWorld, fakeWorldContext } = await import('../../vendor/cortico/s
 const { TINA_WORLDS } = await import('../../core/builtin-list.ts');
 const { tinaWorlds } = await import('../../core/tina-bundle.ts');
 
-test('API 6 · configuration keys, tools and panels match the eight registered Worlds', async t => {
+test('API 6 · configuration keys, tools and panels match the ten Tina Worlds', async t => {
   const scratch = mkdtempSync(join(tmpdir(), 'tina-world-'));
   t.after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 4 }));
   const calls = [];
@@ -22,7 +22,7 @@ test('API 6 · configuration keys, tools and panels match the eight registered W
   });
   const names = new Map();
   const definitions = await tinaWorlds();
-  assert.equal(definitions.length, 8);
+  assert.equal(definitions.length, 10);
   for (const { name, id } of TINA_WORLDS) await t.test(id, async () => {
     const def = definitions.find(d => d.id === id);
     const packageDir = join(root, 'packages', name);

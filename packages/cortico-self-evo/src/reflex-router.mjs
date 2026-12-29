@@ -241,6 +241,7 @@ export class ReflexRouter {
       role = null,
       userText = '',
       activeTools = [],
+      observedTools = [],
       allowedTools = null,
       lastTool = null,
       lastErrorCode = null,
@@ -291,6 +292,7 @@ export class ReflexRouter {
     const qTokens = userText ? segmentForFts(userText, { forQuery: true }) : [];
     const allowedSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
     const activeToolSet = new Set(activeTools);
+    const observedToolSet = new Set(observedTools);
     const smellSet = new Set(badSmells);
     const signalSet = new Set(Array.isArray(signals) ? signals : []);
     if (Number(shellGravityStreak) >= 2) signalSet.add('shell_gravity_streak');
@@ -368,12 +370,14 @@ export class ReflexRouter {
         }
       }
 
+      // Available schemas constrain routing. Only observed activity is evidence.
       let tTransition = 0;
       let pathGlobMatched = false;
       const rTools = r.triggers?.tools || [];
-      if (lastTool && rTools.includes(lastTool)) {
+      const observed = sg?.anyOfSignals?.some((signal) => signalSet.has(signal));
+      if (observed || (lastTool && rTools.includes(lastTool))) {
         tTransition = 0.85;
-      } else if (rTools.some((t) => activeToolSet.has(t))) {
+      } else if (rTools.some(t => observedToolSet.has(t))) {
         tTransition = 0.78;
       }
       if (normPaths.length) {
@@ -415,7 +419,7 @@ export class ReflexRouter {
           continue;
         }
         const errOk = Boolean(matchedError) && sg.allowError !== false;
-        const toolOk = Array.isArray(sg.anyOfTools) && sg.anyOfTools.some((t) => t === lastTool || activeToolSet.has(t));
+        const toolOk = Array.isArray(sg.anyOfTools) && sg.anyOfTools.some((t) => t === lastTool || observedToolSet.has(t));
         const sigOk = Array.isArray(sg.anyOfSignals) && sg.anyOfSignals.some((s) => signalSet.has(s));
         const globOk = Boolean(sg.allowPathGlob) && pathGlobMatched;
         if (!(errOk || toolOk || sigOk || globOk)) {

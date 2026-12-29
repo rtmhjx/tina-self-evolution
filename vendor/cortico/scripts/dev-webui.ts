@@ -1,3 +1,5 @@
+import { Pairing } from '../src/link/pairing.ts';
+import { LINK_VERSION } from '../src/link/protocol.ts';
 import { ProviderHub } from '../src/providers/webui/hub.ts';
 import { ProviderSettings } from '../src/providers/webui/settings.ts';
 import { ProviderRegistry } from '../src/providers/registry.ts';
@@ -12,6 +14,7 @@ import { functionCall, functionResult, message } from '../src/protocol/open-resp
  *   CORTICO_PORT=9000 npx tsx scripts/dev-webui.ts
  *   CORTICO_DEV_MINIMAL=1 npx tsx scripts/dev-webui.ts   → 只挂框架级那一套(见下方 MINIMAL)
  *   CORTICO_DEV_PASSWORD=xxx npx tsx scripts/dev-webui.ts → 带访问密码起,用来看登录页
+ * 设置的「其他设备」里生成的配对码能用:对同一地址 POST /api/link/pair,新设备就进列表。
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -43,6 +46,7 @@ import type { AgentAnnouncementState, BilibiliOverlayDesign, VideoQueueState } f
 import { PromptRevisionConflict, WebApp, type ExtensionComment, type ExtensionDescribe, type ExtensionInfo, type ExtensionRating, type ExtensionSearchHit, type MarketTag, type OwnedStoragePart, type ToolOwner, type WebAppMarketDeps } from '../src/web/server.ts';
 import { EXTENSION_API_VERSIONS, parseExtensionManifest } from '../src/extensions/manifest.ts';
 import { PREVIOUS_CONTRACT_VERSIONS } from '../src/extensions/previous-contract.ts';
+import { COMMENTS_PAGE_SIZE } from '../src/extensions/market.ts';
 import { pageIdFor } from '../src/web/shared/webui-protocol.ts';
 import { deriveWebUiPageSources, ioPageContribution } from '../src/bot.ts';
 import { WorldAssembly } from '../src/world.ts';
@@ -1224,6 +1228,36 @@ const devExtensions: ExtensionInfo[] = [
   { name: 'cortico-world-weather', spec: 'link:../cortico-world-weather', version: '0.0.1', kind: 'world', description: '本机开发中的天气播报 (dev 假数据)', webUiClient: false, loaded: false, state: 'pending-restart' },
 ];
 
+/**
+ * 其他设备的假数据:配对走真的 `Pairing`,远程端口只监听回环地址。手机带来的 World 连着,书房电脑带来的断着;
+ * 后者的包也在扩展市场的假命中里。
+ */
+const devPairing = new Pairing(join(tmpData, 'hubs.json'), nullLogger());
+const devPair = (app: string, version: string, device: string): string => {
+  const out = devPairing.redeem(devPairing.createCode().code, { id: app.toLowerCase(), name: app, version }, device);
+  if ('failed' in out) throw new Error(`假设备没有配对上: ${out.failed}`);
+  return out.hub.id;
+};
+const devLinked: Array<{ world: World; package: { name: string; version: string }; hub: string; connected: boolean }> = MINIMAL ? [] : [
+  { id: 'pocket', label: '随身手机', package: { name: 'cortico-world-pocket', version: '0.1.0' }, hub: devPair('示例手机 App', '0.1.0', '小米 17'), device: '小米 17', connected: true },
+  { id: 'matrix', label: 'Matrix 房间', package: { name: 'cortico-world-matrix', version: '0.7.1' }, hub: devPair('Cortico Hub', '0.3.0', '书房的电脑'), device: '书房的电脑', connected: false },
+].map(({ id, label, device, connected, ...rest }) => {
+  worldLabels[id] = label;
+  return {
+    ...rest, connected,
+    world: devFakeWorld(id, () => [], [
+      { label: '连接', state: connected ? 'online' : 'offline', hint: connected ? `在${device}上运行，经 Cortico Link 连接` : `${device}没有连接` },
+    ], [], [], `(dev) ${label}的环境提示词假数据。`, () => []),
+  };
+});
+if (!MINIMAL) devPair('Cortico WebUI', '', 'Win32');
+const devRemoteWorlds = (): World[] => [...devFakeWorlds, ...devLinked.map(({ world }) => world)];
+let devLinkEnabled = !MINIMAL;
+const devTakeOff = (keep: (entry: (typeof devLinked)[number]) => boolean): void => {
+  devLinked.splice(0, devLinked.length, ...devLinked.filter(keep));
+};
+const devLinkIcon = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f7d62"/><rect x="21" y="12" width="22" height="40" rx="4" fill="#fff"/></svg>');
+
 /** 启动后装上并加载的 World(dev):扩展页记为已加载,World 总览列为未激活。 */
 const devAddedWorlds: Array<{ id: string; label: string }> = [];
 
@@ -1320,15 +1354,14 @@ const devCatalog: Record<string, Partial<ExtensionSearchHit>> = {
     displayName: 'Discord', author: 'Acme Labs', icon: devSvg(64, 64, '#5865f2', 'D'),
     screenshots: [devSvg(320, 180, '#3b4252', '频道列表'), devSvg(320, 180, '#434c5e', '消息投递')],
     summary: { tools: 6, events: 9, toolTokens: 1820, envPromptTokens: 640 },
-    changelog: { versions: ['0.3.2', '0.3.1', '0.3.0'], url: 'https://github.com/acme/cortico-world-discord/blob/HEAD/CHANGELOG.md' },
   },
   'cortico-world-matrix': { displayName: 'Matrix', author: 'Kyoka', os: ['!darwin'], summary: { tools: 14, events: 2, toolTokens: 3150, envPromptTokens: 1420 } },
   'cortico-world-obs': { author: 'StreamKit', os: ['win32'], icon: devSvg(64, 64, '#302e31', 'OBS'), summary: { tools: 3, events: 0, toolTokens: 7230, envPromptTokens: 12600 } },
   'cortico-provider-example': { summary: { protocols: ['openai-chat'], auth: ['api-key', 'oauth'], input: ['text', 'image'], local: false } },
   'cortico-bot-example': { displayName: 'Example Bot', summary: { worlds: 3, memory: 'workspace' } },
 };
-/** packages/<包名>.json 里的自描述(已按语言取好)与更新日志正文。 */
-const devPackageFiles: Record<string, { describe?: ExtensionDescribe; changelog?: Record<string, string> }> = {
+/** 详情文件里的自描述(已按语言取好)与更新日志。 */
+const devPackageFiles: Record<string, { describe?: ExtensionDescribe; changelog?: Record<string, string>; changelogUrl?: string }> = {
   '@acme/cortico-world-discord': {
     describe: {
       tools: [
@@ -1347,6 +1380,7 @@ const devPackageFiles: Record<string, { describe?: ExtensionDescribe; changelog?
       '0.3.1': '- 新增 `discord_add_reaction`',
       '0.3.0': '### 语音\n\n- 可以加入与离开语音频道',
     },
+    changelogUrl: 'https://github.com/acme/cortico-world-discord/blob/HEAD/CHANGELOG.md',
   },
   'cortico-provider-example': {
     describe: { provider: { protocols: ['openai-chat'], auth: ['api-key', 'oauth'], local: false, input: ['text', 'image'] } },
@@ -1363,10 +1397,15 @@ const devMarket: WebAppMarketDeps = {
   mergePackage: async (name, detail) => {
     const info = await detail;
     const file = devPackageFiles[name];
-    return { ...info, ...(file?.describe && info.version === devSearchHits.find((h) => h.name === name)?.version ? { describe: file.describe } : {}), ...(file?.changelog ? { changelog: file.changelog } : {}) };
+    return {
+      ...info,
+      ...(file?.describe && info.version === devSearchHits.find((h) => h.name === name)?.version ? { describe: file.describe } : {}),
+      ...(file?.changelog ? { changelog: file.changelog } : {}),
+      ...(file?.changelogUrl ? { changelogUrl: file.changelogUrl } : {}),
+    };
   },
-  merge: async (search) => ({
-    hits: (await search).map((hit) => ({
+  list: async (_kind, npmSearch) => ({
+    hits: (await npmSearch()).map((hit) => ({
       ...hit,
       ...devCatalog[hit.name],
       tags: [...(hit.keywords ?? []).filter((k) => devMarketTags[k]), ...(hit.name === 'cortico-world-shell-sandbox' ? ['unsafe'] : []), ...(hit.name === 'cortico-world-weather' ? ['experimental'] : [])],
@@ -1377,8 +1416,13 @@ const devMarket: WebAppMarketDeps = {
     })),
     index: { tags: devMarketTags, newDays: 14 },
   }),
+  risk: async (name) => name === 'cortico-world-shell-sandbox'
+    ? { warnings: [{ id: 'unsafe', label: devMarketTags.unsafe!.label, hint: devMarketTags.unsafe!.hint }], note: '能运行任意命令。(dev 假数据)' }
+    : { warnings: [] },
+  feed: async () => ({ heroes: [], stories: [] }),
+  file: async () => null,
   blocked: () => undefined,
-  indexBase: () => ({ configured: devIndexBase, base: devIndexBase ?? 'https://raw.githubusercontent.com/Pal-AI-Lab/cortico-extensions/main' }),
+  indexBase: () => ({ configured: devIndexBase, base: devIndexBase ?? 'https://pal-ai-lab.github.io/cortico-extensions' }),
   setIndexBase: (url) => {
     const value = url.trim().replace(/\/+$/, '');
     if (value && !/^https?:\/\/\S+$/i.test(value)) throw new LocalizedError(() => `索引源要填 http:// 或 https:// 开头的地址,现在是 ${value} (dev)`, 400);
@@ -1398,8 +1442,8 @@ const devMarket: WebAppMarketDeps = {
   },
   comments: async (name, cursor) => {
     const all = devComments.get(name) ?? [];
-    const from = Number(cursor ?? 0);
-    return { comments: all.slice(from, from + 5), total: all.length, ...(from + 5 < all.length ? { next: String(from + 5) } : {}), ...(all.length ? { discussion: devRating(name).discussion } : {}) };
+    const from = Number(cursor ?? 0), end = from + COMMENTS_PAGE_SIZE;
+    return { comments: all.slice(from, end), total: all.length, pageSize: COMMENTS_PAGE_SIZE, ...(end < all.length ? { next: String(end) } : {}), ...(all.length ? { discussion: devRating(name).discussion } : {}) };
   },
   comment: async (name, body, replyTo) => {
     if (!devGithubLogin) throw devLoginRequired();
@@ -1427,7 +1471,7 @@ const app = new WebApp({
     latestEventCursor: store.latestCursor(),
     onboardingPending,
     memo: { residentCap: cfg.memo.residentCap, activeCap: cfg.memo.activeCap },
-    context: { maxTokens: cfg.context.maxTokens, softRatio: cfg.context.softRatio, keepPastThinking: cfg.context.keepPastThinking },
+    context: { maxTokens: cfg.context.maxTokens, softRatio: cfg.context.softRatio },
     displayName: devCfg.displayName,
     startedAt: '2026-07-19T09:00:00+08:00',
   }),
@@ -1450,7 +1494,7 @@ const app = new WebApp({
     },
   },
   // 通过 World 声明适配页面,invoke 使用假数据。
-  webUiPageSources: () => [...devWebUiPageSources(), ...devPersonaPageSources(), ...[...worlds, ...devFakeWorlds].map((m) => ({
+  webUiPageSources: () => [...devWebUiPageSources(), ...devPersonaPageSources(), ...[...worlds, ...devRemoteWorlds()].map((m) => ({
     id: pageIdFor('world', m.id),
     contribute: (language: Language) => {
       const c = ioPageContribution(m.id, worldLabels[m.id] ?? m.id, {
@@ -1470,7 +1514,7 @@ const app = new WebApp({
   }))],
   providers: devHub,
   worlds: async () => [
-    ...(await Promise.all([...worlds, ...devFakeWorlds].map(async (m) => {
+    ...(await Promise.all([...worlds, ...devRemoteWorlds()].map(async (m) => {
       const decl = m.webUi?.();
       return {
         id: m.id,
@@ -1640,10 +1684,38 @@ const app = new WebApp({
       const added = devAddedWorlds.findIndex((world) => world.id === p.worldId);
       if (added >= 0) devAddedWorlds.splice(added, 1);
       if (p.loaded) p.state = 'removed'; else devExtensions.splice(devExtensions.indexOf(p), 1);
-      return `已卸载 ${name}。重启进程后生效。(dev)`;
+      return `已卸载 ${name}。(dev)`;
     },
   },
   onboarding: { dismiss: () => { onboardingPending = false; } },
+  link: {
+    info: () => ({ id: 'dev', name: devCfg.displayName, link: LINK_VERSION, version: '0.0.0-dev', pairing: devPairing.open }),
+    pair: ({ code, app: from, device }) => {
+      const out = devPairing.redeem(code, from, device);
+      return 'failed' in out ? out : { token: out.token, hub: out.hub.id };
+    },
+    prove: (hub, nonce) => devPairing.prove(hub, nonce),
+    authorize: (token) => devPairing.authorize(token),
+    createCode: () => devPairing.createCode(),
+    cancelCode: () => devPairing.cancelCode(),
+    hubs: () => devPairing.hubs().map((hub) => {
+      const own = devLinked.filter((entry) => entry.hub === hub.id);
+      return { ...hub, worlds: own.map(({ world }) => world.id), connected: own.some(({ connected }) => connected) };
+    }),
+    removeHub: async (id) => { devPairing.remove(id); devTakeOff((entry) => entry.hub !== id); },
+    worlds: () => devLinked.map(({ world, package: pkg, connected, hub: id }) => {
+      const hub = devPairing.hubs().find((item) => item.id === id)!;
+      return { id: world.id, package: pkg, connected, hub: { id, app: hub.app.name, device: hub.device } };
+    }),
+    removeWorld: async (id) => devTakeOff((entry) => entry.world.id !== id),
+    pickPath: () => null,
+    icon: (id) => (id === 'pocket' ? { bytes: devLinkIcon, mime: 'image/svg+xml' } : null),
+    webUiAssets: () => [],
+    accept: (ws) => ws.close(),
+    settings: () => ({ enabled: devLinkEnabled, port: 0, host: '127.0.0.1' }),
+    setEnabled: (enabled) => { devLinkEnabled = enabled; },
+    listening: () => {},
+  },
 
   run: {
     pause: () => { paused = true; },
@@ -1690,5 +1762,6 @@ const app = new WebApp({
 
 const actual = await app.start(port);
 app.markReady();
+await app.startLink();
 console.log(`\n[dev-webui] 假数据面板已启动: http://127.0.0.1:${actual}/`);
 console.log('[dev-webui] Ctrl-C 退出。数据全是假的,不连真 API/core。\n');

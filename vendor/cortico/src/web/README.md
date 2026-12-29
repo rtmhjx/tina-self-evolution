@@ -14,10 +14,10 @@ WebUI 服务端、共享协议和浏览器代码。框架页面由 WebUI 实现�
 | `path-picker.ts` | 按平台调用本机路径选择器。 |
 | `shared/webui-protocol.ts` | 页面 id、manifest、路由常量与校验规则，供服务端和浏览器共用。 |
 | `shared/client-panel.ts` | 浏览器面板接口：`WebUiPanelContext`、`WebUi`、`WebUiPanel`。 |
-| `client/core/` | API、路由、生命周期、流连接、WebSocket 与语言设置。 |
+| `client/core/` | API、路由、生命周期、流连接、WebSocket、语言设置与 Cortico Link 状态的轮询(`link.ts`)。 |
 | `client/webui-pages/` | 页面宿主、面板加载器与上下文。 |
 | `client/features/` | 框架页面，每页实现 `FrameworkFeature`。 |
-| `client/ui/` | `WebUi` 组件与图标。 |
+| `client/ui/` | `WebUi` 组件、图标与二维码。 |
 | `client/shell/`、`client/theme/` | 页面框架与主题。 |
 | `public/` | `index.html` 与 Tailwind 入口。 |
 
@@ -84,9 +84,11 @@ upgrade 断开;登录态是 HttpOnly Cookie 里的无状态签名令牌(见 [web
 
 `WebUiPageHost` 渲染页面声明中的徽标、状态灯、配置组、提示词文档、存储项与面板；进入贡献页、保存配置、重启 World 以及面板调用 `ctx.refresh()` 之后重取 manifest，页头徽标就地更新。
 `WebUiPageLoader` 按页 id 查找 bundle，缓存成功的导入，校验默认导出的 `{ panels }`；缺少 `mount` 的面板显示错误。
+页面样式由 `useStyle()` 取回文本，经 `client/core/scope-css.ts` 包进 `@scope`，建成构造样式表，在那一页显示期间挂在文档上。
+扩展面板的根、页头插槽与 `ctx.ui` 打开的浮层带 `data-ext-page`，是样式的作用起点；扩展区域里宿主画的错误卡带 `data-host-view`，样式到它为止。
 卸载依次执行 abort、dispose、清空 root，并释放上下文登记的轮询、RAF、observer、监听器、请求和音频资源。
 
-`WebUi` 返回 DOM 节点，文本参数不作为 HTML 解析。面板通过 `signal` 管理资源。abort 会关闭关联的 toast、confirm、drawer 和 lightbox，
+`WebUi` 返回 DOM 节点，文本参数不作为 HTML 解析。面板通过 `signal` 管理资源。abort 会关闭关联的 toast、confirm、drawer、dialog 和 lightbox，
 待决 confirm 返回 `false`。
 
 ## 构建

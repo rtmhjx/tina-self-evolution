@@ -2,6 +2,7 @@
 /** Ordered, fail-fast verification. Build once. Keep test state out of the real deployment. */
 import { check, tsc, vitest } from './checks.mjs';
 check('Local packages and provenance', '.', ['scripts/doctor.mjs', '--require-electron']);
+check('Component licenses and package notices', '.', ['scripts/check-licensing.mjs', '--pack']);
 check('Stage Cortico, settings and built-ins', '.', ['--import', 'tsx', 'scripts/stage.ts'], { isolate: false });
 for (const project of ['tsconfig.json', 'tsconfig.web.json', 'tsconfig.worlds.json']) {
   check('TypeScript · ' + project, '.', [tsc, '-p', project, '--noEmit']);

@@ -1,4 +1,4 @@
-<!-- Owner: src/extensions.ts, src/bot.ts (extensionRuntimeState), src/world.ts (addDefinition, removeDefinition), src/extensions/manifest.ts, src/extensions/market.ts, src/extensions/describe.ts, src/extensions/describe-export.ts, scripts/extension-describe.ts, scripts/extension-check.ts, src/extensions/author-guide.ts -->
+<!-- Owner: src/extensions.ts, src/bot.ts (extensionRuntimeState), src/world.ts (addDefinition, removeDefinition), src/extensions/manifest.ts, src/framework-version.ts, src/extensions/runtime.ts, src/extensions/builtin-imports.ts, src/extensions/market.ts, src/extensions/describe.ts, src/extensions/describe-export.ts, scripts/extension-describe.ts, scripts/extension-check.ts, src/extensions/author-guide.ts -->
 
 # 扩展
 
@@ -46,7 +46,7 @@ World 已挂载,供应商被已配置的供应实例引用,bot 包是这份部�
 ### 装完即加载
 
 Node 的 ESM 模块缓存不替换已经 import 的代码,同一个包在一个进程里只加载一次。`POST /api/extensions/install` 在
-`pnpm add` 之后加载这次新进 dependencies 的包,条件是两条都满足:
+`pnpm add` 之后加载这次新进 dependencies 的包,条件是两条都满足(清单写了 `cortico.link` 的包不受这两条限制,重装和换版本也当场生效):
 
 - manifest 的 `kind` 是 `world`。provider 包和 bot 包重启进程后加载。
 - 本进程没加载过它:包名在本进程没有加载记录,且 `node_modules/<包>` 链到的真实目录没被本进程 import 过。
@@ -65,9 +65,10 @@ Node 的 ESM 模块缓存不替换已经 import 的代码,同一个包在一个�
 这份部署在用的 bot 包不能卸载。World 的卸载与它的激活、停用、重启按 ID 排队。装卸只在本进程内排队,
 同一个 `extensions/` 还被其他进程使用时,先停掉那些进程再卸载。
 
-World 卸载成功后从本进程的装配里撤下,配置组、配置候选值和页面一起消失,这份部署的 `worlds.<id>.enabled`
+卸载即生效,不用重启进程。World 卸载成功后从本进程的装配里撤下,配置组、配置候选值和页面一起消失,这份部署的 `worlds.<id>.enabled`
 写成 `false`,其他配置和 Memory 保留。包没删掉时 `enabled` 恢复原样,原来没有这个键就删掉。
 本进程卸载过的包重新装回后标为待重启,重启后手动激活。供应商在删包之前就从本进程撤下,见 [providers.md](providers.md)。
+`POST /api/extensions/uninstall` 回 `{ ok, result, restartRequired: false }`。
 
 `extensions/world-owners.json` 记录每个 World ID 由哪个包取得:加载成功且通过 ID 冲突检查时写入(启动时与装完即加载时),包后来导入失败也保留,
 卸载据此清掉那个 World 的 `enabled`。内建 World 的 ID 不记;另一个包取得同一 ID 时改记它。没有记录的包,
@@ -81,7 +82,7 @@ World 卸载成功后从本进程的装配里撤下,配置组、配置候选值�
 更新会向 `extensions/` 执行 `pnpm add`，重启进程后加载新版，不需要先卸载。
 详情的历史版本可安装 registry 中仍存在的任一版本，经 check 后 `pnpm add name@version`，重启后生效；配置与 Memory 不随包回退。
 包文档里每个历史版本按自己的 manifest 判断契约兼容(`history[].problems`),不兼容的版本不能装,原因写在那一行。
-契约不兼容的新版不能更新。
+契约不兼容的新版不能更新;要求更新的框架的新版见「写一个 World 扩展」的 `engines.cortico`。
 `link:` 本机扩展不查 npm；registry 查询失败的包显示错误，不算已是最新。连接失败和读正文时断线的错误里都带出错的主机和底层错误码
 (例如证书不符时的 `ERR_TLS_CERT_ALTNAME_INVALID`)。
 搜索、详情和检查更新用安装时的 registry:在 `extensions/` 里跑 `pnpm config get registry`,
@@ -101,45 +102,54 @@ WebUI 面板的 js、css 在加载扩展时读进内存，待重启期间页面�
 
 ## 市场的官方索引
 
-扩展市场的标签、徽标(认证、官方、新品)、喜欢 / 不喜欢、评论、图标、截图、能力摘要、自描述与更新日志来自官方索引仓
-[Pal-AI-Lab/cortico-extensions](https://github.com/Pal-AI-Lab/cortico-extensions),文件格式以那里的 DESIGN.md 为准。
-`src/extensions/market.ts` 读索引仓 main 上的 `index.json`、`catalog.json`、`packages/<包名>.json` 与评论快照,
-每个文件依次问两处:
+扩展市场的列表、标签、徽标(认证、官方、新品)、下载统计、评分、图标、截图、发现页的编辑内容、自描述、更新日志与评论快照
+来自官方索引仓 [Pal-AI-Lab/cortico-extensions](https://github.com/Pal-AI-Lab/cortico-extensions)。索引仓的 Action 把它们
+生成成一个静态站点部署到 GitHub Pages,格式以那里的 DESIGN.md「v2 数据分发」为准。`src/extensions/market.ts` 读
+`<源>/v2/` 下的文件,源默认是 `https://pal-ai-lab.github.io/cortico-extensions`:
 
-1. 索引源:默认 `https://raw.githubusercontent.com/Pal-AI-Lab/cortico-extensions/main`,扩展市场「索引源」配了地址时换成它。
-   配的地址要与 raw 同样的目录结构(`<地址>/index.json`、`<地址>/catalog.json`、`<地址>/packages/<包名>.json`)。3 秒没回算失败。
-2. GitHub contents API `https://api.github.com/repos/Pal-AI-Lab/cortico-extensions/contents/<路径>?ref=main`
-   (`Accept: application/vnd.github.raw`)。扩展市场登录了 GitHub 时带上 `github-token.json` 的令牌(每小时 5000 次),
-   没登录时不带(每个 IP 每小时 60 次)。5 秒没回算失败。
+- `pointer.json` 指向当前的一代(`g/<代>/`)与统计文件(`s/stats.<哈希>.json`)。每 5 分钟重读一次,带 `?t=<时间>` 绕过
+  Pages 的 CDN 缓存;代和统计都没变时什么都不再读,只有统计变了只读统计文件。
+- 换代时并行读这一代的 `list.json`(包)、`rules.json`(标签词表、类别、官方账号、认证、新品天数、拉黑、官方覆盖、粘住名单)、
+  `feed.json`(稿子、货架、布局)、统计文件与界面语言那份 `text.<zh|en>.json`(显示名与简介;简体中文读 `zh`,其余读 `en`),
+  另一种语言用到时再读。Pages 刚换代、旧代的文件已经删了(404)时重读一次指针。
+- 详情 `d/<包名>.<哈希>.json`、评论快照 `c/<包名>.<哈希>.json` 与媒体 `a/<哈希>.<扩展名>` 按内容哈希命名,读到后核对哈希,
+  对不上(镜像回了错误页、被截断)当作读取失败,不存。
+- 每个文件 8 秒没回算失败。JSON 在源那里连不上、超时、回 404 以外的非 2xx 或读不成时,改经 GitHub contents API 读索引仓
+  `market-data` 分支上的同一路径(`v2/…`,5 秒);指针是从那里读到的时候,这一代的其余 JSON 也先问它。contents API 不带令牌时
+  每个 IP 每小时 60 次,扩展市场登录了 GitHub 时带上令牌(每小时 5000 次)。媒体不在那条分支上,只从源读。
+  两处都失败时抛错,依次写出每一处的主机与原因。
 
-连不上、超时、回 404 以外的非 2xx(含额度用完时的 403 / 429)或正文不是 JSON 时问下一处;404 当作文件不存在,不再往下问。
-两处都失败时错误依次写出每一处的主机与原因。读到的内容在内存里留 5 分钟(raw 的 CDN 缓存也是 5 分钟);过了时长再读失败时
-继续用内存里那份。`GET /api/extensions/search` 的回应多一个 `index`
-(按界面语言取好的标签词表与 `newDays`),每条结果按索引补字段:
+读到的一代写进扩展目录的 `market/generation.json`,详情、评论快照与媒体存进 `market/files/`;`files/` 里 30 天没用过的
+在读到新数据后删掉(一个进程一天最多清一次)。缓存写不进去(磁盘满、目录只读)只记日志,这次读到的照常用。
+读不到时用本进程上次读到的,再用 `generation.json` 与 Cortico 目录下 `dist/market-snapshot.json` 里生成得晚的那份,拉黑照常
+生效,`index.stale` 是这次读取失败的原因,扩展市场提示内容可能已过期。手上有一代时,新数据 3 秒没读完就先用手上的,
+`index.stale` 写明还没读完,读完的供下一次用。`dist/market-snapshot.json` 由打包应用的一方在打包时用
+`scripts/market-snapshot.ts` 现取,从源码运行时没有这份。
+一代都没有时 `GET /api/extensions/search` 改列 npm 搜索的结果(没有标签与徽标),`index.error` 是原因,`npm` 为 true。
+
+`GET /api/extensions/search` 的回应多一个 `index`(按界面语言取好的标签词表 `tags` 与类别 `categories`、`newDays`、
+统计窗口 `window`),每条结果按市场数据补字段:
 
 - 拉黑的包与拉黑的发布者发的包不出现在结果里;已装的照常列出,`/api/extensions` 里那一条带 `blocked`(原因)。
-- `tags`:`catalog.json` 的 `declaredTags`(官方标注除外)、`keywords` 里的普通标签、粘住名单里的警示标签与官方
-  `addTags`,去掉官方 `removeTags`。
-- `official`:npm 维护者里有 `official.maintainers` 的账号,且 repository 在 `official.githubOwners` 名下。`certified` 来自
-  `certified`;`isNew` 按 `catalog.json` 的首次发布时间与 `newDays`;`note`、`supersededBy` 来自官方覆盖;`rating` 是
-  `catalog.json` 里 `discussion` 的票数与评论数。
-- `catalog.json` 的列表字段:`displayName`、`author`、`os`、`summary`(能力摘要)、`changelog`(写了更新说明的版本号与
-  完整更新日志地址);`maintainers` 在搜索端点没给时补上;`icon` 与 `screenshots` 换成索引源下的地址,浏览器直接从那里取图,
-  不经 contents API。显示名与简介按界面
-  语言取 `locales`:简体中文读 `zh`,繁体中文与其余语言读 `en`,没有时用顶层的。
-- `schema` 不是 1 的文件当作读不到。`index.json` 与 `catalog.json` 每次读到新的一份都写进扩展目录的 `market-index.json`、
-  `market-catalog.json`;读不到时先用本进程上次读到的,再用这两个文件,拉黑照常生效,`index.stale` 是这次读取失败的原因,
-  扩展市场提示内容可能已过期。`index.json` 一份都没有时 `index` 只有 `error`,结果原样返回;`catalog.json` 一份都没有时
-  结果不带它补的字段。
+- `tags`、`official`、`isNew`、`os`、`summary`(能力摘要)、`authors` 由 Action 算好;
+  `certified`、`note`、`supersededBy` 来自 `rules.json`;`downloads`(含榜单用的 `recent`、`previous`)与 `rating`
+  来自统计文件。
+- `icon`、`screenshots` 与发现页的图片换成 `GET /api/extensions/market-file?path=a/<哈希>.<扩展名>`:服务端先看缓存,
+  没有再问源;按内容命名,回 `Cache-Control: immutable`。
+
+`POST /api/extensions/check` 的回应带 `risk`(警示标签、官方说明、拉黑原因):在列表里的包用 Action 合好的标签,
+不在的(刚发布、还没扫到)按粘住名单与官方覆盖算。`GET /api/extensions/feed` 是扩展市场的编辑内容(头图、「正在发生」的稿子、
+发现页与各类别页的货架),文字按界面语言取好,不在上线时间里的稿子不给;认不出的块、货架与字段跳过,货架有 `fallback`(另一个货架)时换成它。
 
 扩展市场「索引源」读写扩展目录的 `market.json`(`{ "indexBase": "<地址>" }`),只收 http(s) 地址,末尾的 `/` 去掉,填空保存删掉
-这个文件;写入后内存里读到的索引文件作废,下次读改问新的源。镜像给出的拉黑名单、标签、徽标与评分由运营镜像的一方决定。
-接口是内部路由 `GET /api/extensions/index-base`(回 `{ configured, base }`:`configured` 是配的地址或 null,`base` 是先问的那一处)
-与 `POST /api/extensions/index-base`(体 `{ indexBase }`,回应同 GET)。
+这个文件;下次读改问新的源,缓存留着,新的源也读不到时照样用。镜像要有同样的 `v2/` 目录;它给出的拉黑名单、标签、徽标与评分
+由运营镜像的一方决定。接口是内部路由 `GET /api/extensions/index-base`(回 `{ configured, base }`:`configured` 是配的地址或
+null,`base` 是实际读的那一处)与 `POST /api/extensions/index-base`(体 `{ indexBase }`,回应同 GET)。
 
-`GET /api/extensions/package` 同时读 `packages/<包名>.json`(作用域包的 `/` 换成 `__`),合进 `changelog`(版本号 →
-更新说明正文)与 `describe`(包的自描述,`summary` 与事件 `description` 按上面的语言规则换成字符串,缺字段的工具、事件与提示词
-丢掉)。`describe` 与 `locales` 对应 Action 扫到的版本,详情是别的版本时不合。文件没有或读不到时详情不带这两项。
+`GET /api/extensions/package` 同时读这个包的详情文件,合进按界面语言取的显示名与简介、`describe`(包的自描述,`summary` 与
+事件 `description` 按上面的语言规则换成字符串,缺字段的工具、事件与提示词丢掉)、`changelog`(版本号 → 更新说明正文)与
+`changelogUrl`。显示名、简介与 `describe` 对应 Action 扫到的版本,详情是别的版本时只合更新日志。文件没有或读不到时详情原样返回。
+staged publishing 的占位版本(`0.0.0-stage`,npm 文档里带 `stub`)不进版本史与版本数,也不能按版本号取。
 
 包的简介按 Markdown 子集渲染:段落、标题、列表、代码、粗体、斜体与 http(s) 链接,原始 HTML 当文字。
 
@@ -154,7 +164,7 @@ WebUI 面板的 js、css 在加载扩展时读进内存，待重启期间页面�
 | `POST /api/extensions/github/login` | | `{ userCode, verificationUri, expiresIn, interval }`;服务端在后台等授权,登上后上一行有账号 |
 | `POST /api/extensions/github/logout` | | `{ ok: true }` |
 | `POST /api/extensions/vote` | `{ name, vote: "up" \| "down" \| null }` | `{ up, down, comments, discussion?, mine? }`,投完后的实时数 |
-| `GET /api/extensions/comments?name=&cursor=` | | `{ comments: [{ id, author, avatar?, body, createdAt, replies? }], total, next?, discussion? }` |
+| `GET /api/extensions/comments?name=&cursor=` | | `{ comments: [{ id, author, avatar?, body, createdAt, replies? }], total, pageSize, next?, discussion? }`,一共 `ceil(total / pageSize)` 页 |
 | `POST /api/extensions/comments` | `{ name, body, replyTo? }` | 新发的那条评论 |
 
 - 令牌存在扩展目录的 `github-token.json`(`.gitignore` 单列了这个文件名),不过期。退出只删这个文件,GitHub 上的授权由用户在
@@ -195,6 +205,27 @@ npm 市场里还没装的包都是默认头像。bot 包的 png 图标
 在 `pnpm start --new` 新建部署时复制成部署的 `avatar.png`,之后头像以部署里的那份为准。路径不合格时给出
 warning 并忽略。
 
+`engines.cortico` 可选,写最低框架版本,只认 `">=0.3.0"` 这一种写法,别的写法给出 warning 并忽略。本框架更旧时:安装前的检查拦下,
+已装的不加载,历史版本里那一行不能装,三处都写明要求的版本和现在的版本;检查更新改列本框架装得了的最新正式版,没有就不提示。
+预发布版按它的正式版号算,`0.3.0-beta.1` 满足 `>=0.3.0`。Cortico v0.2.22 及更早不认这个字段,照常提示更新。
+`check:extension` 用检出的框架版本核对。
+
+### 在自己的进程里跑
+
+World 包的清单写 `"link": "1.0"`(支持的 Cortico Link 版本),它的本体就跑在自己的进程里:装、换版本、卸载都不用重启 Core,
+也能装在另一台电脑的 Hub 上。`"secrets": ["DISCORD_TOKEN"]` 列出它经 `ctx.secret` 读的全部密钥名。
+
+```jsonc
+"cortico": { "kind": "world", "api": 6, "link": "1.0", "secrets": ["DISCORD_TOKEN"] }
+```
+
+代码要守的几条见 [worlds.md](worlds.md)「在自己的进程里跑」。另外两件和进程有关:
+
+- 装上之后框架会在子进程里导入一次包、造一个不启动的实例来读声明,所以构造函数里不能开端口、连网络。
+- 包只能在某些系统上跑时,在 package.json 里写 npm 的 `os` 字段。
+
+主版本与框架认得的不同时,包照旧加载进 Core 进程。
+
 以下字段可选,加载扩展不读它们:
 
 - `tags`:标签 id 的数组。词表、每个标签什么时候贴与级别规则见索引仓的 [TAGS.md](https://github.com/Pal-AI-Lab/cortico-extensions/blob/main/TAGS.md)。
@@ -227,8 +258,26 @@ export default { id: 'discord', label: 'Discord', defaults: () => ({ ... }), cre
 corepack pnpm add -D cortico
 ```
 
-npm 上的 `cortico` 装下来就是框架的 `src/`,没有入口,启动不了 bot。它的版本跟着框架走;
+npm 上的 `cortico` 装下来就是框架的 `src/` 与 `bots/cormini/`,没有入口,启动不了 bot。它的版本跟着框架走;
 按你写扩展时的版本钉住范围。仓库根的 `pnpm publish:package` 生成它。
+
+`src/` 下的路径都可以 import,没有公开入口清单;框架改到的文件写进发布说明,不另作兼容。常用的几处:
+
+| 要什么 | 从哪里 import |
+|---|---|
+| World、宿主与事件的类型,工具函数 | `cortico/world.ts`、`cortico/core/types.ts`、`cortico/core/util.ts` |
+| 异步读事件库与附件 | `cortico/core/host-async.ts` |
+| provider 的接口与基类 | `cortico/providers/base.ts` |
+| Responses 与 Chat 的客户端基类、模型目录 | `cortico/providers/transport/responses.ts`、`cortico/providers/transport/chat.ts` |
+| 端点编辑页的配置组与面板声明 | `cortico/providers/webui/config.ts`、`cortico/providers/webui/types.ts` |
+
+例外是内建的具体实现:`cortico/worlds/<id>/` 下的文件,以及 `cortico/providers/llamacpp/`、
+`cortico/providers/openai-responses-compat/` 下的文件。它们随框架改动或移走,有的发行版不带。用到的代码放进自己的包;
+只用到类型时写 `import type`。扩展包里的文件在运行时 import 了它们,扩展照常加载,运行日志记一条 warn,扩展页在这个扩展上
+列出文件和路径;`check:extension` 同样给警告,不判失败。
+
+发起 import 的文件属于哪个扩展包,看它所在目录往上最近一个带 `cortico` 块的 package.json。仓内 `bots/`、框架脚本和装配框架的
+宿主不属于扩展包。用相对路径或绝对路径 import 框架文件不经过模块钩子,看不到。
 
 WebUI 面板可选。自定义面板的 `src/webui/client.ts` 默认导出 `{ panels: { <id>: { mount(ctx) } } }`,
 用 esbuild 打成 `dist/webui.js`(+ `.css`),路径写进 manifest;浏览器侧对 `cortico/*` 只能
@@ -300,13 +349,24 @@ layout: [
 (`"main": "./index.ts"`),框架经 tsx 跑它。
 
 在部署的 `deployment.json` 中将 `bot` 设为包名即可引用。存在同名 `bots/<名>/` 时优先使用仓内版本。
+不用从头写 Persona 时可以继承 Cormini:`cortico/bots/cormini/` 下的文件都能引用。
+
+```ts
+import cormini, { type CorminiConfig } from 'cortico/bots/cormini/index.ts';
+import { Cormini } from 'cortico/bots/cormini/persona/persona.ts';
+```
+
+定义里写 `basedOn: 'cormini'`,包自己没有面板产物时 Persona 页与 Memory 页就用 Cormini 的面板;自己带了
+`webUiClient` 时只用自己的,页面声明的每个面板都要在里面。Cormini 的类与文件不承诺不变,改动写进发布说明。
+仓内别的 bot(`cortiv`、`corti-soulmate`)引用不到,import 时报错。
+
 一个进程只跑一个 bot,所以装了好几个 bot 包也只 import 被引用的那一个,其余在扩展市场上标
 「已装,本部署未用」。bot 的 `id` 不得与仓内 `bots/` 任一目录同名:WebUI 面板产物按
 `persona:<id>` 找,撞名会拿到仓内那份。
 
 `memoryName` 是 Memory 页的标题;缺省回落到 `persona.memory` 的类名,`check:extension` 对缺名的包给警告。
 
-包目录只读。`promptDocs` 里没给 `deploymentPath` 的模板在 WebUI 里能看不能存;要让部署者改,
+包目录只读。`promptDocs` 里没给 `deploymentPath` 的模板,文件在 Memory 目录或部署目录下的照常能存,在包里或框架里的在 WebUI 里能看不能存;要让部署者改,
 在声明里给出部署侧的覆盖路径(通常在 `loaded.rootDir` 下)。bot 要挂的 World 若也是扩展,
 在 `declares` 里声明 id 即可,没装时是灰卡。
 

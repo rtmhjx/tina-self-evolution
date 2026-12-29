@@ -6,6 +6,7 @@ check('Starpost · types', 'packages/cortico-world-starpost', [tsc, '-p', 'tscon
 check('Starpost · client and server', 'packages/cortico-world-starpost', [
   '--import', 'tsx', '--import', runtime, ...test, 'tests/*.test.mjs', 'tests/*.test.ts',
 ]);
+check('Fast CUA · local drivers and fixtures', 'packages/cortico-world-fast-cua', [...test, 'test/*.test.mjs']);
 check('CooDock · shared identity adapter', 'packages/auth-adapter', [...test, 'test/*.test.mjs']);
 check('CooDock · protocol fixtures', 'packages/cortico-world-milkcoo-app', [
   '--import', './test/fixtures/loopback-only.mjs', ...test, 'test/*.test.mjs',

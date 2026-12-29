@@ -1,4 +1,4 @@
-<!-- Owner: src/providers/base.ts, src/providers/webui/hub.ts, src/providers/hub-api.ts, src/providers/name.ts, src/providers/registry.ts, src/providers/webui/settings.ts, src/providers/webui/config.ts, src/providers/openai-responses-compat/config.ts, src/providers/openai-responses-compat/native.ts, src/providers/llamacpp/config.ts, src/providers/llamacpp/options.ts, src/providers/llamacpp/native.ts, src/providers/llamacpp/huggingface.ts, src/providers/transport/responses-input.ts, src/providers/transport/native-input.ts, src/providers/transport/attachment-fallback.ts, src/providers/transport/response-http.ts, src/providers/pricebook.ts, src/core/generation.ts (PriceSnapshot, priceUsage) -->
+<!-- Owner: src/providers/base.ts, src/providers/webui/hub.ts, src/providers/hub-api.ts, src/providers/name.ts, src/providers/origin.ts, src/providers/registry.ts, src/providers/webui/settings.ts, src/providers/webui/config.ts, src/providers/openai-responses-compat/config.ts, src/providers/transport/responses.ts, src/providers/llamacpp/config.ts, src/providers/llamacpp/options.ts, src/providers/llamacpp/native.ts, src/providers/llamacpp/huggingface.ts, src/providers/transport/responses-input.ts, src/providers/transport/native-input.ts, src/providers/transport/attachment-fallback.ts, src/providers/transport/response-http.ts, src/providers/pricebook.ts, src/core/generation.ts (PriceSnapshot, priceUsage) -->
 
 # Provider
 
@@ -40,6 +40,10 @@ provider 模块不预设任何模型名;端点
 当前部署的那一项。这个角标一次只显示一种状态,优先级依次是:有问题(端点不可用,或被另一个正在运行的部署使用;
 悬停显示原因,点开卡片)、草稿、当前、可设为当前。选了它但没在运行的部署不算问题,运行起来后才会显示。
 卡片悬停时出现复制和删除;新卡片排在最前,保存后卡片留在原来的位置。
+
+`.env` 里的密钥只发往存它时的地址。地址的协议、主机或端口变了,保存、「测试连接」「获取模型列表」和要连端点的面板都要带新密钥
+(`secretValue`),或带 `moveSecret: true` 沿用已存的(编辑页在 API Key 下面给出这个勾选),两样都没带回 409。复制端点时改了地址也一样。
+经配置接口或模块面板直接改地址会被拒绝,已存的密钥不动。进程环境里的密钥不受限制;改到 `.invalid` 结尾的地址不算,那里收不到请求。
 
 字段改动随手暂存在浏览器,切走再回来接着编,「放弃更改」丢掉暂存;保存时整条端点
 一次写入配置与密钥;暂存不进共享配置,API Key 不写入浏览器。保存带上读取时的 revision,配置或密钥
@@ -100,12 +104,11 @@ WebUI 保存的 `secret` 遵循环境变量名格式 `[A-Za-z_][A-Za-z0-9_]*`。
 `POST <baseUrl>/responses`,每次请求重放完整上下文。整条响应为 `completed` 时,没带 `status` 的
 `function_call` 项补成 `completed`;响应未完成时原样交给 Core,Core 不执行这些调用。历史推理按
 `options.reasoningReplay` 回传:
-`encrypted`(默认)只回 `encrypted_content`,且只回来源实例、模块、兼容域与模型均匹配的项,受
-`keepPastThinking` 控制;`plaintext` 把推理文字以 `reasoning_text` 回传、不带签名块(没有文字只有签名块的项按 `encrypted` 的来源规则),最后一条 user 消息之后的
-那一轮不受 `keepPastThinking` 约束,没有记录来源的工具调用前补一项合成推理(`options.sendSyntheticReasoning`
+`encrypted`(默认)只回 `encrypted_content`,且只回来源实例、模块、兼容域与模型均匹配的项;`plaintext` 把推理文字以 `reasoning_text` 回传、不带签名块(没有文字只有签名块的项按 `encrypted` 的来源规则),没有记录来源的工具调用前补一项合成推理(`options.sendSyntheticReasoning`
 为 false 时不补;探测的明文一侧始终补)。签名块要靠
 `include` 取回,所以只有 `encrypted` 形态的请求带 `include: ['reasoning.encrypted_content']`;
-不认 `include` 的端点因此只在这一形态上会拒收整条请求。项的 `id` 是签发它的服务端的资源 id:来源实例、
+不认 `include` 的端点因此只在这一形态上会拒收整条请求。端点哪种推理都不收回时,用 `encrypted` 并把
+`options.extraBody` 写成 `{ "include": [] }`:拿不到签名块,之后的请求就不带推理。项的 `id` 是签发它的服务端的资源 id:来源实例、
 模块或兼容域与本次请求不同的 message、function_call、function_call_output 出线时不带 `id`,
 `call_id` 照带;同一来源和没有记录来源的项(Core 合成的 `msg_` / `fc_` / `fco_`)保留 `id`。function_call 的 `name`
 是模型写出的字符串，其中 `[a-zA-Z0-9_.-]` 以外的字符出线时换成 `_`(端点遇到一个不收的字符就拒收整条请求);
@@ -127,8 +130,7 @@ session 记录不改，调用执行没有仍由回执说明。模块的 `detect`
 ## 内建 llamacpp
 
 `POST <baseUrl>/chat/completions`,思维链是模板开关(`chat_template_kwargs.enable_thinking`),
-回执里的 `reasoning_content` 归一成推理项,历史里的随每次请求照原样发回;
-`keepPastThinking` 关时只留合成开头那一条,思维链关时一条不带。两种用法由 `options.runtime` 有无
+回执里的 `reasoning_content` 归一成推理项,历史里的随每次请求照原样发回,思维链关时一条不带。两种用法由 `options.runtime` 有无
 决定:
 
 - **外部**:连接独立运行的 llama-server。通过 `/health` 检查状态、`/props?model=`

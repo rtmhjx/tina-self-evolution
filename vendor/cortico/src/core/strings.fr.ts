@@ -3,6 +3,10 @@ import type { coreGroupEn, validationEn } from './strings.ts';
 export const coreGroupText: Partial<typeof coreGroupEn> = {
   title: 'Regroupement des événements, raisonnement et journalisation',
   description: '',
+  language: {
+    title: 'Langue',
+    description: 'Langue par défaut de la WebUI ; les World choisissent aussi d\'après elle le texte lu par le modèle. Une langue choisie dans un navigateur y est prioritaire.',
+  },
   displayName: {
     title: 'Nom affiché',
     description: "Utilisé pour le titre de la WebUI et comme nom d'expéditeur des messages envoyés par le bot. La WebUI l'applique immédiatement ; un World monté le fait au redémarrage de ce World.",
@@ -23,10 +27,6 @@ export const coreGroupText: Partial<typeof coreGroupEn> = {
     title: 'Taille maximale du lot',
     suffix: 'éléments',
     description: 'Livrer lorsque les événements externes et les candidats atteignent ce nombre ; les éléments à rendu différé et piggyback ne sont pas comptés.',
-  },
-  keepPastThinking: {
-    title: 'Conserver le raisonnement passé',
-    description: "Autoriser le fournisseur à renvoyer le raisonnement passé compatible. Désactivé, les requêtes omettent le raisonnement passé. Les sessions enregistrées ne changent pas.",
   },
   cancelRetryWaitOnProviderSwitch: {
     title: "Mettre fin à l'attente de nouvel essai au changement de fournisseur",

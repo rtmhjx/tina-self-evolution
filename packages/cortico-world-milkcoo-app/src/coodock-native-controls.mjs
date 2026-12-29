@@ -7,6 +7,8 @@ const routes = new Map([
   ['/v1/console-input', ['POST']], ['/v1/desktop/public', ['POST']],
   ['/v1/pet/prefs', ['POST']], ['/v1/camera/session', ['POST', 'DELETE']],
   ['/v1/camera/control', ['GET', 'POST']], ['/v1/camera/frame', ['POST']], ['/v1/screen', ['POST', 'DELETE']],
+  ['/v1/presets', ['GET']], ['/v1/presets/preview', ['POST']],
+  ['/v1/presets/apply', ['POST']], ['/v1/presets/rollback', ['POST']],
 ]);
 export const NATIVE_FRAME_LIMIT = 1024 * 1024;
 export const isNativeControlPath = path => routes.has(path);
@@ -113,6 +115,13 @@ export function nativeControlOperation(method, path, body) {
   } else if (url.pathname === '/v1/model') {
     if (!only(body, ['provider', 'model', 'effort', 'revision']) || !text(body.provider, 128) || !text(body.model, 200) ||
         !text(body.revision, 256) || !['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(body.effort)) deny();
+  } else if (url.pathname === '/v1/presets/preview') {
+    if (!only(body, ['id']) || !id(body.id)) deny();
+  } else if (url.pathname === '/v1/presets/apply') {
+    if (!only(body, ['id', 'dryRun']) || !id(body.id) ||
+        body.dryRun !== undefined && typeof body.dryRun !== 'boolean') deny();
+  } else if (url.pathname === '/v1/presets/rollback') {
+    if (!only(body, []) || Object.keys(body).length) deny();
   } else {
     if (!only(body, ['device_id', 'session_id', 'quality', 'interval_sec', 'adaptive', 'proactive']) || !id(body.device_id) || !id(body.session_id)) deny();
     settings(body);

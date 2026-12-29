@@ -2,21 +2,30 @@
 
 Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者为 [rtmhjx](https://github.com/rtmhjx)。当前项目在 [GNU Affero General Public License 第 3 版](../LICENSE) 下发布。保留原作者的版权、附加许可及各组件的许可文件。修改记录可通过本项目 Git 历史查看。
 
+## 许可范围
+
+桌面整包保留 [AGPL-3.0-only](../LICENSE)。本页及 `tina/locks` 记录输入版本及其原许可。新组件的版本、授权起点和排除项见[许可范围](../LICENSING.md)和[组件清单](../licensing.json)。已发布的 MIT 版本保留原权利。
+
 ## 桌面和框架
 
 | 组件 | 本次来源 | 本仓处理 |
 | --- | --- | --- |
 | [Coopanion](https://github.com/Pal-AI-Lab/Coopanion/tree/d24a554b89ce1a5509cc1782e1e059a7ceadc67a) | Pal-AI-Lab，v0.2.30，AGPL-3.0-or-later | 派生桌面端、设置、Coo Persona、提供商和桌宠。独立应用 ID、数据目录、源码入口，默认关闭统计和自动更新 |
-| [Cortico](https://github.com/Pal-AI-Lab/Cortico/tree/70d4be946119ba896eead05bf225c64e4948c9f6) | Pal-AI-Lab，0.2.22，[MIT](../vendor/cortico/LICENSE) | 按桌面版固定的提交完整纳入 [vendor/cortico](../vendor/cortico)，无需初始化子模块 |
+| [Cortico](https://github.com/Pal-AI-Lab/Cortico/tree/7fc77528646fadf6638d1d64d8d0c901da30faf1) | Pal-AI-Lab，0.3.0-beta.0，[MIT](../vendor/cortico/LICENSE) | 按官方 dev/0.3.0 分支固定提交完整纳入 [vendor/cortico](../vendor/cortico)，无需初始化子模块 |
 | [自我进化系列](https://github.com/rtmhjx/cortico-world-self-evolution) | rtmhjx，MIT，见[逐包版本与摘要](locks/series.json) | 五件套和 Swarm CLI 在本地工作区加载，保留各包自己的许可。Tina 扩展了记忆检索索引和令牌隔离、派单、回执及退出逻辑 |
-| [Step 4/5](../packages/cortico-world-step45-advisory) | rtmhjx 本地候选，MIT | 适配为 0.1.0-tina.1，可在 API 6 启动、挂载及卸载 |
+| [Step 4/5](../packages/cortico-world-step45-advisory) | rtmhjx 本地候选，MIT | 0.1.0-tina.2 集成 W848 的回执分类和最低样本量，保留原工具名 |
+| [Coo Provider](https://github.com/Pal-AI-Lab/Coopanion/tree/fdde74038cec0f08992e8eefea76af32373ee3d9/packages/cortico-provider-coo) | 官方 dev/0.3.0 | 同步 Responses 传输层接口，桌面仍从原派生版装配 |
+| [Fast CUA](../packages/cortico-world-fast-cua) | 0.1.8，MIT | W1138 与 W1151，适配独立凭据和可移植路径 |
+| [Step 5](../packages/cortico-world-step5-advisory) | W849 0.1.0-beta.2，MIT | 新增按需开启的离线回放 World |
 
 上游桌宠的 [第三方声明](../packages/cortico-world-desktop-pet/THIRD_PARTY_NOTICES.md) 列出语音、识别模型、词典、原生组件与形象包的各自条款。大肥鱼和哈基米的贴图在上游 AGPL 范围之外。此仓沿用 Coo，在导入历史时排除了这两组贴图及其旧目录，保留 552 个来源提交，因路径过滤而重新生成了部分提交 ID。测试夹具只保留程序和描述数据。用于核对原始版本的提交 ID 与派生父提交分别见 [base.json](locks/base.json)。上游关于 Steamworks 的额外许可随[上游许可原文](licenses/Coopanion.txt)保留，本项目不发布 Steam 客户端。原版 [CLA](https://github.com/Pal-AI-Lab/Coopanion/blob/d24a554b89ce1a5509cc1782e1e059a7ceadc67a/CLA.md) 适用于向原项目贡献。
 
+原始包的摘要描述输入版本。本分支移植 W1125、W1146、W1152、W1153 的编辑和运行提示，W1148 的笔记字段兼容，以及 W723、W1148 和 W853 的手机端改动。变更范围以 Git 差异为准。
+
 ## 移动端
 
-- [CooDock World](https://github.com/rtmhjx/cortico-world-milkcoo-app/tree/101fcaa3458da08a5125dd66fea2a8b664b14d2f) 采用 rtmhjx 的 0.6.0-beta.1，[MIT](../packages/cortico-world-milkcoo-app/LICENSE)。本项目补齐了配置默认值、FFAHub 域名及公开可运行的协议测试。保留 [auth-adapter](../packages/auth-adapter) 0.1.0-dev.1 和包内副本的来源校验。
-- [Android Companion](../mobile/android) 0.6.0-beta.17（87）来自本机较新的客户端源码，独立应用 ID 为 `net.tina.selfevolution.coodock`。[iOS](../mobile/ios) 0.2.2 来自 CooDock 发布包内的源码归档。各客户端内的第三方组件遵循其原有许可。
+- [CooDock World](https://github.com/rtmhjx/cortico-world-milkcoo-app/tree/101fcaa3458da08a5125dd66fea2a8b664b14d2f) 采用 rtmhjx 的 0.6.0-beta.1，[MIT](../packages/cortico-world-milkcoo-app/LICENSES/MIT.txt)。本项目补齐了配置默认值、FFAHub 域名及公开可运行的协议测试。保留 [auth-adapter](../packages/auth-adapter) 0.1.0-dev.1 和包内副本的来源校验。
+- [Android Companion](../mobile/android) 0.6.0-beta.18（88）来自本机较新的客户端源码，独立应用 ID 为 `net.tina.selfevolution.coodock`。[iOS](../mobile/ios) 0.2.2 来自 CooDock 发布包内的源码归档。各客户端内的第三方组件遵循其原有许可。
 - [CooLink FFA](../mobile/coolink-ffa) 是单独的 Android 工程，0.1.0-beta.8（10009）。[逐文件清单](../mobile/coolink-ffa/sources.json) 记录来源与校验和。需要支持 Cortico Link v1 的宿主，当前桌面端使用 CooDock。
 - 上游通用 APK、IPA 和 ZIP 由用户选择下载。[CooDock 锁文件](locks/coodock.json) 记录原版 npm 包 SRI 及五个文件各自的字节数、SHA-256。恢复脚本不会替换内容异常的已有文件。个性化安装包可能携带设备连接信息，请留在设备所有者控制的目录。
 

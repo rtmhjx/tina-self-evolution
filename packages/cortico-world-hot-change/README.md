@@ -1,4 +1,6 @@
-# World扩展自由热加载（cortico-world-hot-change v0.1.6）
+# World扩展自由热加载（cortico-world-hot-change v0.1.7-tina.0）
+
+**cortico-world-hot-change 0.1.7-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.6 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
 
 **Hot World Change**：面向 Cortico World API 6 的 World 扩展自由热加载与空闲自动卸载桥。
 
@@ -7,7 +9,7 @@
 - **独立 per-World TTL**：支持全局默认空闲超时（默认 120 秒）与每个动态 World 独立的空闲超时（`ttlMs`）。
 - **零重启热重读**：WebUI 保存或磁盘修改 `hot-change-rules.json` 后自动差量同步，无需重启 Cortico。
 - **自动扫描已装 World**：自动发现宿主 `extensions/` 下已安装的 API 6 World 扩展、工具清单与提示词文件。
-- **零改内核、MIT 零依赖、跨平台原生支持**：纯 API 6 扩展实现，零运行时第三方依赖，原生支持 Linux / macOS / Windows（Node.js ≥ 24）。
+- **零改内核、零依赖、跨平台原生支持**：纯 API 6 扩展实现，零运行时第三方依赖，原生支持 Linux / macOS / Windows（Node.js ≥ 24）。
 
 Cortico 顶层只需常驻一个 `world_hot_change` 工具；低频或重型外部 World 平时不占顶层工具表，模型需要时按需拉起独立子进程，用完主动卸载或按空闲时长自动回收，保护大模型 KV Cache 前缀命中。
 
@@ -131,7 +133,7 @@ npm test
 npm pack --dry-run
 ```
 
-[MIT License](./LICENSE)
+[许可范围](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)
 
 ## 扩展市场阅览（0.1.5）
 

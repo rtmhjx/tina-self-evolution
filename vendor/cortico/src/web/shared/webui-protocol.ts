@@ -249,6 +249,8 @@ export interface WebUiPanelDecl {
   /**
    * 挂进同页某块面板开出的插槽，值是那块面板的插槽名。带 slot 的面板没有自己的页签，
    * 由宿主面板调 `ctx.mountSlot` 挂进去，同一插槽的多块按声明顺序排列。
+   * `header` 是宿主的插槽：标题行右侧、外链与宿主按钮之后，和标题行一样高，最多占一半宽，超出的裁掉。
+   * 同一页换页签时面板留着，离开这一页时卸载；挂不上时槽位留空。
    * 数据面照旧按自己的 panel id 分派。
    */
   slot?: string;
@@ -321,6 +323,8 @@ export interface WebUiPageContribution {
   prefixDrifted?: boolean;
   /** 运行中出现、不在定义自描述里的工具名与事件 type;照常生效。没有时省略。 */
   undeclared?: WebUiUndeclared;
+  /** 本页没有自己的面板产物时,用这个页 id 的产物。只在服务端用,不进 manifest。 */
+  assetsOf?: string;
 }
 
 export interface WebUiUndeclared {

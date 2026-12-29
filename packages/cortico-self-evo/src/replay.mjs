@@ -701,7 +701,8 @@ export function runShadowReplay({
           channel: 'direct',
           role: leadRec.role || 'main',
           userText: buildHintText(rnd.calls, prevState),
-          activeTools,
+          // Retrospective replay has the actual calls for this round.
+          observedTools: activeTools,
           allowedTools,
           lastTool: prevState.lastTool,
           lastErrorCode: prevState.lastErrorCode,

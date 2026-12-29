@@ -23,8 +23,8 @@ const pkg = JSON.parse(text(join(backend, 'package.json')));
 assert.equal(pkg.name, 'cortico-world-milkcoo-app');
 assert.equal(pkg.cortico.kind, 'world');
 assert.equal(pkg.cortico.api, 6);
-assert.match(app, /versionCode\s+87\b/);
-assert.match(app, /versionName\s+'0\.6\.0-beta\.17'/);
+assert.match(app, /versionCode\s+88\b/);
+assert.match(app, /versionName\s+'0\.6\.0-beta\.18'/);
 assert.match(app, /'PRIVATE_SELF_UPDATE', 'false'/);
 assert.match(app, /'LOCAL_WORKBENCH', 'false'/);
 assert.doesNotMatch(manifest, /ACCESS_(?:FINE|COARSE|BACKGROUND)_LOCATION|REQUEST_INSTALL_PACKAGES/);
@@ -67,4 +67,4 @@ for (const [one, many] of Object.entries({ background: 'backgrounds', fill: 'fil
 for (const entry of readdirSync(join(main, 'java'), { recursive: true })) {
   assert.doesNotMatch(entry, /\.(apk|aab|p12|keystore|jks)$/i);
 }
-console.log(`CooDock static contracts OK · Android v87 · iOS 0.2.2 · World ${pkg.version} · tina-mobile/1`);
+console.log(`CooDock static contracts OK · Android v88 · iOS 0.2.2 · World ${pkg.version} · tina-mobile/1`);

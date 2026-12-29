@@ -3,6 +3,10 @@ import type { coreGroupEn, validationEn } from './strings.ts';
 export const coreGroupText: Partial<typeof coreGroupEn> = {
   title: '이벤트 일괄 처리, 추론, 로그',
   description: '',
+  language: {
+    title: '언어',
+    description: 'WebUI의 기본 언어입니다. World가 모델에 주는 글도 이 언어를 따릅니다. 브라우저에서 고른 언어가 있으면 그 브라우저에서는 그것을 씁니다.',
+  },
   displayName: {
     title: '표시 이름',
     description: 'WebUI 제목과 봇이 보내는 메시지의 보낸 사람 이름으로 쓰입니다. WebUI에는 바로 반영되고, 마운트된 World에는 그 World가 재시작된 뒤 반영됩니다.',
@@ -23,10 +27,6 @@ export const coreGroupText: Partial<typeof coreGroupEn> = {
     title: '배치당 한도',
     suffix: '개',
     description: '외부 이벤트와 후보가 이 개수에 이르면 바로 전달합니다. 나중에 본문을 생성하는 항목과 piggyback 항목은 세지 않습니다.',
-  },
-  keepPastThinking: {
-    title: '이전 추론 유지',
-    description: '켜면 공급자가 호환되는 이전 추론을 다시 보낼 수 있습니다. 끄면 요청에 이전 추론을 넣지 않습니다. 저장된 세션은 바뀌지 않습니다.',
   },
   cancelRetryWaitOnProviderSwitch: {
     title: '공급자 전환 시 재시도 대기 종료',

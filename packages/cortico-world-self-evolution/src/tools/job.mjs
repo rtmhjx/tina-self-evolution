@@ -1,3 +1,4 @@
+import { invalidWaitError } from '../io/run-hints.mjs';
 import { ensureSessionManager } from '../io/sessions.mjs';
 
 const MAX_WAIT_SEC = 600;
@@ -14,7 +15,7 @@ const fmtSize = b => (b < 1024 ? `${b}B` : b < 1048576 ? `${(b / 1024).toFixed(1
 function resolveWaitSec(action, wait, waitMs, until) {
   if (wait !== undefined && waitMs !== undefined) throw new TypeError('pass either wait or waitMs, not both');
   if (wait !== undefined) {
-    if (typeof wait !== 'number' || !Number.isFinite(wait) || wait < 0 || wait > MAX_WAIT_SEC) throw new RangeError(`wait must be 0..${MAX_WAIT_SEC} seconds`);
+    if (typeof wait !== 'number' || !Number.isFinite(wait) || wait < 0 || wait > MAX_WAIT_SEC) throw invalidWaitError(wait, MAX_WAIT_SEC);
     return wait;
   }
   if (waitMs !== undefined) {

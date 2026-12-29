@@ -1,0 +1,56 @@
+{
+  "name": "cortico-world-fast-cua",
+  "version": "0.1.8-tina.2",
+  "type": "module",
+  "description": "Optional X11 and Windows desktop actions with local OCR and a configurable vision endpoint.",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "engines": {
+    "node": ">=24",
+    "cortico": ">=0.3.0-beta.0"
+  },
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "fast-cua",
+    "ril",
+    "x11",
+    "qq-sticker"
+  ],
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "Fast CUA",
+    "describe": "describe.json",
+    "tags": [
+      "desktop",
+      "vision",
+      "experimental"
+    ],
+    "locales": {
+      "zh": {
+        "displayName": "轻量视觉小脑",
+        "description": "可选的 X11 和 Windows 桌面操作，支持本地文字识别和可配置的视觉模型。"
+      },
+      "en": {
+        "displayName": "Fast CUA",
+        "description": "Optional X11 and Windows desktop actions with local OCR and a configurable vision endpoint."
+      }
+    }
+  },
+  "files": [
+    "index.mjs",
+    "src",
+    "scripts",
+    "describe.json",
+    "ENV_PROMPT.md",
+    "README.md",
+    "LICENSE",
+    "LICENSES"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.mjs && node --check src/config.mjs && node --check src/tool-specs.mjs && node --check src/fast_target.mjs && node --check src/ril.mjs && node --check src/x11_driver.mjs && node --check src/win_http_driver.mjs && node --check src/win_3tier_router.mjs && node --check src/ocr_locate.mjs && node --check src/montage.mjs && node --check src/cerebellum.mjs"
+  },
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)"
+}

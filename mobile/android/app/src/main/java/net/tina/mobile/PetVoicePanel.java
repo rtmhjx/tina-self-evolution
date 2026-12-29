@@ -84,6 +84,7 @@ final class PetVoicePanel {
     private boolean recordingActive;
     private boolean cancelling;
     private long recordingStartedAt;
+    private int peakAmplitude;
     private long nextRecordingSessionId;
     private long activeRecordingSessionId;
     private Runnable maxDurationWatchdog;
@@ -106,6 +107,12 @@ final class PetVoicePanel {
     private final Runnable timerTick = new Runnable() {
         @Override public void run() {
             if (!recordingActive || panel == null) return;
+            if (recorder != null) {
+                try {
+                    int amp = recorder.getMaxAmplitude();
+                    if (amp > peakAmplitude) peakAmplitude = amp;
+                } catch (RuntimeException ignored) {}
+            }
             updateRecordingLabel();
             main.postDelayed(this, 250L);
         }
@@ -640,6 +647,8 @@ final class PetVoicePanel {
                     main.post(() -> handleMaxDurationReached(sessionId));
                 }
             });
+            NativeBridgeOwner.stopSpeakingIfRunning();
+            peakAmplitude = 0;
             tempRecorder.prepare();
             tempRecorder.start();
             recorder = tempRecorder;
@@ -714,6 +723,7 @@ final class PetVoicePanel {
         recordingActive = false;
         cancelling = false;
         holdTouchPressed = false;
+        peakAmplitude = 0;
         main.removeCallbacks(timerTick);
         cancelMaxDurationWatchdog();
         MediaRecorder active = recorder;
@@ -749,6 +759,14 @@ final class PetVoicePanel {
         recorder = null;
         recordingFile = null;
         recordingEndpoint = null;
+        if (active != null) {
+            try {
+                int amp = active.getMaxAmplitude();
+                if (amp > peakAmplitude) peakAmplitude = amp;
+            } catch (RuntimeException ignored) {}
+        }
+        int finalPeakAmp = peakAmplitude;
+        peakAmplitude = 0;
         boolean stopOk = false;
         try {
             if (active != null) {
@@ -768,6 +786,17 @@ final class PetVoicePanel {
             if (file != null) file.delete();
             refreshIdleStatus();
             Toast.makeText(context, "说话时间太短", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int audioMode = NativeSurfaceServer.currentAudioMode(appContext);
+        boolean btConnected = NativeBridgeOwner.isBluetoothAudioOutputConnected(appContext);
+        boolean silent = MicAndNotifyPolicy.isSilentRecording(elapsedMs, finalPeakAmp);
+        settings.diagnostics().recordRecordingResult(elapsedMs, finalPeakAmp, audioMode, btConnected, silent);
+        if (silent) {
+            file.delete();
+            transientStatusMessage = MicAndNotifyPolicy.SILENT_RECORDING_MESSAGE;
+            refreshIdleStatus();
+            Toast.makeText(context, MicAndNotifyPolicy.SILENT_RECORDING_MESSAGE, Toast.LENGTH_LONG).show();
             return;
         }
         if (targetEndpoint == null || targetEndpoint.trim().isEmpty()) {

@@ -1,4 +1,4 @@
-<!-- Owner: src/providers/base.ts, src/providers/webui/hub.ts, src/providers/hub-api.ts, src/providers/name.ts, src/providers/registry.ts, src/providers/webui/settings.ts, src/providers/webui/config.ts, src/providers/openai-responses-compat/config.ts, src/providers/transport/responses-input.ts, src/providers/transport/native-input.ts, src/providers/transport/history.ts, src/providers/transport/attachment-fallback.ts, src/providers/transport/response-http.ts, src/providers/llamacpp/native.ts -->
+<!-- Owner: src/providers/base.ts, src/providers/webui/hub.ts, src/providers/hub-api.ts, src/providers/name.ts, src/providers/origin.ts, src/providers/registry.ts, src/providers/webui/settings.ts, src/providers/webui/config.ts, src/providers/openai-responses-compat/config.ts, src/providers/transport/responses.ts, src/providers/transport/responses-input.ts, src/providers/transport/native-input.ts, src/providers/transport/history.ts, src/providers/transport/attachment-fallback.ts, src/providers/transport/response-http.ts, src/providers/llamacpp/native.ts -->
 
 # src/providers
 
@@ -15,9 +15,9 @@
 | `configuration.ts` | `validateSpec` / `validateEntry`:外部配置校验 |
 | `pricebook.ts` | 价目定义、快照、报价合并 |
 | `webui/` | provider 页的服务端:`ProviderSettings`(落盘、密钥状态、探活) |
-| `openai-responses-compat/` | 内建模块:Responses 协议客户端与模型目录 |
+| `openai-responses-compat/` | 内建模块:Responses 端点的选项校验、协议配置组与思维链探测面板;客户端与模型目录取自 `transport/responses.ts` |
 | `llamacpp/` | 内建模块:llama-server 的 Chat 客户端、router 目录、官方 release 的下载安装与进程托管 |
-| `transport/` | HTTP/SSE 引擎、Chat 与 Responses 请求转换、事件装配、计量、错误 |
+| `transport/` | HTTP/SSE 引擎、Chat 与 Responses 的客户端和请求转换、事件装配、计量、错误、`GET /models` 模型目录 |
 
 ## ProviderModule
 
@@ -42,7 +42,7 @@ effort 收任意非空串)、`serviceTiers`、`create(name, entry, host)`。可�
 
 `ProviderHost` 给实例:`stateDir`(`<部署根>/providers/<端点名>/`,归实例独占)、`repoRoot`、
 `resource()`、`currentEntry()`、`secret(name)`(进程环境优先,否则现读 `stateDir/.env`)、
-`readBlob()`、`keepThinking()`、`log`。
+`readBlob()`、`log`;`keepThinking()` 恒为 true,只为已发布的扩展保留。
 
 ## 注册与解析
 
@@ -83,6 +83,11 @@ Core 侧:`activeProviderEntry()` / `activeSpec()` 每次现读;`contextWindowOf(
 `stream: true`。生成与连接探测总是带它；只有适配器诊断流内失败时发的对照请求不带。流里没有用量时，该次尝试的
 `meters` 各项为 null;单价非零的计量列进 `charges` 的 `missing`,金额为 null。上游不能流式时由 provider 扩展处理。
 
+`responses.ts` 是原生 Responses 的客户端与模型目录,内建 `openai-responses-compat` 与 provider 扩展共用:`ResponsesProvider`
+发 `POST <baseUrl><endpointPath>`(缺省 `/responses`),带 Bearer 密钥与 `extraHeaders`,请求体由 `buildResponsesBody` 组
+(`store: false`,`extraBody` 最后合并);`ModelCatalog` 读 `GET <baseUrl>/models`。扩展按 `cortico/providers/transport/responses.ts`
+导入。
+
 `responses-input.ts` 是原生 Responses 的无状态重放(system / developer 上提为
 `instructions`;思维链按 `reasoningReplay` 以签名块或 `reasoning_text` 回传,明文形态下没有记录来源
 的调用前补一项合成推理,`sendSyntheticReasoning` 为 false 时不补;来源实例、模块或兼容域与本次请求不同的 message /
@@ -121,7 +126,7 @@ function_call 出线时换成只带 `_cortico_replay` 字段的对象(`REPLAY_AR
 分别报告;状态帧的 `modelConnection` 带当前端点的名称、模型、模块与地址。「设为当前」换到另一个端点后调用
 `onActivate` 登记的回调,装配层用它通知 `MainLoop.providerSwitched()`;再次设为当前的同一个端点不调用。
 
-新名称由 `name.ts` 校验:英文字母、数字、`-` 或 `_`,首字符是字母或数字,不收空格与 Windows
+密钥能不能跟着地址走由 `origin.ts` 判断(编辑页在浏览器里也用它)。新名称由 `name.ts` 校验:英文字母、数字、`-` 或 `_`,首字符是字母或数字,不收空格与 Windows
 设备名——名字就是 `<部署根>/providers/` 下的目录名。已在磁盘上的名字不改就继续有效。保存带
 读取时的 revision(端点 `config.json` 与 `.env` 的 sha256),对不上返回 409。共享目录上的写锁
 `.write-lock` 串行化各进程的写入。改名同时改目录和部署根内各 `deployment.json` 的

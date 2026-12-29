@@ -93,6 +93,7 @@ const WORKSPACE = Object.entries(rootPkg.dependencies as Record<string, string>)
  * (app/updater.cjs, not in the portable build) or for Steam steamworks.js (app/steam.cjs), and the workspace packages' own.
  */
 const DEPS: Record<string, string> = {
+  'bonjour-service': '^1.4.4', uqr: '^0.1.3',
   express: '^4.22.3', ws: '^8.21.3', undici: '7.29.1', tsx: '^4.23.15', pnpm: '11.28.6',
   ...STEAM ? { 'steamworks.js': '0.4.0' } : PORTABLE ? {} : { 'electron-updater': '^6.8.9' },
 };
@@ -162,8 +163,8 @@ const skip = (base: string) => (src: string) => {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(join(ROOT, 'app'), join(OUT, 'app'), { recursive: true });
-for (const name of ['LICENSE', 'README.md', 'tina/UPSTREAM.md', 'tina/RUNBOOK.md', 'tina/licenses/Coopanion.txt', 'vendor/cortico/LICENSE']) {
-  if (existsSync(join(ROOT, name))) cpSync(join(ROOT, name), join(OUT, name));
+for (const name of ['LICENSE', 'CLA.md', 'CONTRIBUTING.md', 'LICENSING.md', 'licensing.json', 'README.md', 'tina/UPSTREAM.md', 'tina/RUNBOOK.md', 'tina/licenses/Coopanion.txt', 'tina/licenses/Coopanion-CLA.md', 'vendor/cortico/LICENSE']) {
+  cpSync(join(ROOT, name), join(OUT, name));
 }
 cpSync(join(ROOT, 'core'), join(OUT, 'core'), { recursive: true });
 for (const name of ['scripts/swarm.mjs', 'scripts/swarm', 'scripts/integration/swarm-core.test.mjs']) {

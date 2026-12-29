@@ -47,8 +47,8 @@ function run(name, args) {
 }
 
 const classes = mkdtempSync(join(tmpdir(), 'coodock-jvm-'));
-const policies = ['SyncPollSchedule', 'VoiceAlertPolicy', 'VoiceStreamClient'];
-const checks = ['SyncPollScheduleUnitTest', 'VoiceAlertPolicyCheck', 'VoiceMediaQueuePolicyCheck', 'VoiceStreamClientCheck'];
+const policies = ['MicAndNotifyPolicy', 'SyncPollSchedule', 'VoiceAlertPolicy', 'VoiceStreamClient'];
+const checks = ['MicAndNotifyPolicyCheck', 'SyncPollScheduleUnitTest', 'VoiceAlertPolicyCheck', 'VoiceMediaQueuePolicyCheck', 'VoiceStreamClientCheck'];
 const files = (tree, names) => names.map(name => `app/src/${tree}/java/net/tina/mobile/${name}.java`);
 try {
   run('javac', ['--release', '17', '-encoding', 'UTF-8', '-proc:none', '-cp', jars.join(delimiter),
