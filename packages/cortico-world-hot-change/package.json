@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-hot-change",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "description": "Step 4 · World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。",
   "main": "./src/world.mjs",

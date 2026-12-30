@@ -28,7 +28,7 @@ const PKG_META = (() => {
   try {
     return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   } catch {
-    return { name: 'cortico-swarm-cli', version: '4.0.0' };
+    return { name: 'cortico-swarm-cli', version: '4.1.0' };
   }
 })();
 

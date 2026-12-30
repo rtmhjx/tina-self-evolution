@@ -1,8 +1,8 @@
 {
   "name": "cortico-self-evo",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
-  "description": "Step 4 · Cortico 本地错误提示、工具回执分析、按任务去重的离线回放和可撤销试验账本。",
+  "description": "Step 4 · 只读复核、工具回执分析、按任务去重的离线回放和可撤销试验账本。",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -42,7 +42,11 @@
     "./hook": "./src/cortico-shadow-hook.mjs",
     "./observe": "./src/observe-report.mjs",
     "./catalog": "./catalog/default-reflexes.json",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./review": {
+      "types": "./src/step4/review.d.mts",
+      "default": "./src/step4/review.mjs"
+    }
   },
   "bin": {
     "self-evo": "bin/self-evo.mjs"
@@ -62,7 +66,7 @@
     "bench": "node bin/self-evo.mjs bench",
     "observe": "node bin/self-evo.mjs observe --demo",
     "replay": "node bin/self-evo.mjs replay",
-    "prepack": "node bin/self-evo.mjs lint"
+    "prepack": "node bin/self-evo.mjs lint 1>&2"
   },
   "dependencies": {},
   "author": "rtmhjx (https://github.com/rtmhjx)",

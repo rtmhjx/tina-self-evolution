@@ -10,9 +10,9 @@ register();
 await import('../../vendor/cortico/src/extensions/runtime.ts');
 const { dryMountWorld, fakeWorldContext } = await import('../../vendor/cortico/src/extensions/dry-mount.ts');
 const { TINA_WORLDS } = await import('../../core/builtin-list.ts');
-const { tinaWorlds } = await import('../../core/tina-bundle.ts');
+const { deploymentWorlds, tinaWorlds } = await import('../../core/tina-bundle.ts');
 
-test('API 6 · configuration keys, tools and panels match the ten Tina Worlds', async t => {
+test('API 6 · configuration keys, tools and panels match fresh and legacy Tina Worlds', async t => {
   const scratch = mkdtempSync(join(tmpdir(), 'tina-world-'));
   t.after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 4 }));
   const calls = [];
@@ -22,9 +22,13 @@ test('API 6 · configuration keys, tools and panels match the ten Tina Worlds', 
   });
   const names = new Map();
   let language = 'zh';
-  const definitions = await tinaWorlds(() => language);
+  const fresh = await tinaWorlds(() => language);
+  assert.deepEqual(fresh.map(d => d.id), TINA_WORLDS.map(w => w.id));
+  assert.equal(fresh.length, 8);
+  const entries = deploymentWorlds({ worlds: { step45: { enabled: true }, step5: { enabled: true } } });
+  const definitions = await tinaWorlds(() => language, entries);
   assert.equal(definitions.length, 10);
-  for (const { name, id } of TINA_WORLDS) await t.test(id, async () => {
+  for (const { name, id } of entries) await t.test(id, async () => {
     const def = definitions.find(d => d.id === id);
     const packageDir = join(root, 'packages', name);
     const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));

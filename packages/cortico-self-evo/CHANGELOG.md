@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.0 · Step 4 review
+
+- Add synchronous `reviewStep4(args, config)` at `cortico-self-evo/review` with TypeScript declarations. Share the three read-only operations of `step4_advise` without loading the host or SQLite.
+- Add `self-evo review --input <request.json|-> [--require-scope] [--json]` and `self-evo --version`. Review takes one supplied JSON request, writes no report and never discovers replay inputs.
+- Keep the older Step 4/5 tools and existing replay, trial and audit commands intact. Include the shared code's notices, source comparison script and compatibility tests.
+
 ## 4.0.0 · Step 4
 
 Compare changes against recorded tool outcomes within a task. Start in shadow mode. A retry or a hint alone cannot confirm success.

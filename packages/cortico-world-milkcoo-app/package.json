@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-milkcoo-app",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "description": "移动前端coodock：Coo / Cortico 的移动端与原生工作台后端（Step 4），支持主机直连、公网中转、世界聊天、多 Agent 切换与共享表情包库。",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",

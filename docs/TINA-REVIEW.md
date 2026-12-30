@@ -46,7 +46,30 @@
 - 同任务的多个方法同时试用，或该次请求还附带经验提示时，记为混合干预。用于比较的分组会在关窗时固定。中断的模型请求单列。请求的 token 只有在提供方给出完整用量时才记录，缺测保持为空。
 - `measure` 的 `callsToRetry` 是本组发生可比重试的案例合计。按回执顺序，从失败之后数到首次匹配重试为止，含读笔记、检查、准备和该次重试本身。只计同一模型、同一任务或交付下复盘库记录的工具回执。没有一次可比重试时值为 `null`。比较平均次数时用 `callsToRetry / (cases - noRetry)`，另看未重试的比例。这个数不包括事后验收。`elapsedMs` 只合计首次匹配重试本身耗时。`responseTokens` 只合计分组时有计量的那次模型响应，缺少计量时值为 `null`。整项任务的耗时、费用和质量另行核验。
 - 比较目标是独立任务中首次可比重试获得工具返回、可核验观察或明确成功的比例。只看同模型、同工具版本的这一段试用。有调用且达到 **24 小时或 1000 次匹配调用** 时检查两组。缺任一组独立任务时报告样本不足。高于对照只提示值得复查。检查样本量、耗时、费用和真实交付结果后再决定保留、修订或撤回。观察时间和次数不限制模型动作。
-- `off` 停用这条观察路径。禁用记忆或 Git 不可用时保留可用的摘要，隐藏依赖笔记的操作。审阅工具自己的报错不会进入自身的提示循环。Step 4/5 和 Step 5 是额外的离线比较工具，接受调用者提交的数据，不能代替上述实际回执。
+- `off` 停用这条观察路径。禁用记忆或 Git 不可用时，仍可查看摘要和分析提供的数据，依赖笔记的操作会隐藏。审阅工具自己的报错不会进入自身的提示循环。
+
+## 用已有数据做 Step 4 检查
+
+在当前主请求提供了 `tina_review` 时，用 `action: "advise"` 检查一次提供的数据。每次只提交一组输入。这个操作在本地计算，不调用额外模型，不把数据写进 Self Mem 或复盘索引。正常的工具调用仍可能留在 Core 会话记录和模型上下文中。请先移除密钥、路径和正文。
+
+| 操作 | 输入 | 怎么看结果 |
+| --- | --- | --- |
+| `brief` | `stats` 中的调用、失败、重复、修复和空结果计数 | 按次数找可复查的问题。没有候选时可返回 `null` |
+| `route` | 同一任务中按时间排列的 `events` | 从回执判断下一步。排队和受理后仍需查询操作结果 |
+| `measure` | `metrics` 中的基线与观察组计数 | 分别填 `baseScope` 和 `sampleScope` 的 `stream`、`model`、`unit`、`build`。缺少比较范围时返回 `incomparable_scope` |
+
+```json
+{"action":"advise","op":"brief","stats":{"summary":{"totalCalls":12,"realFailedCalls":0},"repairLoop":{"callsInLoops":0},"waste":{"duplicateCalls":2,"emptyTail0bCount":0}}}
+{"action":"advise","op":"route","events":[{"tool":"write_file","failed":true,"error":"precheck"}]}
+```
+
+这些建议仅分析提交的材料，`onlineVerified` 始终为 `false`。查看本机实际试验仍使用 `{"action":"measure","id":"<id>"}`。关闭经验反馈后，整个 `tina_review` 工具从请求中移除。
+
+## 从 4.0.0 升级
+
+新部署直接使用上面的工具。启动时，[桌面装配](../core/tina-bundle.ts) 仅在部署的 `config.json` 中明确设置 `worlds.step45.enabled` 或 `worlds.step5.enabled` 为 `true` 时，保留对应的旧 World 和独立开关。两项互不启用。Step 5 保留原来的离线删减和回放，未并入 `advise`。旧 World 的启用状态独立于经验反馈模式。
+
+迁移 `step45_brief`、`step45_route`、`step45_measure` 时，把操作分别换成 `op` 的 `brief`、`route`、`measure`，按上表传入数据。核对新旧输入和比较范围后，关闭不再使用的旧项，重启后它会从列表消失。需要恢复时，先退出应用，在同一部署的配置文件中只恢复目标项的 `enabled: true` 后重启。升级和修改配置前请按[运行手册](../tina/RUNBOOK.md)备份。
 
 ## 保管与复查
 

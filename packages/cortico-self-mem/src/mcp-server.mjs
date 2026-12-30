@@ -10,9 +10,9 @@ import { createSelfMemToolkit } from './tools.mjs';
 
 const SERVER_VERSION = (() => {
   try {
-    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '4.0.0';
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '4.1.0';
   } catch {
-    return '4.0.0';
+    return '4.1.0';
   }
 })();
 

@@ -1,3 +1,4 @@
+import { combinedWorkspace } from './with-hot-change.mjs';
 import { promptStrings } from './strings.mjs';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -249,6 +250,7 @@ export function createWorld(ctx = {}, deps = {}) {
 }
 
 export default {
+  withHotChange(bridge) { return combinedWorkspace(this, bridge); },
   id: ID, label: '自我进化 · 工具', defaults,
   preflight(ctx) { parseConfig(ctx); },
   create: createWorld,

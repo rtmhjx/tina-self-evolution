@@ -1,6 +1,6 @@
 {
   "name": "cortico-self-mem",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Step 4 · 面向 AI Agent 的 Git 持久声明式记忆引擎：基于 Node.js 24 内置 SQLite WAL + FTS5、ref_edges 引用图谱、分节 CAS 小账本与常驻 SELF.md 画布演进。",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "type": "module",

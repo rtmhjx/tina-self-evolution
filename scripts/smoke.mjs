@@ -12,8 +12,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const combined = process.argv.includes('--combined-workspace');
 const active = ['console', 'desktop-pet', 'free-search'];
-const dormant = ['workspace', 'hot-change', 'peer-stream', 'milkcoo-app', 'bloom', 'starpost', 'fast-cua', 'step45', 'step5'];
+const dormant = ['peer-stream', 'milkcoo-app', 'bloom', 'starpost', 'fast-cua'];
+if (combined) active.push('workspace');
+else dormant.push('workspace', 'hot-change');
+const legacy = process.argv.includes('--legacy-advisories') ? ['step45', 'step5'] : [];
+active.push(...legacy);
 const workshop = process.argv.indexOf('--workshop');
 if (workshop >= 0) {
   if (!process.argv[workshop + 1]) throw new Error('Provide the path to the original Workshop .tgz');
@@ -51,6 +56,8 @@ try {
   const configFile = join(deployment, 'config.json');
   const config = JSON.parse(readFileSync(configFile, 'utf8'));
   config.web.port = port;
+  for (const id of legacy) config.worlds[id] = { enabled: true };
+  if (combined) config.worlds.workspace = { enabled: true, permissions: [], hotChange: { enabled: true } };
   if (workshop >= 0) {
     const installation = spawnSync(process.execPath, [
       join(root, 'scripts/fetch-release.mjs'), 'workshop', '--data', temp, '--archive', process.argv[workshop + 1],
@@ -126,13 +133,31 @@ try {
       console.log('Worlds', [...initial.values()].map(w => [w.id,w.enabled,w.status]));
       console.log('Extensions',ext.extensions.map(e => [e.name,e.state,e.enabled,e.worldId]));
     }
+    assert.equal(initial.size, all.length);
     for (const id of all) {
       assert.ok(initial.has(id), 'Not loaded: ' + id);
       assert.equal(initial.get(id).status === 'active', active.includes(id), id);
     }
     assert.ok(ext.extensions.some(x => x.name === 'cortico-provider-coo' && x.state === 'loaded'), 'Coo provider was not installed');
     assert.equal(config.worlds['milkcoo-app']?.host, '127.0.0.1', 'First-run CooDock address');
-    for (const id of ['hot-change','step45','step5','fast-cua']) {
+    const pages = (await api('webui/manifest')).providers;
+    for (const id of ['step45', 'step5']) {
+      assert.equal(pages.some(p => p.id === 'world:' + id), legacy.includes(id), 'UI entry ' + id);
+    }
+    if (combined) {
+      assert.ok(!pages.some(p => p.id === 'world:hot-change'));
+      const workspace = pages.find(p => p.id === 'world:workspace');
+      assert.deepEqual(workspace.panels.map(p => p.id), ['rules', 'runtime']);
+      assert.ok(workspace.client?.js?.startsWith('/assets/'), 'Missing combined panel bundle');
+      const asset = await fetch(origin + workspace.client.js, { signal: AbortSignal.timeout(15000), headers: { origin } });
+      assert.equal(asset.ok, true);
+      assert.ok((await asset.text()).length);
+      const group = settings.find(g => g.group.id === 'world:workspace');
+      assert.ok(Object.hasOwn(group.values, 'worlds.workspace.hotChange.defaultTtlMs'));
+      await api('webui/providers/world%3Aworkspace/panels/runtime/status');
+      await api('webui/providers/world%3Aworkspace/panels/rules/state');
+    }
+    for (const id of [combined ? 'workspace' : 'hot-change', 'fast-cua', ...legacy]) {
       for (const enabled of [!active.includes(id), active.includes(id)]) {
         await api('worlds/activation', {id, enabled});
         assert.equal((await worlds()).get(id).status === 'active', enabled, id);

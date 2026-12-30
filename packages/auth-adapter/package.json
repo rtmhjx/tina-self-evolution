@@ -1,6 +1,6 @@
 {
   "name": "@coodock/auth-adapter",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "description": "Host-independent service sessions, replaceable identity drivers and short-lived device handoff.",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Cross-platform CLI entrypoint for cortico-self-evo:
+//   self-evo review --input <request.json|-> [--require-scope] [--json]
 //   self-evo lint    [--catalog <path>] [--extra-catalog <path>] [--contracts <path>] [--diagnostics <path>] [--json]
 //   self-evo replay  [--input <path>] [--hours <n>] [--stream <name>] [--catalog <path>] [--extra-catalog <path>] [--db <path>] [--json]
 //   self-evo observe [--db <path>] [--input <path>] [--hours <n>] [--model <name>] [--catalog <path>] [--extra-catalog <path>] [--demo] [--json]
@@ -12,7 +13,9 @@
 //   self-evo audit   --input <path> [--catalog <path>] [--extra-catalog <path>] [--hours <n>] [--profiles <list>] [--out <report.md>] [--json]
 //   self-evo bench   [--rounds 2000] [--warmup 400] [--catalog <path>] [--extra-catalog <path>] [--json]
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import pkg from '../package.json' with { type: 'json' };
+import { reviewStep4 } from '../src/step4/review.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -217,9 +220,49 @@ function writeOutIfRequested(outPath, payload) {
   writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 }
 
+// Read exactly one supplied request. In particular, never consult the
+// replay input defaults or accept an ignored/typoed scope or output flag.
+function runReview(args) {
+  let input;
+  let requireScope = false;
+  const json = args.includes('--json');
+  const reject = error => {
+    if (json) console.log(JSON.stringify({ ok: false, error }));
+    else console.error(error);
+    process.exitCode = 2;
+  };
+  const usage = 'Usage: self-evo review --input <request.json|-> [--require-scope] [--json]';
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--require-scope') requireScope = true;
+    else if (arg === '--json') continue;
+    else if ((arg === '--input' || arg === '-i') && !input) {
+      input = args[++i];
+      if (!input || (input.startsWith('-') && input !== '-')) return reject(usage);
+    } else return reject(usage);
+  }
+  if (!input) return reject(usage);
+  let request;
+  try {
+    request = JSON.parse(readFileSync(input === '-' ? 0 : input, 'utf8'));
+  } catch {
+    return reject('Expected one readable Step 4 JSON request.');
+  }
+  try {
+    console.log(JSON.stringify(reviewStep4(request, { requireScope }), null, json ? 0 : 2));
+  } catch (error) {
+    // Preserve validation guidance without echoing file contents or paths.
+    return reject(error instanceof TypeError ? error.message : 'Invalid Step 4 request.');
+  }
+}
+
 const { cmd, flags } = parseArgs(process.argv);
 
-if (cmd === 'lint') {
+if (['--version', '-v'].includes(process.argv[2])) {
+  console.log(pkg.version);
+} else if (cmd === 'review') {
+  runReview(process.argv.slice(3));
+} else if (cmd === 'lint') {
   const report = await lintCatalogFile(flags.catalog, {
     extraCatalogPaths: flags.extraCatalogs,
     contractsPath: flags.contracts,
@@ -490,9 +533,10 @@ if (cmd === 'lint') {
   process.exitCode = res.slaPass ? 0 : 1;
 } else {
   console.log([
-    'cortico-self-evo CLI (v4.0.0)',
+    'cortico-self-evo CLI (v' + pkg.version + ')',
     '',
     'Commands:',
+    '  review  --input <request.json|-> [--require-scope] [--json]',
     '  lint    [--catalog <path>] [--extra-catalog <path>] [--contracts <path>] [--diagnostics <path>] [--json]',
     '  replay  --input <diagnostics.json|toolcalls.jsonl|dir> [--hours <n>] [--catalog <path>] [--extra-catalog <path>] [--db <path>] [--json]',
     '  observe [--db <path>] [--input <path>] [--hours <n>] [--model <name>] [--catalog <path>] [--extra-catalog <path>] [--demo] [--json]',

@@ -1,7 +1,7 @@
 {
   "name": "tina-self-evolution",
   "productName": "Tina Self Evolution",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "description": "Tina desktop companion with local memory, procedural learning, multi-worker dispatch, mobile clients and community Worlds",
   "license": "AGPL-3.0-only",

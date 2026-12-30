@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-fast-cua",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "description": "Optional X11 and Windows desktop actions with local OCR and a configurable vision endpoint.",
   "main": "./index.mjs",

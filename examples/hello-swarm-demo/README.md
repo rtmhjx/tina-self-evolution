@@ -5,9 +5,9 @@ This demo uses temporary files, Git and local loopback workers. It does not need
 1. Creates a disposable sample Git repository in the OS temp directory.
 2. Runs `cortico-swarm init` (`1 Flagship + 2 Workers`, `127.0.0.1` loopback only, `0600` random tokens) and `cortico-swarm up --mode mock --worktree`.
 3. Dispatches two parallel tasks (`worker-a` and `worker-b`) into isolated `.cortico-swarm/worktrees/<worker>` branches while verifying Flagship remains non-blocking via `status --json`.
-4. Edits module files using `cortico-world-self-evolution@4.0.0` (`workspaceRead` + `workspaceEdit`), runs unit tests in each worktree, and inspects `cortico-swarm worktree diff`.
+4. Edits module files using `cortico-world-self-evolution@4.1.0` (`workspaceRead` + `workspaceEdit`), runs unit tests in each worktree, and inspects `cortico-swarm worktree diff`.
 5. Verifies `wse changed`, `wse diff`, and atomic rollback via `wse undo`.
-6. Runs `cortico-self-evo@4.0.0` `self-evo audit` to emit a privacy-redacted Markdown report in `demo-output/swarm-audit-report.md`.
+6. Runs `cortico-self-evo@4.1.0` `self-evo audit` to emit a privacy-redacted Markdown report in `demo-output/swarm-audit-report.md`.
 7. Tears down all child process trees with `cortico-swarm down` and confirms zero orphan processes remain.
 
 ## Run
