@@ -47,9 +47,14 @@ function fmtFenceTuple(node) {
   return `rev=${rev} · epoch=${epoch} · hop=${hop} · seq=${seq}`;
 }
 
-function fmtRounds(rounds) {
-  if (!rounds || typeof rounds !== 'object') return '—';
-  return `${rounds.soft ?? '—'} / ${rounds.hard ?? '—'}`;
+// Pure formatter shared by the CLI, initial page and the polling script.
+// Dynamic content still goes through escapeHtml or textContent at the sink.
+export function fmtRounds(rounds, source, configured) {
+  if (!rounds) return '—';
+  const show = (value) => value === 0 ? 'unset' : value ?? '—';
+  const pair = (r) => `soft ${show(r.soft)} / hard ${show(r.hard)}`;
+  const changed = configured && (configured.soft !== rounds.soft || configured.hard !== rounds.hard);
+  return pair(rounds) + (source ? ` (${source})` : '') + (changed ? ` · config ${pair(configured)}` : '');
 }
 
 function statusBadgeClass(status) {
@@ -92,7 +97,7 @@ function renderSsrOverview(snapshot) {
   const selfMem = snapshot.selfMem || {};
   const worktrees = snapshot.worktrees || {};
   const selfEvo = snapshot.selfEvo || {};
-  const rounds = swarm.workerRounds || {};
+  const rounds = swarm.workerRoundsMixed ? 'vary by node' : fmtRounds(swarm.workerRounds);
   const dsOverview = formatDeviceSafetyOverview(snapshot.deviceSafety);
 
   return `<div class="cards">
@@ -102,9 +107,9 @@ function renderSsrOverview(snapshot) {
       <div class="sub">mode=${escapeHtml(fmt(swarm.mode, 'stopped'))} · host=${escapeHtml(fmt(swarm.bindHost))} · basePort=${escapeHtml(fmt(swarm.basePort))}</div>
     </div>
     <div class="card">
-      <div class="label">Security Guardrails</div>
+      <div class="label">Fleet Settings</div>
       <div class="value">Loopback Only</div>
-      <div class="sub">worker allowSelfPatch=false · rounds=${escapeHtml(fmtRounds(rounds))} · cap=${escapeHtml(fmt(swarm.concurrencyLimit))}</div>
+      <div class="sub">worker allowSelfPatch=false · worker rounds ${escapeHtml(rounds)} · concurrent nodes=${escapeHtml(fmt(swarm.concurrencyLimit))}</div>
     </div>
     <div class="card">
       <div class="label">Episodes</div>
@@ -144,7 +149,7 @@ function renderSsrFleetRows(snapshot) {
         <td class="mono">${escapeHtml(fmtPhase(node.runPhase))}${node.nonBlocking ? ' · nonBlocking' : ''}</td>
         <td class="mono">${escapeHtml(fmt(node.activeTaskId))}</td>
         <td class="mono">${escapeHtml(fmtFenceTuple(node))}</td>
-        <td class="mono">selfPatch=${escapeHtml(selfPatchText)} · ${escapeHtml(fmtRounds(node.rounds))}</td>
+        <td class="mono">selfPatch=${escapeHtml(selfPatchText)} · selfEvo=${escapeHtml(fmt(node.selfEvoMode))} · ${escapeHtml(fmtRounds(node.rounds, node.roundsSource, node.configuredRounds))}</td>
         <td class="mono">${escapeHtml(idleText)}</td>
         <td class="mono path">${escapeHtml(fmt(node.worktreePath))}</td>
       </tr>`;
@@ -219,8 +224,8 @@ function renderSsrBottomPanels(snapshot) {
     <h3>Self-Evo Telemetry</h3>
     <div class="kv-list">
       <div><span>Audit Summary</span><span class="${statusBadgeClass(selfEvo.status)}">${escapeHtml(fmt(selfEvo.status, 'unavailable'))}</span></div>
-      <div><span>Modes (Flagship / Worker)</span><span class="mono">${escapeHtml(fmt(evoCfg.flagshipMode))} / ${escapeHtml(fmt(evoCfg.workerMode))}</span></div>
-      <div><span>Caps (Tokens / Cards)</span><span class="mono">${escapeHtml(fmt(evoCfg.maxTokensPerSession))} / ${escapeHtml(fmt(evoCfg.maxCardsPerRound))}</span></div>
+      <div><span>Default modes (Flagship / Worker)</span><span class="mono">${evoCfg.enabled === false ? 'off' : escapeHtml(`${fmt(evoCfg.flagshipMode)} / ${fmt(evoCfg.workerMode)}`)}</span></div>
+      <div><span>Hint budget (Tokens per session / Cards per round)</span><span class="mono">${escapeHtml(evoCfg.maxTokensPerSession === null ? 'unset' : fmt(evoCfg.maxTokensPerSession))} / ${escapeHtml(fmt(evoCfg.maxCardsPerRound))}</span></div>
       <div><span>Calls / Failed</span><span class="mono">${evoOverview ? `${escapeHtml(fmt(evoOverview.totalCallsScanned))} / ${escapeHtml(fmt(evoOverview.failedCallsObserved))}` : 'unavailable'}</span></div>
       <div><span>Shell Gravity Calls</span><span class="mono">${evoGravity ? escapeHtml(fmt(evoGravity.calls)) : 'unavailable'}</span></div>
       <div><span>Net Reflex Token Delta</span><span class="mono">${evoTok ? `${escapeHtml(fmt(evoTok.netTokensSaved))} (${escapeHtml(fmt(evoTok.netTokenReductionPct))}%)` : 'unavailable'}</span></div>
@@ -444,7 +449,7 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
             <th>Run Phase</th>
             <th>Active Task</th>
             <th>Commit Fence</th>
-            <th>Guardrails</th>
+            <th>Settings &amp; Rounds</th>
             <th>Idle / Steers</th>
             <th>Worktree</th>
           </tr>
@@ -481,6 +486,7 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
   <script>
     (function () {
       var pollMs = ${safePollMs};
+      var fmtRounds = ${fmtRounds.toString()};
       var polling = true;
       var timerId = null;
 
@@ -543,7 +549,7 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
         var selfMem = snap.selfMem || {};
         var worktrees = snap.worktrees || {};
         var selfEvo = snap.selfEvo || {};
-        var rounds = swarm.workerRounds || {};
+        var rounds = swarm.workerRoundsMixed ? 'vary by node' : fmtRounds(swarm.workerRounds);
 
         var cardsWrap = el('div', 'cards');
         cardsWrap.appendChild(makeCard(
@@ -552,9 +558,9 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
           'mode=' + fmtVal(swarm.mode, 'stopped') + ' · host=' + fmtVal(swarm.bindHost) + ' · basePort=' + fmtVal(swarm.basePort)
         ));
         cardsWrap.appendChild(makeCard(
-          'Security Guardrails',
+          'Fleet Settings',
           'Loopback Only',
-          'worker allowSelfPatch=false · rounds=' + fmtVal(rounds.soft) + '/' + fmtVal(rounds.hard) + ' · cap=' + fmtVal(swarm.concurrencyLimit)
+          'worker allowSelfPatch=false · worker rounds ' + rounds + ' · concurrent nodes=' + fmtVal(swarm.concurrencyLimit)
         ));
         cardsWrap.appendChild(makeCard(
           'Episodes',
@@ -619,8 +625,8 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
             var fenceStr = 'rev=' + fmtVal(node.assignmentRev) + ' · epoch=' + fmtVal(node.epoch) + ' · hop=' + fmtVal(node.hop) + ' · seq=' + fmtVal(node.reportSeq);
             tr.appendChild(el('td', 'mono', fenceStr));
 
-            var roundStr = node.rounds ? (fmtVal(node.rounds.soft) + ' / ' + fmtVal(node.rounds.hard)) : '—';
-            tr.appendChild(el('td', 'mono', 'selfPatch=' + (node.allowSelfPatch ? 'true' : 'false') + ' · ' + roundStr));
+            var roundStr = fmtRounds(node.rounds, node.roundsSource, node.configuredRounds);
+            tr.appendChild(el('td', 'mono', 'selfPatch=' + (node.allowSelfPatch ? 'true' : 'false') + ' · selfEvo=' + fmtVal(node.selfEvoMode) + ' · ' + roundStr));
 
             var idleStr = (node.idleWhileRunningMs === null || node.idleWhileRunningMs === undefined)
               ? '—'
@@ -703,8 +709,8 @@ export function renderBoardHtml({ snapshot = null, pollMs = 2000 } = {}) {
         var evoGravity = audit && audit.shellGravity;
         var evoTok = audit && audit.tokenOverhead;
         evoKv.appendChild(makeKvRow('Audit Summary', el('span', badgeClass(selfEvo.status), fmtVal(selfEvo.status, 'unavailable'))));
-        evoKv.appendChild(makeKvRow('Modes (Flagship / Worker)', fmtVal(evoCfg.flagshipMode) + ' / ' + fmtVal(evoCfg.workerMode), true));
-        evoKv.appendChild(makeKvRow('Caps (Tokens / Cards)', fmtVal(evoCfg.maxTokensPerSession) + ' / ' + fmtVal(evoCfg.maxCardsPerRound), true));
+        evoKv.appendChild(makeKvRow('Default modes (Flagship / Worker)', evoCfg.enabled === false ? 'off' : fmtVal(evoCfg.flagshipMode) + ' / ' + fmtVal(evoCfg.workerMode), true));
+        evoKv.appendChild(makeKvRow('Hint budget (Tokens per session / Cards per round)', (evoCfg.maxTokensPerSession === null ? 'unset' : fmtVal(evoCfg.maxTokensPerSession)) + ' / ' + fmtVal(evoCfg.maxCardsPerRound), true));
         evoKv.appendChild(makeKvRow('Calls / Failed', evoOverview ? (fmtVal(evoOverview.totalCallsScanned) + ' / ' + fmtVal(evoOverview.failedCallsObserved)) : 'unavailable', true));
         evoKv.appendChild(makeKvRow('Shell Gravity Calls', evoGravity ? fmtVal(evoGravity.calls) : 'unavailable', true));
         evoKv.appendChild(makeKvRow('Net Reflex Token Delta', evoTok ? (fmtVal(evoTok.netTokensSaved) + ' (' + fmtVal(evoTok.netTokenReductionPct) + '%)') : 'unavailable', true));

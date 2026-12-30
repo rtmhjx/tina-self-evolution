@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { AUTO_UPDATE_DEFAULT } from '../core/update-settings.ts';
+import { publisher, requestFilter } from './setup/signed-release.js';
 
 const require = createRequire(import.meta.url);
 const { AppUpdater } = require('electron-updater/out/AppUpdater.js');
@@ -26,16 +26,19 @@ class FixtureUpdater extends AppUpdater {
     this.checks = 0;
     this.downloads = 0;
     this.installs = [];
-    this.info = { version: '1.1.0', files: [{ url: 'update.bin', sha512: 'fixture' }] };
+    this.publisher = publisher(root, 'http://127.0.0.1:8790');
+    this.info = this.publisher.release;
+    this.session = requestFilter();
+    mkdirSync(join(root, 'cache'));
   }
 
   async getUpdateInfoAndProvider() {
     this.checks += 1;
     if (this.checkGate) await this.checkGate.promise;
-    return { info: this.info, provider: {} };
+    return super.getUpdateInfoAndProvider();
   }
 
-  async doDownloadUpdate({ cancellationToken }) {
+  async doDownloadUpdate({ cancellationToken, updateInfoAndProvider }) {
     this.downloads += 1;
     this.token = cancellationToken;
     if (this.downloadGate) {
@@ -44,14 +47,18 @@ class FixtureUpdater extends AppUpdater {
       await gate.promise;
     }
     if (this.downloadError) throw this.downloadError;
-    const file = join(this.root, 'update.bin');
+    const { info, provider } = updateInfoAndProvider;
+    const [{ url }] = provider.resolveFiles(info);
+    if (this.session.blocks(url.href)) throw new Error('Blocked URL');
+    const file = join(this.root, 'cache', this.info.file);
+    this.installerPath = file;
     writeFileSync(file, this.info.version);
     this.dispatchUpdateDownloaded({ ...this.info, downloadedFile: file });
     return [file];
   }
 
   quitAndInstall(_silent, runAfter) {
-    copyFileSync(join(this.root, 'update.bin'), join(this.root, 'installed'));
+    copyFileSync(this.installerPath, join(this.root, 'installed'));
     this.installs.push({ version: readFileSync(join(this.root, 'installed'), 'utf8'), runAfter });
   }
 }
@@ -69,13 +76,18 @@ afterEach(() => {
   vi.useRealTimers();
   rmSync(root, { recursive: true, force: true });
 });
-const start = (enabled = AUTO_UPDATE_DEFAULT) => {
-  controller = manageUpdates(updater, { enabled, tell: (step) => steps.push(step) });
+const start = (enabled = true) => {
+  const { policy, seal, release } = updater.publisher;
+  controller = manageUpdates(updater, {
+    enabled, tell: (step) => steps.push(step), policy, platform: 'linux', arch: 'x64', webRequest: updater.session,
+    fetchImpl: async () => Response.json(seal(release)),
+    install: (_file, _release, runAfter) => updater.quitAndInstall(true, runAfter),
+  });
   return controller;
 };
 
 describe('automatic updates', () => {
-  it('downloads by default and installs once on quit, preserving the restart choice', async () => {
+  it('downloads after consent and installs once on quit, preserving the restart choice', async () => {
     const run = start();
     await expect.poll(() => run.hasUpdate()).toBe(true);
     expect(steps.map((s) => s.phase)).toEqual(['downloading', 'ready']);
@@ -165,7 +177,7 @@ describe('automatic updates', () => {
     const run = start();
     await expect.poll(() => steps.at(-1)?.phase).toBe('failed');
     expect(run.installOnQuit()).toBe(false);
-    expect(steps.at(-1).reason).toBe(updater.downloadError.message);
+    expect(steps.at(-1).reason).toBe('OTA_DOWNLOAD');
     run.setEnabled(false);
     updater.downloadError = null;
     run.setEnabled(true);

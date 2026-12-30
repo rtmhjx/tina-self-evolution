@@ -1,19 +1,15 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertValidWorkerId, checkPrivateFileMode, loadSwarmConfig, swarmError } from 'cortico-swarm-cli';
+import { assertValidWorkerId, checkPrivateFileMode, loadSwarmConfig, resolveReasoning, resolveRounds, resolveSelfEvo, swarmError } from 'cortico-swarm-cli';
 import { atomicWriteJson } from 'cortico-swarm-cli/platform';
 
 export const HOST = '127.0.0.1';
 export const RUNTIME = 'tina-core';
 export const url = (port) => 'http://' + HOST + ':' + port;
+export const runWorkspace = (home, run) => join(home, 'data', 'sessions', run, 'workspace');
 export const stopFile = (root, run) => join(root, '.runtime', 'stop-' + run);
 
-export function serviceEnv(home) {
-  const keep = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|LANG|LC_ALL)$/i;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => keep.test(key)));
-  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-  return { ...env, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
-}
+export { serviceEnv } from 'cortico-swarm-cli';
 
 export function token(root, name) {
   const file = join(root, '.secrets', name + '.token');
@@ -52,10 +48,15 @@ export function topology(root) {
     if (index && !/^worker-[a-z0-9-]+$/.test(id)) throw swarmError('INVALID_WORKER_ID', 'Expected worker-<id>.');
     const port = checkPort(index ? item.peerPort : item.callbackPort);
     if (item.host !== HOST || item.url !== url(port)) throw swarmError('INVALID_NODE', 'Invalid local address for ' + id);
+    if (index && item.strictFence !== undefined && typeof item.strictFence !== 'boolean') {
+      throw swarmError('INVALID_NODE', 'strictFence for ' + id + ' must be true or false.');
+    }
     return {
+      ...(index ? { strictFence: item.strictFence === true } : {}),
       id, role, port, url: url(port), aliases: item.aliases ?? [], model: item.model, provider: item.provider,
-      rounds: index ? item.rounds : { soft: 4, hard: 8 },
-      selfEvo: cfg.selfEvo?.enabled === false ? 'off' : (index ? item.selfEvoMode : cfg.selfEvo?.flagshipMode),
+      rounds: resolveRounds(item.rounds),
+      spec: { thinking: false, ...resolveReasoning(item) },
+      selfEvo: resolveSelfEvo(cfg, item),
     };
   });
   const memPort = checkPort(cfg.selfMem.port);

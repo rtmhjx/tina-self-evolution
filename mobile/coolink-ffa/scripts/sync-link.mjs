@@ -17,8 +17,8 @@ const result = await build({
     b.onResolve({ filter: /^\.\/i18n\/index\.ts$/ }, () => ({ path: 'pet-text', namespace: 'stub' }));
     b.onLoad({ filter: /./, namespace: 'stub' }, () => ({ contents: 'export const petText = () => ({ busy: "" });' })); } }],
 });
-// 读二维码的库也在这里打成网页能直接用的模块
-await build({ stdin: { contents: "export { default } from 'jsqr';", resolveDir: root }, outfile: join(root, 'gen/qr.js'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, logLevel: 'warning' });
+// The Core loopback needs only the World. 回环测试无需二维码库。
+if (!process.argv.includes('--world-only')) await build({ stdin: { contents: "export { default } from 'jsqr';", resolveDir: root }, outfile: join(root, 'gen/qr.js'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, logLevel: 'warning' });
 const node = Object.values(result.metafile.inputs).flatMap((i) => i.imports).filter((i) => i.external);
 if (node.length) throw new Error(`打进网页的代码引用了外部模块:${node.map((i) => i.path).join(', ')}`);
 const head = revision;

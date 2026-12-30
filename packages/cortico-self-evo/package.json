@@ -1,8 +1,8 @@
 {
   "name": "cortico-self-evo",
-  "version": "3.5.3-tina.0",
+  "version": "4.0.0",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
-  "description": "零依赖 Cortico 自我进化程序记忆核心：SQLite WAL 反射与 Step 5 演进账本、<2ms 精度门控路由、Shell Gravity 检测、契约检查、反事实回放、Step 4 提案与跨模型脱敏审计。",
+  "description": "Step 4 · Cortico 本地错误提示、工具回执分析、按任务去重的离线回放和可撤销试验账本。",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -22,12 +22,14 @@
     "ablation",
     "evolution-ledger",
     "model-matrix",
-    "sqlite"
+    "sqlite",
+    "step4"
   ],
   "main": "./src/index.mjs",
   "exports": {
     ".": "./src/index.mjs",
     "./store": "./src/reflex-store.mjs",
+    "./telemetry-signals.mjs": "./src/telemetry-signals.mjs",
     "./router": "./src/reflex-router.mjs",
     "./lint": "./src/schema-lint.mjs",
     "./contracts": "./src/builtin-contracts.mjs",
@@ -43,7 +45,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "self-evo": "./bin/self-evo.mjs"
+    "self-evo": "bin/self-evo.mjs"
   },
   "files": [
     "bin",
@@ -66,11 +68,11 @@
   "author": "rtmhjx (https://github.com/rtmhjx)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
     "directory": "packages/cortico-self-evo"
   },
-  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-self-evo#readme",
   "bugs": {
-    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

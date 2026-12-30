@@ -19,7 +19,7 @@ World 不直接访问 Memory 或调用 Persona 的工具。
 | `webUi?()` | WebUI 页声明(见 [webui.md](webui.md)) |
 | `outputTap?()` | 主 session 输出流的接收器(演出、字幕);这一刻没有接收器时返回 `undefined`。接收器只看不对外说时写 `silent: true`,输出不因它算作已经说出口 |
 | `onHandoffEnded?()`、`onTurnEnded?(context?)` | 交接结束与主循环一轮结束的通知;一轮因回复截断而结束时，`onTurnEnded` 带一个说明原因的参数(`IncompleteTurnContext`);隐藏的 World 不接收 |
-| `onEventsSettled?(events, outcome)` | 本 World 的事件写入主 session(`delivered`)或被操作者清空队列丢弃(`discarded`) |
+| `onEventsSettled?(events, outcome)` | 本 World 的事件写入主 session(`delivered`)或因清空队列、超出重启补投上限而丢弃(`discarded`) |
 | `onRunPhase?(phase)` | 主循环的 `RunPhase`(`idle`、`delivering`、`model`、`tools`、`backoff`、`handoff`,轮序号,执行中的工具名,没恢复的模型请求失败 `failure`)改变时同步调用;隐藏的 World 不接收 |
 | `shutdownVerification?(language)` | 关机前要核对的外部状态,同步只读快照;文案按 `language` 给 |
 
@@ -54,6 +54,8 @@ Core 通过 `WorldHost` 向 World 提供以下能力:
 
 主循环在轮次边界接收新事件:工具全部返回后,或 `preempt`、`interrupt` 取消模型调用后。
 外部事件默认 `debounce`,内部事件默认 `flush`。`deliver: false` 仅存储事件。
+隐藏期间写入的原文和明确要求仅存储的事件由 Core 标记为 `finalArchive: true`，重启后仍只供查阅。
+尚未处理的可见候选允许重启补投。World 不能替 Core 设定这个标记。
 
 被动变化通过事件报告,主动查询通过工具提供。当前状态快照使用 `pushDeferred` 在投递时读取,
 配合 `piggyback` 随其他事件投递。新信息让还没出口的回答作废时用 `preempt`;用户要求停下正在做的事时

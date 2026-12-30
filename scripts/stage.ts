@@ -34,7 +34,7 @@ const WINDOW = join(ROOT, 'console');
 const WINDOW_OUT = join(ROOT, 'build', 'console');
 
 if (!existsSync(join(VENDOR, 'src', 'core'))) {
-  console.error('vendor/cortico 是空的:先运行 git submodule update --init --recursive');
+  console.error('vendor/cortico 为空，请从同一版本的完整源码恢复锁定的 Cortico。');
   process.exit(1);
 }
 
@@ -92,7 +92,9 @@ const esbuild = await import('esbuild');
 // the settings window: one ES module bundle (the CSS it imports becomes index.css), its stylesheet, the page.
 // The version and the build's channel (COOPANION_CHANNEL as scripts/pack.ts writes it into the app, github
 // by default) go in for the release check in the title bar.
-const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
+const channel = process.argv.includes('--win-portable') ? 'portable'
+  : process.argv.includes('--win-installer') ? 'github' : process.env.COOPANION_CHANNEL;
+const { version, productName } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; productName: string };
 rmSync(WINDOW_OUT, { recursive: true, force: true });
 mkdirSync(WINDOW_OUT, { recursive: true });
 await esbuild.build({
@@ -108,12 +110,13 @@ await esbuild.build({
   jsx: 'automatic',
   define: {
     COOPANION_VERSION: JSON.stringify(version),
-    COOPANION_CHANNEL: JSON.stringify(process.env.COOPANION_CHANNEL === 'steam' ? 'steam' : 'github'),
+    COOPANION_CHANNEL: JSON.stringify(channel === 'steam' || channel === 'portable' ? channel : 'github'),
     'process.env.NODE_ENV': '"production"',
   },
   logLevel: 'warning',
 });
-cpSync(join(WINDOW, 'index.html'), join(WINDOW_OUT, 'index.html'));
+const html = readFileSync(join(WINDOW, 'index.html'), 'utf8');
+writeFileSync(join(WINDOW_OUT, 'index.html'), html.replace('__PRODUCT_NAME__', productName));
 const slash = (path: string) => relative(WINDOW_OUT, path).split(sep).join('/');
 const windowEntry = join(WINDOW_OUT, 'tailwind.entry.css');
 writeFileSync(windowEntry, [

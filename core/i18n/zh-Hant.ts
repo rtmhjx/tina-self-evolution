@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const zhHant: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "自動更新", description: "自動下載並在結束應用程式時安裝更新。關閉後立即停止檢查和下載，已下載的更新也不會自動安裝。" },
+    autoUpdate: { title: "自動更新", description: "從下方網址下載已簽署的更新，結束時安裝。關閉後停止檢查、下載和安裝。" },
     language: { title: '語言', description: '介面和 Coo 說話都使用這種語言，修改後立即生效。' },
-    telemetry: { title: '匿名使用統計', description: '傳送不含對話內容的使用次數與設定，幫助改進 Coopanion (survey.palailab.org)。欄位見 docs/TELEMETRY.md。' },
+    telemetry: { title: "使用統計", description: "傳送隨機安裝識別碼和每日啟動、Token、呼叫及錯誤次數，不含對話、金鑰或檔案。" },
     contextRing: { title: '上下文圓環', description: '在對話頁輸入框顯示一個圓環，表示離整理之前的對話還有多遠。' },
-    roundsSoft: { title: '收尾提醒', suffix: '次', description: '單次喚醒請求模型達到此次數時，提醒 Coo 完成目前任務後結束本輪。' },
-    roundsHard: { title: '單次喚醒上限', suffix: '次', description: '單次喚醒最多請求模型的次數，達到後結束本輪。' },
+    roundsSoft: { title: '請求提醒', suffix: '次', description: '單次喚醒達到這個請求次數時提醒 Coo。填 0 關閉提醒。' },
+    roundsHard: { title: '單次喚醒上限', suffix: '次', description: '達到上限後結束本輪。填 0 不限次數，可能增加模型費用。' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `我連續 ${n} 次沒能從模型那裡拿到回覆。錯誤${status ? ` ${status}` : ''}：${reason}。${advice}`,
-    reasoningReplay: (n: number) => `我連續 ${n} 次沒能從模型那裡拿到回覆：這家服務商要求每次呼叫工具前都回傳思考內容，Tina Self Evolution 對它關掉了這一項。請把這件事回報給開發者：https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `我連續 ${n} 次沒能從模型那裡拿到回覆：這家服務商要求每次呼叫工具前都回傳思考內容，${productLabel} 對它關掉了這一項。請把這件事回報給開發者：https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: '請在設定的「開始」頁檢查 API Key，那裡可以測試連線。',
       model: '請在設定的「開始」頁檢查模型名稱，那裡可以測試連線。',
@@ -36,6 +38,7 @@ const zhHant: Translation<CoreText> = {
   quit: '結束應用程式',
 
   status: {
+    computer: '正在使用電腦工具', mobile: '正在使用手機工具', controls: '正在開啟控制設定', notes: '正在整理記憶', review: '正在檢視工具結果',
     read: '在查看', browse: '在翻閱', memory: '記憶', find: '在尋找', search: '在搜尋', write: '在寫入', edit: '在修改', append: '在附加',
     delete: '在刪除', moveFile: '在移動', save: '在儲存', screen: '在查看螢幕', windows: '在查看開啟的視窗', rightClick: '在按右鍵', doubleClick: '在點兩下', click: '在點選',
     move: '在移動滑鼠', drag: '在拖曳', mouseDown: '在按下滑鼠', mouseUp: '在放開滑鼠', scroll: '在捲動', focus: '在切換視窗', type: '在打字', key: '在按鍵', wait: '在等待',

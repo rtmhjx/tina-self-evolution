@@ -130,7 +130,7 @@ public final class Settings {
     JSONObject connectionProfile() {
         return NativeCaptureBroker.json("profile_id", mainTarget(), "device_id", deviceId(), "channel_url", endpoint(),
                 "remote_channel_url", remoteEndpoint(), "lan_channel_url", lanEndpoint(), "lan_active", lanReachable,
-                "native_url", "http://127.0.0.1:8880");
+                "native_url", BuildConfig.LOCAL_WORKBENCH ? "http://127.0.0.1:" + NativeSurfaceServer.PORT : "");
     }
     /** A SOCKS proxy is opt-in and only applies to the endpoint it was configured for. */
     int socksProxyPort() {

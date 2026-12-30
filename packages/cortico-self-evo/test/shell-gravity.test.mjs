@@ -83,7 +83,7 @@ test('detectToolSurfaceOverlap identifies overlapping Cortico built-in and works
   assert.equal(builtinOnly.hasWorkspaceReadOrSearch, false);
 });
 
-test('workspace-shell-gravity-nudge fires only when workspace_read/search is allowed and streak >= 2, adapting text on tool-surface overlap', async () => {
+test('custom read hint fires only when workspace_read/search is allowed and streak >= 2, adapting text on tool-surface overlap', async () => {
   const lint = await lintCatalogFile(CATALOG_PATH);
   assert.equal(lint.ok, true);
   assert.equal(lint.errorCount, 0);
@@ -91,6 +91,12 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
 
   const store = new ReflexStore(':memory:');
   store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'shell-gravity-test'));
+  assert.equal(store.getReflex('workspace-shell-gravity-nudge'), null);
+  store.upsertReflex({
+    id: 'custom-read-note', L2: 'Read detected.', L3: 'Read detected.', overlapNote: '宿主机真实文件/代码仓',
+    triggers: { tools: ['workspace_run'], signalGate: { anyOfSignals: ['shell_gravity_streak'],
+      requireAllowedToolsAny: ['workspace_read', 'workspace_search'] } },
+  });
   const router = new ReflexRouter(store);
 
   // Streak = 1 -> does NOT fire
@@ -100,12 +106,11 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
     modelFamily: 'deepseek-flash',
     modelTier: 'weak',
     lastTool: 'workspace_run',
-    activeTools: ['workspace_run'],
     allowedTools: ['workspace_run', 'workspace_read', 'workspace_search'],
     shellGravityStreak: 1,
     includeGauge: false,
   });
-  assert.equal(streak1.selected.some((s) => s.reflex.id === 'workspace-shell-gravity-nudge'), false);
+  assert.equal(streak1.selected.some((s) => s.reflex.id === 'custom-read-note'), false);
 
   // Streak >= 2, but workspace_read/workspace_search NOT in allowedTools -> suppressed
   const noReadAllowed = router.route({
@@ -114,13 +119,12 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
     modelFamily: 'deepseek-flash',
     modelTier: 'weak',
     lastTool: 'workspace_run',
-    activeTools: ['workspace_run'],
     allowedTools: ['workspace_run'],
     shellGravityStreak: 2,
     includeGauge: false,
   });
-  assert.equal(noReadAllowed.selected.some((s) => s.reflex.id === 'workspace-shell-gravity-nudge'), false);
-  assert.ok(noReadAllowed.suppressed.some((s) => s.id === 'workspace-shell-gravity-nudge' && s.reason === 'required-tool-unavailable'));
+  assert.equal(noReadAllowed.selected.some((s) => s.reflex.id === 'custom-read-note'), false);
+  assert.ok(noReadAllowed.suppressed.some((s) => s.id === 'custom-read-note' && s.reason === 'required-tool-unavailable'));
 
   // Streak >= 2 with workspace_read available, NO overlap -> fires without overlap note
   const noOverlap = router.route({
@@ -129,12 +133,11 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
     modelFamily: 'deepseek-flash',
     modelTier: 'weak',
     lastTool: 'workspace_run',
-    activeTools: ['workspace_run'],
     allowedTools: ['workspace_run', 'workspace_read', 'workspace_search'],
     shellGravityStreak: 2,
     includeGauge: false,
   });
-  const cardClean = noOverlap.selected.find((s) => s.reflex.id === 'workspace-shell-gravity-nudge');
+  const cardClean = noOverlap.selected.find((s) => s.reflex.id === 'custom-read-note');
   assert.ok(cardClean);
   assert.equal(noOverlap.toolSurfaceOverlap, false);
   assert.equal(cardClean.projected.text.includes('宿主机真实文件'), false);
@@ -146,18 +149,17 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
     modelFamily: 'deepseek-flash',
     modelTier: 'weak',
     lastTool: 'workspace_run',
-    activeTools: ['workspace_run'],
     allowedTools: ['read_file', 'grep_files', 'workspace_run', 'workspace_read', 'workspace_search'],
     shellGravityStreak: 3,
     includeGauge: false,
   });
-  const cardOverlap = withOverlap.selected.find((s) => s.reflex.id === 'workspace-shell-gravity-nudge');
+  const cardOverlap = withOverlap.selected.find((s) => s.reflex.id === 'custom-read-note');
   assert.ok(cardOverlap);
   assert.equal(withOverlap.toolSurfaceOverlap, true);
   assert.ok(cardOverlap.projected.text.includes('宿主机真实文件/代码仓'));
 
   // Hook tracks streak across consecutive PowerShell read calls and resets on workspace_read
-  const hook = createSelfEvoHook({ mode: 'shadow' });
+  const hook = createSelfEvoHook({ mode: 'shadow', store });
   hook.afterTool({ sessionId: 'sg-hook', tool: 'workspace_run', args: { script: 'Get-Content src\\a.mjs' }, receipt: 'RUN exit=0' });
   const a2 = hook.afterTool({ sessionId: 'sg-hook', tool: 'workspace_run', args: { script: 'Select-String -Path src\\*.mjs -Pattern "fn"' }, receipt: 'RUN exit=0' });
   assert.equal(a2.shellGravityStreak, 2);
@@ -168,7 +170,7 @@ test('workspace-shell-gravity-nudge fires only when workspace_read/search is all
     spec: { model: 'deepseek-flash', contextWindow: 128_000 },
     activeTools: ['workspace_run', 'workspace_read', 'read_file'],
   });
-  assert.ok(pre3.route.selected.some((s) => s.reflex.id === 'workspace-shell-gravity-nudge'));
+  assert.ok(pre3.route.selected.some((s) => s.reflex.id === 'custom-read-note'));
 
   const a3 = hook.afterTool({ sessionId: 'sg-hook', tool: 'workspace_read', args: { paths: ['src/a.mjs:1-40'] }, receipt: '1:aa|const x = 1;' });
   assert.equal(a3.shellGravityStreak, 0);

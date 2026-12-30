@@ -9,10 +9,14 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildRequestTailOverlay, ReflexRouter } from './reflex-router.mjs';
+import { buildRequestTailOverlay, canAttachTail, ReflexRouter } from './reflex-router.mjs';
+import { upgradeBundledCatalog } from './catalog-upgrade.mjs';
+import { bindTask, boundedAdd, targetKey } from './evidence.mjs';
 import { loadCatalogFiles, ReflexStore } from './reflex-store.mjs';
 import {
-  callSignature,
+  deviceResult,
+  transportFailed,
+  verifiedRetry,
   classifyModel,
   detectShellGravity,
   extractBadSmells,
@@ -52,6 +56,7 @@ function extractActiveTools(ctx) {
   if (Array.isArray(ctx?.activeTools)) return ctx.activeTools;
   if (Array.isArray(ctx?.schemas)) return ctx.schemas.map((s) => s?.name).filter(Boolean);
   if (Array.isArray(ctx?.tools)) return ctx.tools.map((t) => (typeof t === 'string' ? t : t?.name)).filter(Boolean);
+  if (Array.isArray(ctx?.allowedTools)) return ctx.allowedTools;
   return [];
 }
 
@@ -89,6 +94,8 @@ export function createSelfEvoHook(options = {}) {
 
   let store = null;
   let router = null;
+  let dataVersion = null;
+  let readVersion = null;
   let closed = false;
   let initError = null;
   const sessionState = new Map();
@@ -98,6 +105,13 @@ export function createSelfEvoHook(options = {}) {
     afterCalls: 0,
     shadowLogged: 0,
     activeInjected: 0,
+    observedRetries: 0,
+    independentSamples: 0,
+    unassignedObservations: 0,
+    repeatedErrors: 0,
+    staleOrDuplicate: 0,
+    deviceResults: {},
+    transportFailures: 0,
     gatedCount: 0,
     failOpenErrors: 0,
     lastError: null,
@@ -122,6 +136,14 @@ export function createSelfEvoHook(options = {}) {
       if (catalogFiles.length > 0 && store.listReflexes({ status: null }).length === 0) {
         const items = loadCatalogFiles(catalogFiles, 'hook-runtime');
         store.seedCatalog(items);
+      } else if (catalogPath === DEFAULT_CATALOG_PATH && store.db) {
+        upgradeBundledCatalog(store, loadCatalogFiles([catalogPath], 'hook-runtime'));
+      }
+      // SQLite's data_version changes only on commits by another connection.
+      // Local catalog edits are handled by the router's in-memory revision.
+      if (store.db && (!store.ownsDb || (options.dbPath && options.dbPath !== ':memory:'))) {
+        readVersion = store.db.prepare('PRAGMA data_version');
+        dataVersion = readVersion.get().data_version;
       }
       router = new ReflexRouter(store, {
         maxCardsPerRound,
@@ -134,11 +156,22 @@ export function createSelfEvoHook(options = {}) {
     }
   }
 
-  function getSession(sessionKey) {
+  function getSession(sessionKey, model = null) {
     const key = String(sessionKey || 'default');
     let st = sessionState.get(key);
+    if (st && model && st.model && model !== st.model) {
+      router.resetSession(key);
+      st = null;
+    }
     if (!st) {
+      if (sessionState.size >= 512) sessionState.delete(sessionState.keys().next().value);
       st = {
+        callIds: new Set(),
+        requestIds: new Set(),
+        turnId: null,
+        task: null,
+        hostTask: false,
+        lastTarget: null,
         lastTool: null,
         lastErrorCode: null,
         badSmells: [],
@@ -153,17 +186,18 @@ export function createSelfEvoHook(options = {}) {
         prevSig: null,
         stalledOrResynced: false,
         pendingRoute: null,
-        pendingModelFamily: 'unknown',
-        pendingModelTier: 'strong',
+        model,
       };
       sessionState.set(key, st);
     }
+    if (model) st.model = model;
     return st;
   }
 
   function appendTelemetry(record) {
     if (!telemetryPath) return;
-    appendFileSync(telemetryPath, `${JSON.stringify(record)}\n`, 'utf8');
+    try { appendFileSync(telemetryPath, `${JSON.stringify(record)}\n`, 'utf8'); }
+    catch (error) { recordFailOpen('telemetry', error); }
   }
 
   function beforeRequest(ctx = {}) {
@@ -187,10 +221,21 @@ export function createSelfEvoHook(options = {}) {
       ensureInitialized();
 
       const sessionKey = ctx.sessionId || ctx.role || 'default';
-      const st = getSession(sessionKey);
-      st.roundCounter += 1;
       const modelInfo = classifyModel(ctx.spec?.model || ctx.modelFamily, ctx.provider);
       const modelFamily = ctx.modelFamily || modelInfo.modelFamily;
+      const st = getSession(sessionKey, modelFamily);
+      const skip = { mode, outbound: rawOutbound, tailText: '', mutated: false, route: null, error: null };
+      if (ctx.requestId != null && !boundedAdd(st.requestIds, ctx.requestId)) return skip;
+      st.pendingRoute = null;
+      st.turnId = ctx.turnId ?? null;
+      if (bindTask(st, ctx)) {
+        st.lastTool = st.lastErrorCode = st.lastTarget = null;
+        st.badSmells = st.signals = st.lastPaths = [];
+      }
+      st.roundCounter += 1;
+      const prior = { tool: st.lastTool, code: st.lastErrorCode, target: st.lastTarget };
+      st.lastErrorCode = st.lastTarget = null;
+      if (mode === 'active' && !canAttachTail(rawOutbound)) return skip;
       const modelTier = ctx.modelTier || modelInfo.modelTier;
       const wireFormat = ctx.wireFormat || modelInfo.wireFormat;
       const activeTools = extractActiveTools(ctx);
@@ -202,15 +247,18 @@ export function createSelfEvoHook(options = {}) {
         ? ctx.ctxRatio
         : (hard > 0 && est > 0 ? Math.min(1.0, est / hard) : 0);
 
-      const includeGauge = defaultIncludeGauge !== undefined
-        ? Boolean(defaultIncludeGauge)
-        : Boolean(ctx.peerSnapshot);
+      const includeGauge = defaultIncludeGauge === true;
 
       const routeSignals = new Set(ctx.signals ?? st.signals);
       if (st.pendingRunAfterWrite && activeTools.includes('workspace_run')) {
         routeSignals.add('script_after_write');
       }
 
+      if (readVersion) {
+        const version = readVersion.get().data_version;
+        if (version !== dataVersion) router.refreshIndex();
+        dataVersion = version;
+      }
       const route = router.route({
         sessionId: sessionKey,
         modelFamily,
@@ -221,9 +269,9 @@ export function createSelfEvoHook(options = {}) {
         role: ctx.role || null,
         userText,
         activeTools,
-        allowedTools: ctx.allowedTools ?? (activeTools.length ? activeTools : null),
+        allowedTools: ctx.allowedTools ?? activeTools,
         lastTool: ctx.lastTool !== undefined ? ctx.lastTool : st.lastTool,
-        lastErrorCode: ctx.lastErrorCode !== undefined ? ctx.lastErrorCode : st.lastErrorCode,
+        lastErrorCode: ctx.lastErrorCode !== undefined ? ctx.lastErrorCode : prior.code,
         badSmells: ctx.badSmells ?? st.badSmells,
         signals: [...routeSignals],
         shellGravityStreak: ctx.shellGravityStreak ?? st.shellGravityStreak,
@@ -243,10 +291,6 @@ export function createSelfEvoHook(options = {}) {
         turnId: ctx.turnId ?? null,
         probeRoll: ctx.probeRoll ?? null,
       });
-
-      st.pendingRoute = route;
-      st.pendingModelFamily = modelFamily;
-      st.pendingModelTier = modelTier;
 
       const gatedItems = route.suppressed.filter((s) => s.reason === 'strong-clear-zero-gate');
       if (gatedItems.length > 0 && route.selected.length === 0) {
@@ -306,19 +350,36 @@ export function createSelfEvoHook(options = {}) {
         };
       }
 
+      const admit = router.adviceBudget(sessionKey, route);
       if (!route.tailText || !Array.isArray(rawOutbound) || rawOutbound.length === 0) {
         return {
           mode,
           outbound: rawOutbound,
           tailText: '',
           mutated: false,
-          route,
+          route, admit,
           error: null,
         };
       }
 
       const overlay = buildRequestTailOverlay(rawOutbound, route);
       if (overlay.mutated) {
+        const selected = [];
+        for (const sel of route.selected) {
+          const data = {
+            modelFamily, reflexId: sel.reflex.id, channel: sel.channel, injectedLevel: sel.level,
+            wasProbe: sel.wasProbe, brainFog: sel.brainFog, triggerScore: sel.triggerScore,
+            utility: sel.utility, tokensInjected: sel.projected.tokens, matchedError: sel.matchedError,
+            turnId: st.turnId, defaultLevel: modelTier === 'weak' ? 'L3' : modelTier === 'strong' ? 'L1' : 'L2',
+          };
+          try { store.recordAttachment(data); }
+          catch (error) { recordFailOpen('attachment', error); continue; }
+          if (prior.target && prior.code && prior.code === sel.matchedError
+              && prior.tool === (ctx.lastTool ?? prior.tool)) {
+            selected.push(data);
+          }
+        }
+        if (selected.length) st.pendingRoute = { ...prior, selected };
         counters.activeInjected += 1;
         appendTelemetry({
           ts: new Date().toISOString(),
@@ -351,10 +412,11 @@ export function createSelfEvoHook(options = {}) {
         sessionHash: overlay.sessionHash,
         prefixBeforeLastHash: overlay.prefixBeforeLastHash,
         outboundPrefixBeforeLastHash: overlay.outboundPrefixBeforeLastHash,
-        route,
+        route, admit,
         error: null,
       };
     } catch (err) {
+      sessionState.delete(String(ctx?.sessionId || ctx?.role || 'default'));
       recordFailOpen('beforeRequest', err);
       return {
         mode,
@@ -380,18 +442,30 @@ export function createSelfEvoHook(options = {}) {
       ensureInitialized();
 
       const st = getSession(ctx.sessionId || ctx.role || 'default');
+      if ((ctx.turnId != null && st.turnId != null && ctx.turnId !== st.turnId)
+          || (ctx.modelFamily && st.model && ctx.modelFamily !== st.model)
+          || (ctx.callId != null && !boundedAdd(st.callIds, JSON.stringify([ctx.turnId, ctx.callId])))) {
+        counters.staleOrDuplicate += 1;
+        return { ok: true, mode, ignored: true, error: null };
+      }
       const tool = String(ctx.tool || '');
       const args = ctx.args ?? null;
-      const receipt = String(ctx.receipt || '');
-      const failed = isToolCallFailed({ failed: ctx.failed, receipt });
-      const errCode = extractToolErrorCode(receipt, failed);
+      const receipt = typeof ctx.receipt === 'object' ? JSON.stringify(ctx.receipt) : String(ctx.receipt || '');
+      const call = { ...ctx, tool, receipt };
+      const device = deviceResult(call);
+      if (transportFailed(call)) counters.transportFailures++;
+      if (device) counters.deviceResults[device] = (counters.deviceResults[device] ?? 0) + 1;
+      const failed = isToolCallFailed(call);
+      const errCode = failed ? extractToolErrorCode(receipt, true) : null;
       const smells = extractBadSmells(tool, args, receipt, failed);
       const preSignals = extractPreFlightSignals(tool, args);
       const gravity = detectShellGravity(tool, args);
       const paths = extractTargetPaths(tool, args);
 
-      const sig = callSignature(tool, args);
-      if (st.prevSig === sig && tool !== 'end_turn') {
+      if (bindTask(st, ctx)) st.pendingRoute = null;
+      const sig = targetKey(tool, args, st.task);
+      st.lastTarget = sig;
+      if (sig && st.prevSig === sig && tool !== 'end_turn') {
         st.dupStreak += 1;
       } else if (failed && st.lastTool === tool && st.lastErrorCode) {
         st.dupStreak += 1;
@@ -438,48 +512,29 @@ export function createSelfEvoHook(options = {}) {
       if (st.pendingRunAfterWrite) nextSignals.add('script_after_write');
       st.signals = [...nextSignals];
 
-      const pendingRoute = st.pendingRoute;
-      if (pendingRoute?.selected?.length) {
-        const defaultLevel = st.pendingModelTier === 'strong' ? 'L1' : st.pendingModelTier === 'medium' ? 'L2' : 'L3';
-        for (const sel of pendingRoute.selected) {
-          const matchesToolOrError = Boolean(
-            (errCode && (sel.reflex.triggers?.errorCodes?.includes(errCode) || sel.reflex.errorRx?.[errCode]))
-            || smells.some((sm) => sel.reflex.triggers?.badSmells?.includes(sm))
-            || (failed && sel.reflex.triggers?.tools?.includes(tool)),
-          );
-          if (mode === 'active') {
-            store.recordOutcome({
-              modelFamily: st.pendingModelFamily,
-              reflexId: sel.reflex.id,
-              channel: sel.channel,
-              injectedLevel: sel.level,
-              wasProbe: sel.wasProbe,
-              brainFog: sel.brainFog,
-              triggerScore: sel.triggerScore,
-              utility: sel.utility,
-              tokensInjected: sel.projected.tokens,
-              matchedError: sel.matchedError,
-              violation: matchesToolOrError,
-              rescued: Boolean(sel.channel === 'error' && !matchesToolOrError && !failed),
-              turnId: ctx.turnId ?? null,
-              defaultLevel,
-            });
-          } else if (mode === 'shadow' && matchesToolOrError) {
-            appendTelemetry({
-              ts: new Date().toISOString(),
-              mode: 'shadow_followup',
-              sessionId: ctx.sessionId || ctx.role || 'default',
-              reflexId: sel.reflex.id,
-              tool,
-              failed,
-              errCode,
-              smells,
-              salvageableSignal: true,
-            });
+      // Multiple tools can complete after one request. Only a matching retry
+      // can settle the attachment. The next request expires it unconditionally.
+      const pending = st.pendingRoute;
+      if (pending && pending.tool === tool && pending.target === sig) {
+        st.pendingRoute = null;
+        const violation = failed && errCode === pending.code;
+        const rescued = !failed && verifiedRetry(call);
+        if (rescued || violation) {
+          if (rescued) counters.observedRetries++;
+          else counters.repeatedErrors++;
+          if (st.hostTask && st.task === null) {
+            // Count the observed retry and the already paid attachment. A
+            // delivery with no verified task never enters the mastery sample.
+            counters.unassignedObservations++;
+          } else {
+            for (const data of pending.selected) {
+              const row = store.recordOutcome({ ...data, taskId: st.task ?? undefined,
+                alreadyAttached: true, violation, rescued });
+              if (st.task && !row.duplicate) counters.independentSamples++;
+            }
+            router.refreshIndex();
           }
         }
-        if (mode === 'active') router.refreshIndex();
-        st.pendingRoute = null;
       }
 
       return {
@@ -492,6 +547,7 @@ export function createSelfEvoHook(options = {}) {
         error: null,
       };
     } catch (err) {
+      sessionState.delete(String(ctx?.sessionId || ctx?.role || 'default'));
       recordFailOpen('afterTool', err);
       return {
         ok: false,
@@ -504,6 +560,7 @@ export function createSelfEvoHook(options = {}) {
   function close() {
     if (closed) return;
     closed = true;
+    sessionState.clear();
     try {
       if (store && !options.store) {
         store.close();
@@ -518,7 +575,11 @@ export function createSelfEvoHook(options = {}) {
       return mode;
     },
     setMode(nextMode) {
-      if (VALID_HOOK_MODES.includes(nextMode)) mode = nextMode;
+      if (mode !== nextMode && VALID_HOOK_MODES.includes(nextMode)) {
+        sessionState.clear();
+        router?.resetSession();
+        mode = nextMode;
+      }
     },
     beforeRequest,
     afterTool,
@@ -528,6 +589,7 @@ export function createSelfEvoHook(options = {}) {
         mode,
         closed,
         ...counters,
+        deviceResults: { ...counters.deviceResults },
       };
     },
     getStore() {

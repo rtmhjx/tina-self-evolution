@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,7 +103,7 @@ function createMockConsole(t, initialState = {}) {
   });
 }
 
-async function startTestWorld(t, cfg = {}) {
+async function startTestWorld(t, cfg = {}, host = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'w723-preset-world-'));
   const warnings = [];
   const world = new TinaMobileWorld({
@@ -115,6 +116,7 @@ async function startTestWorld(t, cfg = {}) {
     store: { range: () => [], latestCursor: () => 0 },
     pushEvent: () => { throw new Error('Preset routes must not wake a model'); },
     log: { warn: (msg, meta) => warnings.push({ msg, meta }) },
+    ...host,
   });
   t.after(async () => {
     await world.stop();
@@ -577,4 +579,31 @@ test('multi-preset profile switching keeps self-contained fixtures valid through
   const preview = await reqJson('POST', '/v1/presets/preview', { id: 'safe-minimal' });
   assert.equal(preview.status, 200);
   assert.equal(preview.json.baseCheck.ok, true);
+});
+
+test('preview, apply and rollback follow the bound Core when its configured port is stale', async t => {
+  const obsolete = await createMockConsole(t);
+  const current = await createMockConsole(t);
+  const fixture = mkdtempSync(join(tmpdir(), 'managed-presets-'));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const presetsFile = join(fixture, 'presets.json');
+  writeFileSync(presetsFile, JSON.stringify(samplePresetsDoc()));
+  const { dir, reqJson } = await startTestWorld(t, { presetsFile, consolePort: obsolete.port }, {
+    coreApi: () => ({ url: 'http://127.0.0.1:' + current.port, headers: {} }),
+  });
+  const deployment = createHash('sha256').update(dir).digest('hex');
+  current.setHooks({ onRequest({ url, reply }) {
+    if (url !== '/api/run/lifecycle') return false;
+    reply(200, { deployment, ready: true });
+    return true;
+  } });
+  const before = current.snapshotPrompts();
+  const body = { id: 'neon-ultra-thin' };
+  assert.equal((await reqJson('POST', '/v1/presets/preview', body)).json.hasChanges, true);
+  assert.equal((await reqJson('POST', '/v1/presets/apply', body)).json.applied, true);
+  assert.notDeepEqual(current.snapshotPrompts(), before);
+  assert.equal((await reqJson('POST', '/v1/presets/rollback', {})).status, 200);
+  assert.deepEqual(current.snapshotPrompts(), before);
+  assert.equal(obsolete.calls.length, 0);
+  assert.ok(current.calls.some(call => call.url === '/api/run/lifecycle'));
 });

@@ -95,23 +95,27 @@ describe.skipIf(!gitInstalled())('Coo’s workspace history', () => {
 });
 
 describe('PARTNER.md', () => {
-  it('goes into the prefix whole and cannot be deleted', async () => {
+  it('can be removed and the empty prefix still renders', async () => {
     const { p, run } = persona();
     await run('write_file', { path: PARTNER_FILE, content: 'Likes cats. Works late.' });
     const prefix = (await p.systemSegments({ now: new Date(), timezone: 'UTC', worlds: [] })).map((s) => s.text).join('\n');
     expect(prefix).toContain(`${PARTNER_NOTE}
 
 Likes cats. Works late.`);
-    expect(String(await run('delete_file', { path: PARTNER_FILE }))).toContain('[delete failed]');
+    expect(String(await run('delete_file', { path: PARTNER_FILE }))).toContain('[deleted]');
+    const next = await p.systemSegments({ now: new Date(), timezone: 'UTC', worlds: [] });
+    expect(next.map(s => s.text).join('')).not.toContain('Likes cats.');
+    expect(String(await run('delete_file', { path: 'CONSTITUTION.md' }))).toContain('[delete failed]');
   });
 
-  it('can have lines moved out of it but cannot be moved whole', async () => {
+  it('can be split into detail files and renamed as a whole', async () => {
     const { dir, run } = persona();
     await run('write_file', { path: PARTNER_FILE, content: 'Likes cats.\n2026-09: moved house.\n' });
-    expect(String(await run('move_file', { from: PARTNER_FILE, to: 'old.md' }))).toContain('[move failed]');
     await run('move_file', { from: PARTNER_FILE, to: `${PARTNER_DIR}/2026-09.md`, offset: 2 });
     expect(readFileSync(join(dir, PARTNER_FILE), 'utf8')).toBe('Likes cats.\n');
     expect(readFileSync(join(dir, PARTNER_DIR, '2026-09.md'), 'utf8')).toBe('2026-09: moved house.\n');
+    expect(String(await run('move_file', { from: PARTNER_FILE, to: 'old.md' }))).toContain('[moved]');
+    expect(readFileSync(join(dir, 'old.md'), 'utf8')).toBe('Likes cats.\n');
   });
 });
 

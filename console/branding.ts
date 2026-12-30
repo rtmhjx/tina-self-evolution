@@ -1,3 +1,5 @@
+import { productLabel } from './product.ts';
+
 /** Keep the Coo mark legible on a collapsed rail and name the distribution beside it. */
 export function tinaLettering(doc: Document): SVGGElement {
   const ns = 'http://www.w3.org/2000/svg';
@@ -17,6 +19,6 @@ export function tinaLettering(doc: Document): SVGGElement {
     group.append(t);
   };
   label('Tina', 109, 108, -5, 760);
-  label('SELF EVOLUTION', 154, 36, 4, 650);
+  label(productLabel.slice('Tina '.length).toUpperCase(), 154, 36, 4, 650);
   return group;
 }

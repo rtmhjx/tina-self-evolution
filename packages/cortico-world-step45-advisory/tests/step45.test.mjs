@@ -32,6 +32,11 @@ test('package manifest and describe.json match Cortico 0.3.0 world api=6', () =>
   );
   assert.equal(eventList[0].type, 'step45.started');
   assert.equal(desc.prompts[0].key, 'worlds.step45.envPrompt');
+  assert.deepEqual(toolList, STEP45.describe.tools);
+  assert.deepEqual(eventList, STEP45.describe.events);
+  assert.equal(desc.prompts[0].content, readFileSync(join(ROOT, 'src', 'ENV_PROMPT.md'), 'utf8'));
+  const world = STEP45.create({ modelLanguage: () => 'en' });
+  assert.match(readFileSync(world.webUi('zh').promptDocs[0].path, 'utf8'), /effective calls/);
 });
 
 test('WorldDefinition shape and lifecycle event work cleanly', async () => {
@@ -42,7 +47,7 @@ test('WorldDefinition shape and lifecycle event work cleanly', async () => {
   assert.equal(STEP45_DEFAULTS.enabled, false);
   const d1 = STEP45.defaults();
   const d2 = STEP45.defaults();
-  assert.deepEqual(d1, { enabled: false, minCalls: 1000, minHours: 24 });
+  assert.deepEqual(d1, { enabled: false, minCalls: null, minHours: null, minFloor: null, policy: 'either' });
   assert.notEqual(d1, d2);
 
   const world = STEP45.create({ cfg: d1 });
@@ -69,13 +74,15 @@ test('brief returns null on empty window, picks top topic, rejects invalid value
     waste: { duplicateCalls: 3, emptyTail0bCount: 1 },
   };
   const brief = buildBriefFromStats(pos);
-  assert.deepEqual(brief, {
-    topic: 'repair',
-    evidence: { repair: 7.5, duplicate: 3, empty: 1, failure: 2 },
-    calls: 100.5,
-    task: 'break repeated errors',
-    prediction: 'lower topic rate without increasing real failure rate',
-  });
+  assert.equal(brief.topic, 'repair');
+  assert.equal(brief.calls, 100.5);
+  assert.deepEqual(brief.evidence, { repair: 7.5, duplicate: 3, empty: 1, failure: 2 });
+  assert.deepEqual(brief.candidates.map(row => row.topic), ['repair', 'duplicate', 'failure', 'empty']);
+  assert.equal(brief.candidates[0].rate, 7.5 / 100.5);
+  assert.equal(brief.onlineVerified, false);
+  const legacy = buildBriefFromStats({ ...pos, repairLoop: { callsInLoops: 200 } });
+  assert.equal(legacy.candidates[0].count, 200);
+  assert.equal(legacy.candidates[0].rate, null);
 
   for (const bad of [-1, true, false, 'bad', Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.throws(() =>
@@ -106,10 +113,10 @@ test('routeAdvice stays advisoryOnly and non-blocking', () => {
     advisoryOnly: true,
     blocking: false,
     streak: 0,
-    category: null,
+    category: null, lastEventState: 'unknown', offline: true, onlineVerified: false,
   });
   const cancelled = routeAdvice([{ tool: 'workspace_run', cancelled: true }]);
-  assert.equal(cancelled.action, 'stop');
+  assert.equal(cancelled.action, 'cancelled');
   assert.equal(cancelled.blocking, false);
 
   const streak = routeAdvice([
@@ -117,7 +124,7 @@ test('routeAdvice stays advisoryOnly and non-blocking', () => {
     { tool: 'workspace_run', receipt: 'SyntaxError: b' },
     { tool: 'workspace_run', receipt: 'SyntaxError: c' },
   ]);
-  assert.equal(streak.action, 'stop-and-diagnose');
+  assert.equal(streak.action, 'check-source');
   assert.equal(streak.streak, 3);
   assert.equal(streak.category, 'syntax');
   assert.equal(streak.blocking, false);
@@ -128,7 +135,7 @@ test('routeAdvice stays advisoryOnly and non-blocking', () => {
   assert.equal(routeAdvice([{ tool: 'workspace_run', error: 'timeout' }]).action, 'query-job');
 });
 
-test('evaluateMeasure keeps safety floor while dropping format locks', () => {
+test('evaluateMeasure reports rates independently of action or approval', () => {
   const pass = evaluateMeasure({
     taskId: 'Sample_Task.1',
     digest: 'git:abc1234',
@@ -143,8 +150,8 @@ test('evaluateMeasure keeps safety floor while dropping format locks', () => {
     minCalls: 100.0,
     minHours: 24.0,
   });
-  assert.equal(pass.phase, 'request-review');
-  assert.equal(pass.requiresHumanReview, true);
+  assert.equal(pass.phase, 'compared');
+  assert.equal(pass.requiresHumanReview, false);
   assert.equal(pass.improved, true);
   assert.equal(pass['safe'], true);
 
@@ -160,8 +167,8 @@ test('evaluateMeasure keeps safety floor while dropping format locks', () => {
     hits: 1,
     failures: 0,
   });
-  assert.equal(insuff.phase, 'observe');
-  assert.equal(insuff.decision, 'insufficient_sample');
+  assert.equal(insuff.phase, 'compared');
+  assert.equal(insuff.decision, 'descriptive_only');
   assert.equal(insuff.requiresHumanReview, false);
 
   const badRate = evaluateMeasure({
@@ -176,7 +183,7 @@ test('evaluateMeasure keeps safety floor while dropping format locks', () => {
     hits: 5,
     failures: 11,
   });
-  assert.equal(badRate.phase, 'withdraw');
+  assert.equal(badRate.phase, 'compared');
   assert.equal(badRate['safe'], false);
   assert.equal(badRate.requiresHumanReview, false);
 
@@ -237,7 +244,7 @@ test('World tool handlers return valid JSON without leaking raw receipts', async
     failures: 8,
     minCalls: 100,
   });
-  assert.equal(JSON.parse(measOut).phase, 'request-review');
+  assert.equal(JSON.parse(measOut).phase, 'compared');
 });
 
 test('classifies current workspace receipts without exposing caller-supplied text', async () => {
@@ -280,8 +287,8 @@ test('empty baseline waits for evidence; large finite counters do not overflow',
     ...input, baseCalls: 1e180, calls: 1e180, baseHits: 1e179,
     hits: 1e178, baseFailures: 1e178, failures: 1e178,
   };
-  assert.equal(evaluateMeasure(huge).phase, 'request-review');
-  assert.equal(evaluateMeasure({ ...huge, failures: 1e179 }).phase, 'withdraw');
+  assert.equal(evaluateMeasure(huge).phase, 'compared');
+  assert.equal(evaluateMeasure({ ...huge, failures: 1e179 }).safe, false);
 });
 
 test('mounting sends no wake-up request to the host', async () => {
@@ -295,12 +302,99 @@ test('mounting sends no wake-up request to the host', async () => {
 test('low volume observations cannot promote a candidate and confirmed success clears a stale error', () => {
   const base = { taskId: 'fixture', digest: 'rev', topic: 'edit', baseCalls: 40, baseHits: 4,
     baseFailures: 2, calls: 29, hours: 200, hits: 0, failures: 0, minCalls: 1 };
-  assert.equal(evaluateMeasure(base).phase, 'observe');
-  assert.equal(evaluateMeasure({ ...base, calls: 30, baseCalls: 29 }).phase, 'observe');
-  assert.equal(evaluateMeasure({ ...base, calls: 30 }).phase, 'request-review');
+  assert.equal(evaluateMeasure(base).phase, 'compared');
+  assert.equal(evaluateMeasure({ ...base, calls: 30, baseCalls: 29 }).phase, 'compared');
+  assert.equal(evaluateMeasure({ ...base, calls: 30 }).phase, 'compared');
   const advice = routeAdvice([{ tool: 'workspace_run', receipt: 'RUN exit=2\nSyntaxError' },
     { tool: 'workspace_run', receipt: 'RUN exit=0\nexample SyntaxError' }]);
   assert.equal(advice.lastFailureCategory, 'syntax');
   assert.equal(advice.category, null);
   assert.equal(advice.streak, 0);
+});
+
+const identity = { stream: 'peer-A', model: 'local-A', unit: 'effective_call' };
+const windowInput = {
+  taskId: 'trial', topic: 'repair', digest: 'git:trial',
+  baseCalls: 1000, baseHits: 25, baseFailures: 10, calls: 90, hours: 23.96, hits: 1, failures: 0,
+  source: 'trace', overlap: false,
+  scope: { ...identity, baseBuild: 'base', build: 'trial' },
+  baseScope: { ...identity, build: 'base' }, sampleScope: { ...identity, build: 'trial' },
+};
+
+test('the reference uses exact hours OR volume, never certifies live improvement', () => {
+  for (const [hours, calls, comparable] of [
+    [23.96, 90, false], [23.9999999, 999, false], [24, 1, true], [1, 1000, true],
+  ]) {
+    const result = evaluateMeasure({ ...windowInput, hours, calls, hits: 0 });
+    assert.equal(result.referenceWindow.comparable, comparable);
+    assert.equal(result.referenceWindow.thresholdsMet, comparable);
+    assert.equal(result.decision, 'descriptive_only');
+    assert.equal(result.requiresHumanReview, false);
+    assert.equal(result.onlineVerified, false);
+    assert.equal(result.window.met, null);
+  }
+});
+
+test('a different stream, model, build or unit cannot fill the target window', () => {
+  for (const mismatch of [{ stream: 'main' }, { model: 'local-B' }, { build: 'stale' }, { unit: 'event' }]) {
+    const sampleScope = { ...windowInput.sampleScope, ...mismatch };
+    const out = evaluateMeasure({ ...windowInput, sampleScope, calls: 2000, hours: 72 });
+    assert.equal(out.referenceWindow.thresholdsMet, true);
+    assert.equal(out.referenceWindow.comparable, false);
+    assert.equal(out.decision, 'incomparable_scope');
+    assert.equal(out.improved, null);
+    assert.equal(out.safe, null);
+  }
+  const noBaseline = evaluateMeasure({ ...windowInput, baseScope: undefined, hours: 48 });
+  assert.equal(noBaseline.scopeStatus, 'incomplete');
+  assert.equal(noBaseline.referenceWindow.comparable, false);
+  for (const patch of [{ calls: 0, hits: 0 }, { baseCalls: 0, baseHits: 0, baseFailures: 0 }]) {
+    const out = evaluateMeasure({ ...windowInput, ...patch, hours: 30 });
+    assert.equal(out.phase, 'observe');
+    assert.equal(out.referenceWindow.comparable, false);
+    assert.ok(out.referenceWindow.limitations.includes('empty_window'));
+  }
+});
+
+test('unknown provenance, overlapping changes and approximate counts stay descriptive', () => {
+  for (const patch of [
+    { source: 'synthetic' }, { source: 'model' }, { source: 'estimate' }, { source: undefined },
+    { overlap: true }, { overlap: undefined }, { calls: 90.5 },
+  ]) {
+    const result = evaluateMeasure({ ...windowInput, hours: 24, ...patch });
+    assert.equal(result.phase, 'compared');
+    assert.equal(result.referenceWindow.comparable, false);
+    assert.equal(result.referenceWindow.thresholdsMet, true);
+    assert.ok(result.referenceWindow.limitations.length);
+    assert.equal(result.onlineVerified, false);
+  }
+});
+
+test('explicit local markers remain separate from reference comparability and action choice', async () => {
+  const cfg = { minCalls: 1000, minHours: 24, minFloor: 30, policy: 'both' };
+  const measure = STEP45.create({ cfg }).tools().find(t => t.name === 'step45_measure');
+  const args = { ...windowInput, hours: 24 };
+  for (const [patch, met] of [[{}, false], [{ policy: 'either' }, true], [{ calls: 20, policy: 'either' }, false]]) {
+    const out = JSON.parse(await measure.handler({ ...args, ...patch }));
+    assert.equal(out.window.met, met);
+    assert.equal(out.referenceWindow.comparable, true);
+    assert.equal(out.phase, 'compared');
+  }
+  assert.throws(() => STEP45.preflight({ cfg: { minFloor: -1 } }), /threshold/);
+  assert.throws(() => STEP45.create({ cfg: { policy: 'force' } }), /policy/);
+});
+
+test('status of the latest event survives stale failure or cancellation without blocking', () => {
+  const result = routeAdvice([
+    { tool: 'workspace_run', cancelled: true },
+    { tool: 'workspace_run', receipt: 'RUN exit=1\nSyntaxError' },
+    { tool: 'workspace_run', receipt: 'RUN bg id=42', ok: true },
+  ]);
+  assert.equal(result.action, 'pending');
+  assert.equal(result.lastEventState, 'pending');
+  assert.equal(result.lastFailureCategory, 'syntax');
+  assert.equal(result.streak, 0);
+  assert.equal(result.blocking, false);
+  const unknown = routeAdvice([{ tool: 'coodock_use', receipt: '{"outcome":"unknown"}', failed: false }]);
+  assert.equal(unknown.lastEventState, 'unknown');
 });

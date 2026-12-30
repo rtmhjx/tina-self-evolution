@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const fr: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "Mises à jour automatiques", description: "Télécharge les mises à jour et les installe à la fermeture. Désactiver cette option arrête immédiatement les recherches et téléchargements et empêche l’installation automatique des mises à jour déjà téléchargées." },
+    autoUpdate: { title: "Mises à jour automatiques", description: "Télécharge les mises à jour signées depuis l’adresse ci-dessous et les installe à la fermeture. Désactiver cette option arrête la recherche, le téléchargement et l’installation." },
     language: { title: 'Langue', description: "L'interface et Coo utilisent cette langue. Prend effet immédiatement." },
-    telemetry: { title: "Statistiques d'utilisation anonymes", description: "Envoie des comptages d'utilisation et les réglages, jamais les conversations, pour aider à améliorer Coopanion (survey.palailab.org). Les champs sont listés dans docs/TELEMETRY.md." },
+    telemetry: { title: "Statistiques d’utilisation", description: "Envoie un identifiant d’installation aléatoire et les totaux quotidiens des lancements, jetons, appels et erreurs. Aucun échange, clé ou fichier." },
     contextRing: { title: 'Anneau de contexte', description: 'Affiche dans la zone de saisie de la page Discussion un anneau indiquant combien il reste avant la mise en ordre de la conversation précédente.' },
-    roundsSoft: { title: 'Rappel de conclusion', suffix: 'requêtes', description: "Après ce nombre de requêtes au modèle dans un même réveil, un rappel demande à Coo de conclure ce qui est en cours et de terminer le tour." },
-    roundsHard: { title: 'Requêtes par réveil', suffix: 'requêtes', description: 'Le maximum de requêtes au modèle dans un même réveil ; le tour se termine quand il est atteint.' },
+    roundsSoft: { title: 'Rappel de requêtes', suffix: 'requêtes', description: 'Prévenir Coo après ce nombre de requêtes par réveil. 0 désactive le rappel.' },
+    roundsHard: { title: 'Requêtes par réveil', suffix: 'requêtes', description: 'Le tour finit à cette limite. 0 supprime la limite et peut augmenter les frais.' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `Mes ${n} dernières requêtes au modèle ont échoué. Erreur${status ? ` ${status}` : ''} : ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `Mes ${n} dernières requêtes au modèle ont échoué : ce service exige que la réflexion soit renvoyée avant chaque appel d'outil, et Tina Self Evolution a désactivé cela pour lui. Merci de le signaler aux développeurs : https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `Mes ${n} dernières requêtes au modèle ont échoué : ce service exige que la réflexion soit renvoyée avant chaque appel d'outil, et ${productLabel} a désactivé cela pour lui. Merci de le signaler aux développeurs : https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: "Vérifiez l'API Key sur la page Accueil des paramètres, où vous pouvez tester la connexion.",
       model: 'Vérifiez le nom du modèle sur la page Accueil des paramètres, où vous pouvez tester la connexion.',
@@ -36,6 +38,7 @@ const fr: Translation<CoreText> = {
   quit: "Quitter l'application",
 
   status: {
+    computer: 'Outil de bureau en cours', mobile: 'Outil mobile en cours', controls: 'Ouverture des réglages de contrôle', notes: 'Gestion des notes', review: 'Examen des résultats',
     read: 'Lit', browse: 'Parcourt', memory: 'mémoire', find: 'Cherche', search: 'Recherche', write: 'Écrit', edit: 'Modifie', append: 'Complète',
     delete: 'Supprime', moveFile: 'Déplace', save: 'Enregistre', screen: "Regarde l'écran", windows: 'Regarde les fenêtres ouvertes', rightClick: 'Fait un clic droit', doubleClick: 'Double-clique', click: 'Clique',
     move: 'Déplace la souris', drag: 'Fait glisser', mouseDown: 'Enfonce le bouton de la souris', mouseUp: 'Relâche le bouton de la souris', scroll: 'Fait défiler', focus: 'Change de fenêtre', type: 'Tape', key: 'Appuie sur', wait: 'Attend',

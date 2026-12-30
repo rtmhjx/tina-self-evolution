@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { assertLoopbackHost, assertLoopbackUrl } from './platform.mjs';
+import { resolveRounds } from './schema.mjs';
 
 function parseCliFlags(argv) {
   const opts = {};
@@ -63,13 +64,127 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
-const TERMINAL_STATUSES = new Set(['done', 'failed', 'cancelled', 'blocked']);
+const FINAL_REPORTS = new Set(['done', 'failed', 'blocked']);
+
+function rejectAction(code, status = 409) {
+  throw Object.assign(new Error(code), { code, status });
+}
+
+function setActive(state, task) {
+  state.activeTaskId = task?.taskId ?? null;
+  state.activeTask = task;
+  state.runPhase = task
+    ? { state: 'running', round: 1, enteredAt: new Date().toISOString() }
+    : { state: 'idle', round: 0 };
+}
+
+/** Simulate the Peer assignment counters, never a model's work or its acceptance. */
+function assign(state, kind, body) {
+  const taskId = String(body.taskId ?? (kind === 'cancel' ? state.activeTaskId : '') ?? '').trim();
+  if (!taskId) rejectAction('INVALID_TASK_ID', 400);
+  if (!['dispatch', 'steer', 'revise', 'cancel'].includes(kind)) rejectAction('INVALID_KIND', 400);
+  const prior = state.tasks[taskId];
+  const revise = kind === 'revise';
+  const { expectedEpoch, expectedAssignmentRev, expectedReportSeq } = body;
+  if (revise && [expectedEpoch, expectedAssignmentRev, expectedReportSeq].includes(undefined)) {
+    rejectAction('REVISION_FENCE_REQUIRED', 400);
+  }
+  if (expectedEpoch !== undefined && expectedEpoch !== state.epoch) rejectAction('STALE_EPOCH');
+  if (expectedAssignmentRev !== undefined && expectedAssignmentRev !== state.assignmentRev) rejectAction('STALE_ASSIGNMENT_REV');
+  if (expectedReportSeq !== undefined && expectedReportSeq !== (prior?.lastReportSeq ?? 0)) rejectAction('STALE_REPORT_SEQ');
+  if (kind !== 'dispatch' && !prior) rejectAction('TASK_NOT_FOUND', 404);
+
+  if (kind === 'cancel') {
+    if (prior.status === 'cancelled') return { task: prior, alreadyTerminal: true, trigger: null };
+    if (prior.epoch !== state.epoch || prior !== state.activeTask) rejectAction('TASK_NOT_RUNNING');
+    const task = {
+      ...prior, status: 'cancelled', assignmentRev: ++state.assignmentRev,
+      awaitingDecision: false, awaitingAsync: false, lastKind: kind, text: body.text,
+    };
+    state.tasks[taskId] = task;
+    setActive(state, null);
+    return { task, trigger: 'interrupt' };
+  }
+
+  if (kind === 'dispatch' && prior) rejectAction('TASK_EXISTS');
+  if (kind === 'steer' && prior !== state.activeTask) rejectAction('TASK_NOT_RUNNING');
+  if (revise && prior.status !== 'done') rejectAction('TASK_NOT_DONE');
+  if (kind !== 'steer' && state.activeTask) rejectAction('WORKER_BUSY');
+  if (body.maxHops !== undefined && (!Number.isSafeInteger(body.maxHops) || body.maxHops < 0)) {
+    rejectAction('INVALID_MAX_HOPS', 400);
+  }
+  const hop = body.hop ?? (prior?.hop ?? 0) + 1;
+  const maxHops = body.maxHops ?? prior?.maxHops ?? 0;
+  if (!Number.isSafeInteger(hop) || hop <= (prior?.hop ?? 0)) rejectAction('NON_MONOTONIC_HOP');
+  if (prior?.maxHops > 0 && (maxHops === 0 || maxHops > prior.maxHops)) rejectAction('MAX_HOPS_CANNOT_INCREASE', 400);
+  if (maxHops > 0 && hop > maxHops) {
+    // A failed revision leaves the old completion available for inspection.
+    if (kind === 'steer') {
+      prior.status = 'blocked';
+      prior.blockedReason = 'HOP_LIMIT_EXCEEDED';
+      prior.assignmentRev = ++state.assignmentRev;
+      prior.awaitingDecision = prior.awaitingAsync = false;
+      setActive(state, null);
+    }
+    rejectAction('HOP_LIMIT_EXCEEDED');
+  }
+
+  const previousAttempts = prior?.previousAttempts ?? [];
+  if (revise) {
+    const { attempt, assignmentRev, epoch, hop, lastReportSeq, lastReportId } = prior;
+    previousAttempts.push({ attempt, assignmentRev, epoch, hop, lastReportSeq, lastReportId, status: prior.status });
+  }
+  const task = {
+    taskId, status: 'running', lastKind: kind, hop, maxHops,
+    goal: prior?.goal ?? body.goal ?? '',
+    text: body.text || body.goal || '',
+    workdir: prior?.workdir ?? body.workdir ?? state.worktreePath ?? null,
+    assignmentRev: ++state.assignmentRev,
+    epoch: kind === 'steer' ? state.epoch : ++state.epoch,
+    attempt: (prior?.attempt ?? 1) + Number(revise),
+    previousAttempts,
+    lastReportSeq: prior?.lastReportSeq ?? 0,
+    lastReportStatus: null, lastReportId: null,
+    awaitingDecision: false, awaitingAsync: false,
+    startedAt: new Date().toISOString(),
+  };
+  state.tasks[taskId] = task;
+  setActive(state, task);
+  state.unreadSteerCount = kind === 'dispatch' ? 0 : state.unreadSteerCount + 1;
+  return { task, trigger: kind === 'dispatch' ? 'flush' : 'interrupt' };
+}
+
+function report(state, body) {
+  const { taskId, assignmentRev, epoch, hop, reportSeq, status = 'progress' } = body;
+  const task = state.tasks[taskId];
+  if (!task) rejectAction('TASK_NOT_FOUND', 404);
+  if (task !== state.activeTask || assignmentRev !== task.assignmentRev || epoch !== task.epoch ||
+      hop !== task.hop || !Number.isSafeInteger(reportSeq) || reportSeq <= task.lastReportSeq) {
+    rejectAction('STALE_COMMIT_FENCE');
+  }
+  if (!FINAL_REPORTS.has(status) && !['progress', 'need_decision'].includes(status)) rejectAction('INVALID_STATUS', 400);
+  task.lastReportSeq = reportSeq;
+  task.lastReportStatus = status;
+  task.lastReportId = `mock:${state.id}:${taskId}:${assignmentRev}:${reportSeq}`;
+  task.awaitingDecision = status === 'need_decision';
+  task.awaitingAsync = status === 'progress' && body.awaitingAsync === true;
+  if (FINAL_REPORTS.has(status)) {
+    task.status = status;
+    task.completedAt = new Date().toISOString();
+    setActive(state, null);
+  }
+  return {
+    type: 'peer_report', workerId: state.id, taskId, status, assignmentRev, epoch, hop, reportSeq,
+    workdir: task.workdir, summary: body.summary || '', awaitingAsync: task.awaitingAsync,
+  };
+}
 
 async function postCallback(callbackUrl, callbackToken, payload) {
   if (!callbackUrl) return;
   assertLoopbackUrl(callbackUrl, 'callbackUrl');
   await fetch(callbackUrl, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'content-type': 'application/json; charset=utf-8',
       ...(callbackToken ? { authorization: `Bearer ${callbackToken}` } : {}),
@@ -108,10 +223,11 @@ async function main() {
     unreadSteerCount: 0,
     idleWhileRunningMs: 0,
     needsContinue: false,
-    tasks: {},
+    tasks: Object.create(null),
     callbacks: [],
-    allowSelfPatch: role === 'flagship',
-    rounds: role === 'flagship' ? { soft: 48, hard: 64 } : { soft: 24, hard: 30 },
+    allowSelfPatch: role === 'flagship' && opts['allow-self-patch'] !== 'false',
+    // Mock status reports the launch settings. No model loop runs here.
+    rounds: role === 'self-mem' ? undefined : resolveRounds(opts.rounds && JSON.parse(opts.rounds)),
     worktreePath,
   };
 
@@ -171,6 +287,9 @@ async function main() {
           nonBlocking: role === 'flagship',
           epoch: state.epoch,
           assignmentRev: state.assignmentRev,
+          globalAssignmentRev: state.assignmentRev,
+          awaitingDecision: state.activeTask?.awaitingDecision ?? false,
+          awaitingAsync: state.activeTask?.awaitingAsync ?? false,
           activeTaskId: state.activeTaskId,
           activeTask: state.activeTask,
           runPhase: state.runPhase,
@@ -188,181 +307,38 @@ async function main() {
         return;
       }
 
-      if (role === 'worker' && req.method === 'POST' && url.pathname === '/v1/tasks') {
-        const body = await readJsonBody(req);
-        const kind = body.kind || 'dispatch';
-        const taskId = String(body.taskId || '').trim();
-        if (!taskId) {
-          sendJson(res, 400, { ok: false, error: 'INVALID_TASK_ID', message: 'taskId is required' });
+      if (role === 'worker' && req.method === 'POST') {
+        if (url.pathname === '/v1/report') {
+          const receipt = report(state, await readJsonBody(req));
+          await postCallback(callbackUrl, callbackToken, receipt);
+          sendJson(res, 200, { ok: true, idempotent: false, ...receipt });
           return;
         }
-        if (body.expectedEpoch !== undefined && Number(body.expectedEpoch) !== state.epoch) {
-          sendJson(res, 409, {
-            ok: false,
-            error: 'STALE_EPOCH',
-            expected: state.epoch,
-            got: body.expectedEpoch,
-          });
-          return;
-        }
-        if (
-          body.expectedAssignmentRev !== undefined &&
-          Number(body.expectedAssignmentRev) !== state.assignmentRev
-        ) {
-          sendJson(res, 409, {
-            ok: false,
-            error: 'STALE_ASSIGNMENT_REV',
-            expected: state.assignmentRev,
-            got: body.expectedAssignmentRev,
-          });
-          return;
-        }
-
-        if (kind === 'dispatch') {
-          if (state.activeTask && !TERMINAL_STATUSES.has(state.activeTask.status)) {
-            sendJson(res, 409, {
-              ok: false,
-              error: 'WORKER_BUSY',
-              activeTaskId: state.activeTask.taskId,
-            });
-            return;
-          }
-          state.epoch += 1;
-          state.assignmentRev = body.assignmentRev !== undefined
-            ? Number(body.assignmentRev)
-            : state.assignmentRev + 1;
-          const hop = Number.isSafeInteger(body.hop) ? body.hop : 1;
-          const maxHops = Number.isSafeInteger(body.maxHops) ? body.maxHops : 10;
-          const task = {
-            taskId,
-            status: 'running',
-            goal: body.goal || '',
-            text: body.text || body.goal || '',
-            workdir: body.workdir || state.worktreePath || null,
-            assignmentRev: state.assignmentRev,
-            epoch: state.epoch,
-            hop,
-            maxHops,
-            lastReportSeq: 0,
-            lastReportStatus: null,
-            startedAt: new Date().toISOString(),
-          };
-          state.activeTaskId = taskId;
-          state.activeTask = task;
-          state.tasks[taskId] = task;
-          state.runPhase = { state: 'running', round: 1, enteredAt: new Date().toISOString() };
-
-          if (body.autoComplete !== false) {
+        if (url.pathname === '/v1/tasks' || url.pathname === '/v1/cancel') {
+          const body = await readJsonBody(req);
+          const kind = url.pathname === '/v1/cancel' ? 'cancel' : body.kind ?? 'dispatch';
+          const outcome = assign(state, kind, body);
+          const { task } = outcome;
+          if (task.status === 'running' && body.autoComplete !== false) {
+            const baseline = task.lastReportSeq;
             const holdMs = Math.max(20, Math.min(10000, Number(body.holdMs ?? 80)));
             const timer = setTimeout(async () => {
               activeTimers.delete(timer);
-              if (state.activeTask?.taskId !== taskId || state.activeTask.status !== 'running') return;
-              task.lastReportSeq += 1;
-              task.lastReportStatus = 'done';
-              task.status = 'done';
-              task.completedAt = new Date().toISOString();
-              state.activeTaskId = null;
-              state.activeTask = null;
-              state.runPhase = { state: 'idle', round: 1 };
-              await postCallback(callbackUrl, callbackToken, {
-                type: 'peer_report',
-                workerId: id,
-                taskId,
-                status: 'done',
-                assignmentRev: task.assignmentRev,
-                epoch: task.epoch,
-                hop: task.hop,
-                reportSeq: task.lastReportSeq,
-                workdir: task.workdir,
-                summary: `Completed task ${taskId}`,
+              // A timer belongs to exactly one assignment. Steering, manual
+              // reporting or cancellation invalidates this simulated result.
+              if (state.activeTask !== task || task.lastReportSeq !== baseline) return;
+              const { taskId, assignmentRev, epoch, hop } = task;
+              const receipt = report(state, {
+                taskId, assignmentRev, epoch, hop, reportSeq: baseline + 1,
+                status: 'done', summary: `Completed task ${taskId}`,
               });
+              await postCallback(callbackUrl, callbackToken, receipt);
             }, holdMs);
             activeTimers.add(timer);
           }
-
-          sendJson(res, 200, { ok: true, trigger: 'flush', alreadyTerminal: false, task });
+          sendJson(res, 200, { ok: true, alreadyTerminal: false, ...outcome });
           return;
         }
-
-        if (kind === 'steer') {
-          if (!state.activeTask || state.activeTask.taskId !== taskId) {
-            sendJson(res, 404, { ok: false, error: 'TASK_NOT_FOUND', taskId });
-            return;
-          }
-          state.unreadSteerCount += 1;
-          state.activeTask.text = body.text || state.activeTask.text;
-          sendJson(res, 200, { ok: true, trigger: 'interrupt', alreadyTerminal: false, task: state.activeTask });
-          return;
-        }
-      }
-
-      if (role === 'worker' && req.method === 'POST' && url.pathname === '/v1/report') {
-        const body = await readJsonBody(req);
-        const taskId = String(body.taskId || '').trim();
-        const task = state.tasks[taskId];
-        if (!task) {
-          sendJson(res, 404, { ok: false, error: 'TASK_NOT_FOUND', taskId });
-          return;
-        }
-        const rev = Number(body.assignmentRev ?? task.assignmentRev);
-        const epoch = Number(body.epoch ?? task.epoch);
-        const hop = Number(body.hop ?? task.hop);
-        const seq = Number(body.reportSeq ?? task.lastReportSeq + 1);
-        if (rev !== task.assignmentRev || epoch !== task.epoch || hop !== task.hop || seq <= task.lastReportSeq) {
-          sendJson(res, 409, {
-            ok: false,
-            error: 'STALE_COMMIT_FENCE',
-            expected: {
-              assignmentRev: task.assignmentRev,
-              epoch: task.epoch,
-              hop: task.hop,
-              minReportSeq: task.lastReportSeq + 1,
-            },
-          });
-          return;
-        }
-        task.lastReportSeq = seq;
-        task.lastReportStatus = body.status || 'progress';
-        if (TERMINAL_STATUSES.has(body.status)) {
-          task.status = body.status;
-          if (state.activeTaskId === taskId) {
-            state.activeTaskId = null;
-            state.activeTask = null;
-            state.runPhase = { state: 'idle', round: 0 };
-          }
-        }
-        await postCallback(callbackUrl, callbackToken, {
-          type: 'peer_report',
-          workerId: id,
-          taskId,
-          status: task.status,
-          assignmentRev: rev,
-          epoch,
-          hop,
-          reportSeq: seq,
-          summary: body.summary || '',
-        });
-        sendJson(res, 200, { ok: true, idempotent: false, taskId, status: task.status, assignmentRev: rev, epoch, hop, reportSeq: seq });
-        return;
-      }
-
-      if (role === 'worker' && req.method === 'POST' && url.pathname === '/v1/cancel') {
-        const body = await readJsonBody(req);
-        if (body.expectedEpoch !== undefined && Number(body.expectedEpoch) !== state.epoch) {
-          sendJson(res, 409, { ok: false, error: 'STALE_EPOCH', expected: state.epoch, got: body.expectedEpoch });
-          return;
-        }
-        if (!state.activeTask) {
-          sendJson(res, 404, { ok: false, error: 'NO_ACTIVE_TASK' });
-          return;
-        }
-        const task = state.activeTask;
-        task.status = 'cancelled';
-        state.activeTaskId = null;
-        state.activeTask = null;
-        state.runPhase = { state: 'idle', round: 0 };
-        sendJson(res, 200, { ok: true, trigger: 'interrupt', alreadyTerminal: false, task });
-        return;
       }
 
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', path: url.pathname });

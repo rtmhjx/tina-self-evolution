@@ -5,6 +5,7 @@
 // - Safety redline (pinned / noAblate / ablatable=false) permanent protection
 // - Custom catalog extension & JSON snapshot import / export
 
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -129,7 +130,7 @@ export function normalizeReflex(def, fallbackSchemaHash = 'dev') {
     scope: {
       providers: Array.isArray(def.scope?.providers) ? [...def.scope.providers] : ['*'],
       wireFormats: Array.isArray(def.scope?.wireFormats) ? [...def.scope.wireFormats] : ['*'],
-      injectTiers: Array.isArray(def.scope?.injectTiers) ? [...def.scope.injectTiers] : ['weak', 'foggy', 'medium'],
+      injectTiers: Array.isArray(def.scope?.injectTiers) ? [...def.scope.injectTiers] : ['*'],
       excludeChannels: Array.isArray(def.scope?.excludeChannels) ? [...def.scope.excludeChannels] : ['casual-chat'],
       ...(Array.isArray(def.scope?.includeRoles) ? { includeRoles: [...def.scope.includeRoles] } : {}),
     },
@@ -207,8 +208,10 @@ export function projectReflex(reflex, level, matchedError = null, context = null
   if (!reflex) return { id: null, stage: null, level: 'L1', text: '', tokens: 0, matchedError: null };
 
   if (level === 'L1') {
-    if (matchedError && reflex.errorRx && reflex.errorRx[matchedError]) {
-      const text = `[Reflex:${reflex.id}/L1 ${matchedError}] ${reflex.errorRx[matchedError]}`;
+    const message = matchedError && Object.hasOwn(reflex.errorRx ?? {}, matchedError)
+      ? reflex.errorRx[matchedError] : null;
+    if (typeof message === 'string' && message.trim()) {
+      const text = `[Reflex:${reflex.id}/L1 ${matchedError}] ${message.trim()}`;
       return { id: reflex.id, stage: reflex.stage, level: 'L1', text, tokens: estimateTokens(text), matchedError };
     }
     return { id: reflex.id, stage: reflex.stage, level: 'L1', text: '', tokens: 0, matchedError: null };
@@ -225,6 +228,9 @@ export function projectReflex(reflex, level, matchedError = null, context = null
   const chosen = level === 'L3'
     ? (reflex.levels?.L3?.text || reflex.levels?.L2?.text)
     : (reflex.levels?.L2?.text || reflex.levels?.L3?.text);
+  if (!chosen?.trim()) {
+    return { id: reflex.id, stage: reflex.stage, level, text: '', tokens: 0, matchedError };
+  }
   const overlapSuffix = context?.toolSurfaceOverlap && reflex.overlapNote
     ? ` ${reflex.overlapNote}`
     : '';
@@ -246,6 +252,7 @@ export class ReflexStore {
     if (this.ownsDb && dbOrPath !== ':memory:') {
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;');
     }
+    this.catalogRevision = 0;
     this.initSchema();
   }
 
@@ -302,6 +309,10 @@ export class ReflexStore {
         PRIMARY KEY (model_family, reflex_id)
       );
 
+      CREATE TABLE IF NOT EXISTS reflex_task_samples (
+        sample_key TEXT PRIMARY KEY
+      ) WITHOUT ROWID;
+
       CREATE TABLE IF NOT EXISTS reflex_events (
         event_id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts_ms INTEGER NOT NULL,
@@ -351,6 +362,7 @@ export class ReflexStore {
 
   upsertReflex(raw, nowMs = Date.now()) {
     const r = normalizeReflex(raw);
+    this.catalogRevision++;
     this.db.prepare(`
       INSERT OR REPLACE INTO reflex_items (
         id, stage, world_id, schema_hash, scope_json, triggers_json, anti_triggers_json,
@@ -426,6 +438,7 @@ export class ReflexStore {
     }
     const items = rawItems.map((it) => normalizeReflex(it, schemaHash));
     const importedIds = new Set(items.map((it) => it.id));
+    this.catalogRevision++;
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -451,20 +464,29 @@ export class ReflexStore {
       exportedAt: new Date().toISOString(),
       reflexes: this.listReflexes({ status: null }),
       masteryStats: this.listMastery(),
+      sampleKeys: this.db.prepare('SELECT sample_key FROM reflex_task_samples ORDER BY sample_key').all()
+        .map(row => row.sample_key),
     };
   }
 
   importSnapshot(snapshot, { replace = false, nowMs = Date.now() } = {}) {
+    this.catalogRevision++;
     if (!snapshot || typeof snapshot !== 'object') {
       throw new TypeError('Snapshot must be an object');
     }
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (replace) {
-        this.db.exec('DELETE FROM model_mastery_stats; DELETE FROM reflex_items;');
+        this.db.exec('DELETE FROM model_mastery_stats; DELETE FROM reflex_items; DELETE FROM reflex_task_samples;');
       }
       if (Array.isArray(snapshot.reflexes)) {
         for (const r of snapshot.reflexes) this.upsertReflex(r, r.updatedAtMs ?? nowMs);
+      }
+      if (Array.isArray(snapshot.sampleKeys)) {
+        const remember = this.db.prepare('INSERT OR IGNORE INTO reflex_task_samples VALUES (?)');
+        for (const key of snapshot.sampleKeys) {
+          if (typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)) remember.run(key);
+        }
       }
       if (Array.isArray(snapshot.masteryStats)) {
         const stmt = this.db.prepare(`
@@ -582,34 +604,37 @@ export class ReflexStore {
 
   getMastery(modelFamily, reflexId, defaultLevel = 'L3') {
     const row = this.db.prepare('SELECT * FROM model_mastery_stats WHERE model_family = ? AND reflex_id = ?').get(modelFamily, reflexId);
-    if (!row) {
-      return {
-        modelFamily,
-        reflexId,
-        activeLevel: defaultLevel,
-        exposures: 0,
-        injectedTurns: 0,
-        bareExposures: 0,
-        bareViolations: 0,
-        probeExposures: 0,
-        probeViolations: 0,
-        injectedViolations: 0,
-        rescues: 0,
-        consecutiveClean: 0,
-        effectiveSamples: 0,
-        tokensSpent: 0,
-        tokensSavedEst: 0,
-        shadowTriggers: 0,
-        shadowGated: 0,
-        shadowEstTokens: 0,
-        shadowSalvageable: 0,
-        lastTriggeredAtMs: null,
-        recommendation: 'keep',
-        reason: '',
-        updatedAtMs: 0,
-      };
-    }
-    return this._rowToMastery(row);
+    return row ? this._rowToMastery(row) : this.emptyMastery(modelFamily, reflexId, defaultLevel);
+  }
+
+  // The router has already indexed persisted rows. Unknown model/rule pairs
+  // need no additional synchronous SQLite lookup during a request.
+  emptyMastery(modelFamily, reflexId, defaultLevel = 'L3') {
+    return {
+      modelFamily,
+      reflexId,
+      activeLevel: defaultLevel,
+      exposures: 0,
+      injectedTurns: 0,
+      bareExposures: 0,
+      bareViolations: 0,
+      probeExposures: 0,
+      probeViolations: 0,
+      injectedViolations: 0,
+      rescues: 0,
+      consecutiveClean: 0,
+      effectiveSamples: 0,
+      tokensSpent: 0,
+      tokensSavedEst: 0,
+      shadowTriggers: 0,
+      shadowGated: 0,
+      shadowEstTokens: 0,
+      shadowSalvageable: 0,
+      lastTriggeredAtMs: null,
+      recommendation: 'keep',
+      reason: '',
+      updatedAtMs: 0,
+    };
   }
 
   listMastery(modelFamily = null) {
@@ -661,20 +686,19 @@ export class ReflexStore {
     const reflex = this.getReflex(reflexId);
     if (!reflex) throw new Error(`Unknown reflexId: ${reflexId}`);
 
-    const cur = this.getMastery(modelFamily, reflexId, defaultLevel);
-    const next = { ...cur };
-    if (gated) {
-      next.shadowGated += 1;
-    } else {
-      next.shadowTriggers += 1;
-      next.shadowEstTokens += Math.max(0, Math.round(estTokens));
-    }
-    if (salvageable) next.shadowSalvageable += 1;
-    next.lastTriggeredAtMs = nowMs;
-    next.updatedAtMs = nowMs;
-
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const cur = this.getMastery(modelFamily, reflexId, defaultLevel);
+      const next = { ...cur };
+      if (gated) {
+        next.shadowGated += 1;
+      } else {
+        next.shadowTriggers += 1;
+        next.shadowEstTokens += Math.max(0, Math.round(estTokens));
+      }
+      // A forecast changes no active evidence, decay clock or savings.
+      if (salvageable && !gated) next.shadowSalvageable += 1;
+
       this._writeMasteryRow(next);
       this.db.prepare(`
         INSERT INTO reflex_events (
@@ -683,22 +707,58 @@ export class ReflexStore {
         ) VALUES (?, ?, 'shadow', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?)
       `).run(
         nowMs, turnId, modelFamily, reflexId, channel, projectedLevel,
-        brainFog, triggerScore, utility, gated ? 0 : Math.max(0, Math.round(estTokens)),
-        matchedError, salvageable ? 1 : 0, salvageable ? Math.round(reflex.avgWasteTokens) : 0,
+        brainFog, triggerScore, utility, 0, matchedError, 0, 0,
       );
       this.db.exec('COMMIT');
+      return next;
     } catch (e) {
       try { this.db.exec('ROLLBACK'); } catch {}
       throw e;
     }
-    return next;
+  }
+
+  // Mounts accrue cost even when no relevant evidence follows. They are
+  // deliberately excluded from the mastery sample and violation denominators.
+  recordAttachment(data) {
+    if (!(data.tokensInjected > 0)) throw new TypeError('Expected a non-empty attachment');
+    return this.recordOutcome({ ...data, attachmentOnly: true, violation: false, rescued: false });
   }
 
   /**
    * Records a turn routing + verified execution outcome into model_mastery_stats and reflex_events,
    * then recalculates reverse-distillation / upgrade recommendations.
    */
-  recordOutcome({
+  recordOutcome(data) {
+    if (!data.attachmentOnly && data.taskId === null) {
+      const row = data.tokensInjected > 0 && !data.alreadyAttached
+        ? this.recordAttachment(data)
+        : this.getMastery(data.modelFamily, data.reflexId, data.defaultLevel);
+      return { ...row, unassigned: true };
+    }
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!data.attachmentOnly && data.taskId != null) {
+        // Assignment revisions, worker identity and repeated attempts are not
+        // new tasks. Only the first conclusive outcome per model/rule counts.
+        const key = createHash('sha256').update(JSON.stringify(
+          [data.modelFamily, data.reflexId, String(data.taskId)],
+        )).digest('hex');
+        const result = this.db.prepare('INSERT OR IGNORE INTO reflex_task_samples VALUES (?)').run(key);
+        if (!result.changes) {
+          this.db.exec('COMMIT');
+          return { ...this.getMastery(data.modelFamily, data.reflexId), duplicate: true };
+        }
+      }
+      const result = this._applyOutcome(data);
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  _applyOutcome({
     modelFamily,
     reflexId,
     channel = 'direct',
@@ -711,6 +771,9 @@ export class ReflexStore {
     matchedError = null,
     violation = false,
     rescued = false,
+    attachmentOnly = false,
+    alreadyAttached = false,
+    tokensSavedEst = 0,
     turnId = null,
     nowMs = Date.now(),
     defaultLevel = 'L3',
@@ -723,54 +786,50 @@ export class ReflexStore {
     const dtMs = cur.updatedAtMs > 0 ? Math.max(0, nowMs - cur.updatedAtMs) : 0;
     const decay = dtMs > 0 ? Math.exp((-dtMs * Math.LN2) / HALF_LIFE_MS) : 1;
 
-    next.exposures += 1;
-    next.effectiveSamples = +(cur.effectiveSamples * decay + 1).toFixed(4);
-    if (tokensInjected > 0) {
+    const saved = rescued && !violation && Number.isFinite(tokensSavedEst) ? Math.max(0, Math.round(tokensSavedEst)) : 0;
+    if (tokensInjected > 0 && !alreadyAttached) {
       next.injectedTurns += 1;
       next.tokensSpent += tokensInjected;
     }
-    if (wasProbe) {
-      next.probeExposures += 1;
-      if (violation) next.probeViolations += 1;
-    } else if (tokensInjected === 0) {
-      next.bareExposures += 1;
-      if (violation) next.bareViolations += 1;
-    } else if (violation) {
-      next.injectedViolations += 1;
+    if (!attachmentOnly) {
+      next.exposures += 1;
+      next.effectiveSamples = +(cur.effectiveSamples * decay + 1).toFixed(4);
+      if (wasProbe) {
+        next.probeExposures += 1;
+        if (violation) next.probeViolations += 1;
+      } else if (tokensInjected === 0) {
+        next.bareExposures += 1;
+        if (violation) next.bareViolations += 1;
+      } else if (violation) {
+        next.injectedViolations += 1;
+      }
+
+      if (rescued && !violation) {
+        next.rescues += 1;
+        next.tokensSavedEst += saved;
+      }
+
+      next.consecutiveClean = violation ? 0 : (next.consecutiveClean + 1);
+      next.lastTriggeredAtMs = nowMs;
+
+      const evalRes = this._evaluateStats(reflex, next, nowMs);
+      next.activeLevel = evalRes.activeLevel;
+      next.recommendation = evalRes.recommendation;
+      next.reason = evalRes.reason;
+      next.updatedAtMs = nowMs;
     }
 
-    if (rescued && !violation) {
-      next.rescues += 1;
-      next.tokensSavedEst += Math.round(reflex.avgWasteTokens);
-    }
-
-    next.consecutiveClean = violation ? 0 : (next.consecutiveClean + 1);
-    next.lastTriggeredAtMs = nowMs;
-
-    const evalRes = this._evaluateStats(reflex, next, nowMs);
-    next.activeLevel = evalRes.activeLevel;
-    next.recommendation = evalRes.recommendation;
-    next.reason = evalRes.reason;
-    next.updatedAtMs = nowMs;
-
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this._writeMasteryRow(next);
-      this.db.prepare(`
-        INSERT INTO reflex_events (
-          ts_ms, turn_id, mode, model_family, reflex_id, channel, injected_level, was_probe,
-          brain_fog, trigger_score, utility, tokens_injected, matched_error, rescued, violation, tokens_saved_est
-        ) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        nowMs, turnId, modelFamily, reflexId, channel, injectedLevel, wasProbe ? 1 : 0,
-        brainFog, triggerScore, utility, tokensInjected, matchedError,
-        rescued && !violation ? 1 : 0, violation ? 1 : 0, rescued && !violation ? Math.round(reflex.avgWasteTokens) : 0,
-      );
-      this.db.exec('COMMIT');
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch {}
-      throw e;
-    }
+    this._writeMasteryRow(next);
+    this.db.prepare(`
+      INSERT INTO reflex_events (
+        ts_ms, turn_id, mode, model_family, reflex_id, channel, injected_level, was_probe,
+        brain_fog, trigger_score, utility, tokens_injected, matched_error, rescued, violation, tokens_saved_est
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      nowMs, turnId, attachmentOnly ? 'attachment' : 'active', modelFamily, reflexId, channel, injectedLevel, wasProbe ? 1 : 0,
+      brainFog, triggerScore, utility, alreadyAttached ? 0 : tokensInjected, matchedError,
+      rescued && !violation ? 1 : 0, violation ? 1 : 0, saved,
+    );
     return next;
   }
 
@@ -837,7 +896,7 @@ export class ReflexStore {
 
     if (reflex.stage === 'recipe' && stats.exposures >= 15 && stats.rescues >= 5) {
       recommendation = 'compile_to_kit';
-      reason = `高频激活(${stats.exposures}次)且有效挽救 ${stats.rescues} 次，建议固化为确定性 kit 算子`;
+      reason = `高频激活(${stats.exposures}次)且同目标重试成功 ${stats.rescues} 次，建议固化为确定性 kit 算子`;
       return { activeLevel, recommendation, reason };
     }
 
@@ -860,13 +919,14 @@ export class ReflexStore {
   consolidateToKit(reflexId, kitSpec, nowMs = Date.now()) {
     const r = this.getReflex(reflexId);
     if (!r) throw new Error(`Unknown reflexId: ${reflexId}`);
+    if (isProtectedRedline(r)) throw new Error('Pinned items cannot be converted to an operator');
     const updated = {
       ...r,
       stage: 'kit',
       kit: kitSpec,
       levels: {
         ...r.levels,
-        L0: withTokenCount(`可用确定性算子 \`${kitSpec.cli}\`（${(kitSpec.flags || []).join(' ')}），已入 PATH。`),
+        L0: withTokenCount(kitSpec.description ?? `${kitSpec.cli} ${(kitSpec.flags || []).join(' ')}`),
       },
     };
     this.upsertReflex(updated, nowMs);

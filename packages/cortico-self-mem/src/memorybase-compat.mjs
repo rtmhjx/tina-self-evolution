@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createSelfMemToolkit } from './tools.mjs';
+import { assertLedgerWrite } from './tool-grants.mjs';
+import { parseHttpParams } from './api-schema.mjs';
+import { capturedRecord } from './capture-filter.mjs';
 
 const fail = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const hash = text => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -95,6 +99,11 @@ export function createMemoryBaseCompat({
   mem,
   instance = 'main-agent',
   ownerId = 'local-owner',
+  agentId = instance,
+  allowSelfPatch = true,
+  captureReasoning = true,
+  allowCrossLedgerWrite = false,
+  tools,
   onRefresh,
   clock = Date.now,
   slimOriginal = true,
@@ -103,12 +112,18 @@ export function createMemoryBaseCompat({
   keepAliveTimeout = 15_000,
 } = {}) {
   if (!mem?.shared || typeof mem.shared.appendSources !== 'function') throw fail('MEMORY_CAPABILITY_UNAVAILABLE', 'Atomic source-batch service is required');
+  // instance is a legacy event namespace. It need not be the acting window.
+  const declared = tools ?? createSelfMemToolkit(mem, {
+    toolSurface: 'v2', agentId, allowSelfPatch, allowCrossLedgerWrite,
+  }).declarations;
+  const names = declared.map(({ name }) => name).filter((name) => name !== 'self_memory_patch' || allowSelfPatch !== false);
+  const canEditCanvas = names.includes('self_memory_patch');
   let tail = Promise.resolve(), stopping = false, closingPromise = null;
   const serialize = work => { const next = tail.catch(() => {}).then(work); tail = next; return next; };
   async function importConversation(batch) {
     if (batch.draft) throw fail('MEMORY_CAPABILITY_UNAVAILABLE', 'Legacy semantic drafts require an explicit Persona workflow; no job was queued', 409);
     if (!Array.isArray(batch.messages) || !batch.messages.length || batch.messages.length > 1000) throw fail('INVALID_INPUT', 'Import expects 1..1000 messages');
-    const normalized = batch.messages.map(raw => foundationInput(batch, raw));
+    const normalized = batch.messages.map(raw => foundationInput(batch, capturedRecord(raw, captureReasoning)));
     await mem.ensureReady();
     const prepared = new Map();
     for (const row of normalized) {
@@ -187,7 +202,7 @@ export function createMemoryBaseCompat({
         if (!url.searchParams.has(name)) return undefined;
         return ['1', 'true', 'yes', 'on'].includes(String(url.searchParams.get(name)).toLowerCase());
       };
-      const systemBlockArgs = ({ defaultAgent = instance, includeSeed, includeGuide, includeLedger, includePulse, includeFooter } = {}) => ({
+      const systemBlockArgs = ({ defaultAgent = agentId, includeSeed, includeGuide, includeLedger, includePulse, includeFooter } = {}) => ({
         sessionId: url.searchParams.get('sessionId') || null,
         sourceSessionId: url.searchParams.get('sourceSessionId') ?? url.searchParams.get('sessionId'),
         channel: url.searchParams.get('channel') || null,
@@ -201,7 +216,7 @@ export function createMemoryBaseCompat({
         ledgerAgentId: url.searchParams.get('ledgerAgentId') || '',
       });
       if (req.method === 'GET' && ['/api/health', '/v1/health'].includes(url.pathname)) return json(res, 200, { status: 'ok', ok: true, backend: 'self-mem', processing: false,
-        modelConfigured: false, capabilities: { import: true, sources_search: { route: 'api/sources/search', method: 'POST' }, semantic_jobs: false, legacy_review: false },
+        modelConfigured: false, capabilities: { allowSelfPatch: canEditCanvas, allowRollback: false, import: true, sources_search: { route: 'api/sources/search', method: 'POST' }, semantic_jobs: false, legacy_review: false },
         ...(await mem.stats()) });
       if (req.method === 'GET' && (url.pathname === '/v1/self' || url.pathname === '/api/system-block')) {
         const defaults = url.pathname === '/api/system-block' ? { includeGuide: true, includeLedger: true } : {};
@@ -209,7 +224,7 @@ export function createMemoryBaseCompat({
       }
       if (req.method === 'GET' && (url.pathname === '/v1/tail' || url.pathname === '/api/tail-block')) {
         return json(res, 200, await mem.getTailBlock({
-          agentId: url.searchParams.get('agentId') || instance,
+          agentId: url.searchParams.get('agentId') || agentId,
           sourceSessionId: url.searchParams.get('sourceSessionId') ?? url.searchParams.get('sessionId') ?? null,
           channel: url.searchParams.get('channel') || null,
           pulseLimit: url.searchParams.has('pulseLimit') ? Number(url.searchParams.get('pulseLimit')) : undefined,
@@ -224,41 +239,46 @@ export function createMemoryBaseCompat({
         return json(res, 200, await mem.readSelfRaw());
       }
       if (req.method === 'POST' && url.pathname === '/v1/self/patch') {
+        if (!canEditCanvas) throw fail('CANVAS_READ_ONLY', 'Canvas edits are disabled for this window', 403);
         const payload = await body(req);
-        return json(res, 200, await serialize(() => mem.patchSelf(payload)));
+        return json(res, 200, await serialize(() => mem.patchSelf({ ...payload, agentId })));
       }
       if (req.method === 'GET' && (url.pathname === '/v1/ledger' || url.pathname === '/api/ledger')) {
         return json(res, 200, await mem.readLedger({
-          agentId: url.searchParams.get('agentId') || instance,
-          targetAgentId: url.searchParams.get('targetAgentId') || '',
+          agentId: url.searchParams.get('targetAgentId') || url.searchParams.get('agentId') || agentId,
           includeGuide: queryFlag('includeGuide') ?? false,
           includeSeed: queryFlag('includeSeed') ?? false,
         }));
       }
       if (req.method === 'POST' && (url.pathname === '/v1/ledger' || url.pathname === '/v1/ledger/patch' || url.pathname === '/api/ledger')) {
         const payload = await body(req);
-        if ((payload.action || payload.mode || 'read') === 'read' && !payload.newText && !payload.content && !payload.text) {
-          return json(res, 200, await mem.readLedger(payload));
+        const target = payload.targetAgentId || payload.agentId || agentId;
+        const action = payload.action ?? payload.mode;
+        if (action === 'read' || (action === undefined && !payload.newText && !payload.content && !payload.text)) {
+          return json(res, 200, await mem.readLedger({ ...payload, agentId: target }));
         }
-        return json(res, 200, await serialize(() => mem.patchLedger(payload)));
+        assertLedgerWrite(agentId, target, allowCrossLedgerWrite);
+        return json(res, 200, await serialize(() => mem.patchLedger({
+          ...payload, agentId: target,
+          ...(payload.newText === undefined && payload.text === undefined ? { newText: payload.content } : {}),
+        })));
       }
       if (req.method === 'POST' && url.pathname === '/v1/search') {
         const payload = await body(req);
         return json(res, 200, await mem.search(payload));
       }
       if (req.method === 'GET' && url.pathname === '/v1/read') {
-        return json(res, 200, await mem.readRef(url.searchParams.get('ref') || '', {
-          includeNeighbors: Number(url.searchParams.get('includeNeighbors') ?? 2),
-          offset: Number(url.searchParams.get('offset') ?? 0),
-          limit: Number(url.searchParams.get('limit') ?? 16000),
-        }));
+        const { ref, ...params } = parseHttpParams('readRef', {
+          searchParams: url.searchParams, defaults: { includeNeighbors: 2 },
+        });
+        return json(res, 200, await mem.readRef(ref, params));
       }
       if (req.method === 'POST' && url.pathname === '/v1/note') {
         const payload = await body(req);
-        return json(res, 200, await serialize(() => mem.addNote(payload)));
+        return json(res, 200, await serialize(() => mem.addNote({ ...payload, agentId })));
       }
       if (req.method === 'POST' && url.pathname === '/v1/sources/ingest') {
-        const payload = await body(req);
+        const payload = capturedRecord(await body(req), captureReasoning);
         const batch = Array.isArray(payload.sources) ? payload.sources : Array.isArray(payload.items) ? payload.items : null;
         if (batch) {
           return json(res, 200, await serialize(() => mem.ingestSources(batch)));
@@ -274,7 +294,7 @@ export function createMemoryBaseCompat({
       if (req.method === 'POST' && url.pathname === '/api/context') {
         const input = await body(req);
         const snapshot = await mem.getSystemBlock({ sessionId: input.sessionId ?? null, sourceSessionId: input.sessionId ?? null,
-          agentId: input.agentId ?? instance, forceRefresh: input.refresh === true,
+          agentId: input.agentId ?? agentId, forceRefresh: input.refresh === true,
           includeSeed: input.includeSeed, includeGuide: input.includeGuide, includeLedger: input.includeLedger,
           includePulse: input.includePulse, includeFooter: input.includeFooter, ledgerAgentId: input.ledgerAgentId ?? '' });
         const hostRefresh = input.refresh && onRefresh ? await onRefresh() : null;
@@ -284,12 +304,18 @@ export function createMemoryBaseCompat({
         ...await mem.stats(), self: await mem.readSelfRaw(), matters: [], jobs: [], decisions: [], sourceGroups: [],
         settings: { autoProcess: false, modelConfigured: false }, backend: 'self-mem', legacyReview: false });
       if (url.pathname === '/' && req.method === 'GET') return json(res, 200, { service: 'Self-Mem memory ingress',
-        backend: 'one Persona authority', tools: ['mem_search', 'mem_read', 'mem_note', 'mem_ledger', 'self_memory_patch'],
-        notice: '原文采集与读取接口已迁入 Self-Mem。旧语义作业和审阅界面未运行；人格和画布由融合宿主的 System 工作台管理。' });
+        backend: 'one Persona authority', tools: names,
+        notice: '原文与备忘由本地 Self-Mem 管理。归档不会触发语义处理、审阅或能力授权。' });
       if (url.pathname.startsWith('/api/')) throw fail('MEMORY_CAPABILITY_UNAVAILABLE', 'This legacy semantic/review operation is not mounted; no change was made', 409);
       json(res, 404, { code: 'NOT_FOUND' });
-    } catch (error) { json(res, error.status ?? (['NOT_FOUND', 'SOURCE_NOT_FOUND'].includes(error.code) ? 404 : 400),
-      { code: error.code ?? 'MEMORY_REQUEST_FAILED', error: error.status ? error.message : 'Memory request failed; inspect the local host log.' }); }
+    } catch (error) {
+      const status = error.code === 'LEDGER_REVISION_CONFLICT' ? 409
+        : ['NOT_FOUND', 'SOURCE_NOT_FOUND'].includes(error.code) ? 404 : 400;
+      json(res, error.status ?? status, {
+        code: error.code ?? 'MEMORY_REQUEST_FAILED', currentRevision: error.currentRevision,
+        error: error.status ? error.message : 'Memory request failed. Inspect the local host log.',
+      });
+    }
   });
   server.headersTimeout = headersTimeout;
   server.requestTimeout = requestTimeout;

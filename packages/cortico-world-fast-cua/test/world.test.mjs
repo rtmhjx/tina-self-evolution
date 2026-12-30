@@ -181,11 +181,11 @@ test('FastCuaWorld tools cua_status, cua_act, and cua_qq_send_sticker end-to-end
     assert.equal(sticker.stickerHint, '猫猫/开心/点赞');
     assert.equal(sticker.targetChat, '测试群');
     assert.equal(driver.executed.length, 2);
-    // Goal sent to mock LLM must mention stickerHint and targetChat and emoji tab steps
+    // Goal sent to mock LLM must mention stickerHint and targetChat without dictating the tab sequence
     const stickerPromptText = server.received[2].messages[1].content[0].text;
     assert.match(stickerPromptText, /猫猫\/开心\/点赞/);
     assert.match(stickerPromptText, /测试群/);
-    assert.match(stickerPromptText, /收藏\/常用/);
+    assert.match(stickerPromptText, /Verify the recipient/);
 
     // Invalid display returns failed outcome via serializeToolOutcome style
     const badRes = await toolMap.cua_status.handler({ display: 'bad-display' });
@@ -275,7 +275,7 @@ function makeMinimizedQqExecStub() {
 
 test('cua_status reports hidden_minimized read-only and cua_qq_send_sticker handles dryRun vs autoActivateWindow', async () => {
   const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
-  assert.equal(pkg.version, '0.1.8-tina.2');
+  assert.equal(pkg.version, '4.0.0');
   assert.equal(worldPlugin.defaults().enabled, false);
 
   const apiKey = makeFakeSecret('activate');

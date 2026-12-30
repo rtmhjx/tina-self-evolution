@@ -1,0 +1,1 @@
+`peer_report` reports assigned tasks to the main stream (loopback `{{peer.endpoint}}`). The tail gauge has the task, revision and unread instructions. `done` is a worker claim. `accepted` acknowledges delivery of the report. Acceptance of the work is separate.

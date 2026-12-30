@@ -1,16 +1,12 @@
-/**
- * Razor-slim Step 4 offline core aligned with Cortico 0.3.0 World contract.
- * Public-safe defaults: read-only, no shell/network/file writes, no raw receipt echo.
- * Includes enum-redacted error handling, receipt-aware success/failure guards,
- * hard sample floor (minFloor), and low-volume advisory flagging.
- * Maintained by Coopanion Self Evolution.
- */
+import { isFailedReceipt, scoreEvidence, sourceOf } from './evidence.mjs';
+
+export { isFailedReceipt, scoreEvidence };
 
 export const BRIEF_TASKS = Object.freeze({
-  repair: 'break repeated errors',
-  duplicate: 'reuse unchanged reads',
-  empty: 'wait on running job',
-  failure: 'classify failures',
+  repair: 'calls in repair loops',
+  duplicate: 'duplicate calls',
+  empty: 'empty job tails',
+  failure: 'reported execution failures',
 });
 
 export const ROUTE_ADVICE = Object.freeze({
@@ -39,7 +35,10 @@ export const CATEGORY_CODES = new Set([
   'other',
 ]);
 
-export const DEFAULT_MIN_FLOOR = 30;
+// Kept as a named export for local readers. A floor is only a user-supplied
+// comparison marker. The reference window is independent of local settings.
+export const DEFAULT_MIN_FLOOR = 0;
+export const REFERENCE_WINDOW = Object.freeze({ minCalls: 1000, minHours: 24, policy: 'either' });
 
 const CLASSIFY_PATTERNS = [
   ['precheck', /INVALID_URL_TOKEN|WORKSPACE_INPUT_REWRITTEN/i],
@@ -54,10 +53,6 @@ const CLASSIFY_PATTERNS = [
 
 const HARD_ERROR_RE = /(?:traceback|syntaxerror|syntax\s+error|invalid\s+syntax|unexpected\s+token|no\s+such\s+file|command\s+not\s+found|permission\s+denied|filenotfounderror|assertionerror|indentationerror|modulenotfounderror)/i;
 const RUN_EXIT_ANY_RE = /^RUN exit=(\d+)\b/;
-const RUN_EXIT_FAIL_RE = /^RUN exit=(?!0\b)\S+/;
-const RUN_STEPS_OK_RE = /^RUN steps ([1-9]\d*)\/\1 ok\b/;
-const RUN_STEPS_FAIL_RE = /^RUN steps \d+\/\d+ ok(?:,\s*[1-9]\d* failed\b|[^\n]*\bfailed=[1-9]\d*\b)/;
-
 export function isNonNegNum(val) {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0;
 }
@@ -65,17 +60,6 @@ export function isNonNegNum(val) {
 export function runExitCode(receipt) {
   const m = RUN_EXIT_ANY_RE.exec(String(receipt ?? '').trim());
   return m ? Number(m[1]) : null;
-}
-
-export function isFailedReceipt(receipt) {
-  const text = String(receipt ?? '').trim();
-  if (!text) return false;
-  const firstLine = text.split('\n', 1)[0];
-  return (
-    text.startsWith('[tool failed]')
-    || RUN_EXIT_FAIL_RE.test(firstLine)
-    || RUN_STEPS_FAIL_RE.test(firstLine)
-  );
 }
 
 /** Return a fixed failure category without echoing raw receipt text. */
@@ -123,100 +107,58 @@ export function buildBriefFromStats(stats) {
   if (!isNonNegNum(calls) || Object.values(metrics).some((v) => !isNonNegNum(v))) {
     throw new TypeError('invalid snapshot');
   }
-  let topic = 'repair';
-  for (const key of Object.keys(metrics)) {
-    if (metrics[key] > metrics[topic]) topic = key;
-  }
-  if (!metrics[topic]) return null;
+  // Counts can overlap. Ranking them does not assign a cause or estimate
+  // a saving by adding the categories together.
+  // Old exports can contain mixed-unit counters. Preserve them as counts
+  // without inventing a per-call rate or requiring users to rewrite data.
+  const candidates = Object.keys(metrics).filter(key => metrics[key] > 0)
+    .sort((a, b) => metrics[b] - metrics[a])
+    .map(topic => {
+      const count = metrics[topic];
+      return { topic, count, rate: count <= calls ? count / calls : null };
+    });
+  if (!candidates.length) return null;
+  const { topic } = candidates[0];
   return {
-    topic,
-    evidence: metrics,
-    calls,
+    topic, evidence: metrics, calls, candidates,
     task: BRIEF_TASKS[topic],
-    prediction: 'lower topic rate without increasing real failure rate',
+    prediction: 'lower topic rate without increasing the reported failure rate',
+    source: sourceOf(stats.source), offline: true, onlineVerified: false,
   };
 }
 
-/**
- * Pure read-only routing advice for chronological events of one job; never blocks writes.
- * Receipt-header failures override ok/failed flags; explicit non-run tool success clears
- * keyword false positives; category reflects the final event while lastFailureCategory keeps history.
- */
+// Legacy action strings are optional hints. A streak is evidence, never a
+// stop condition. A cancelled event describes that event only.
 export function routeAdvice(events = []) {
-  if (!Array.isArray(events)) {
-    throw new TypeError('events must be an array');
-  }
+  if (!Array.isArray(events)) throw new TypeError('events must be an array');
+  let previous = '';
   let streak = 0;
-  let prev = '';
   let action = 'idle';
-  let currentCategory = null;
-  let lastFailureCategory = null;
+  let category = null;
+  let lastFailureCategory;
+  let state = 'unknown';
   for (const ev of events) {
-    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {
-      throw new TypeError('event must be an object');
-    }
+    const evidence = scoreEvidence(ev);
     const tool = String(ev.tool ?? '');
-    const receipt = String(ev.receipt ?? '').trim();
-    const receiptFailed = receipt ? isFailedReceipt(receipt) : false;
-    const failed = receiptFailed || ev.failed === true || ev.ok === false;
-    const explicitOk = !failed && (ev.ok === true || ev.failed === false);
-
-    let code = normalizeErrorCategory(ev.error);
-    if (!code && receipt) {
-      code = classifyReceipt(receipt);
-    }
-    if (receipt || code) {
-      const exitCode = runExitCode(receipt);
-      const firstLine = receipt.split('\n', 1)[0];
-      const done = RUN_STEPS_OK_RE.test(firstLine);
-      const terminalOk = tool === 'workspace_run' && (
-        exitCode === 0
-        || (done && !firstLine.includes('failed'))
-      );
-      const nonRunExplicitOk = tool !== 'workspace_run' && explicitOk;
-      const genericOk = (
-        explicitOk
-        || exitCode === 0
-        || receipt.startsWith('RUN bg id=')
-        || /^(ok|success)$/i.test(receipt)
-      );
-      if (!failed && (terminalOk || nonRunExplicitOk || (code === 'other' && genericOk))) {
-        code = '';
-      }
-    }
-    if (failed && !code) {
-      code = 'other';
-    }
-
-    currentCategory = code || null;
-    if (code) lastFailureCategory = code;
-    const key = `${tool}\0${code}`;
-    streak = code ? (key === prev ? streak + 1 : 1) : 0;
-    prev = key;
-    if (ev.cancelled) {
-      action = 'stop';
-      break;
-    }
-    if (streak >= 3) {
-      action = 'stop-and-diagnose';
-    } else if (code && ['workspace_run', 'workspace_read', 'workspace_edit', 'workspace_write', 'workspace_search'].includes(tool)) {
-      action = Object.hasOwn(ROUTE_ADVICE, code) ? ROUTE_ADVICE[code] : 'inspect-failure';
-    } else if (tool === 'workspace_job' && ev.empty && ev.running) {
-      action = 'wait';
-    } else if (ev.duplicate && (tool === 'workspace_write' || tool === 'workspace_edit')) {
-      action = 'verify-postimage';
-    } else if (ev.duplicate && tool === 'workspace_read' && ev.sameVersion) {
-      action = 'reuse';
-    } else {
-      action = 'continue';
-    }
+    const error = normalizeErrorCategory(ev.error);
+    state = evidence.state;
+    if (state === 'unknown' && evidence.basis === 'unresolved' && error) state = 'failed';
+    category = state === 'failed' ? error || classifyReceipt(ev.receipt?.text ?? ev.receipt) : null;
+    if (category) lastFailureCategory = category;
+    const key = `${tool}\0${category}`;
+    streak = category ? (key === previous ? streak + 1 : 1) : 0;
+    previous = key;
+    if (category) action = ROUTE_ADVICE[category] ?? 'inspect-failure';
+    else if (state === 'cancelled' || state === 'blocked') action = state;
+    else if (tool === 'workspace_job' && ev.empty && ev.running) action = 'wait';
+    else if (state === 'pending') action = 'pending';
+    else if (ev.duplicate && ['workspace_write', 'workspace_edit'].includes(tool)) action = 'verify-postimage';
+    else if (ev.duplicate && tool === 'workspace_read' && ev.sameVersion) action = 'reuse';
+    else action = 'continue';
   }
   return {
-    action,
-    advisoryOnly: true,
-    blocking: false,
-    streak,
-    category: currentCategory,
+    action, advisoryOnly: true, blocking: false, streak, category, lastEventState: state,
+    offline: true, onlineVerified: false,
     ...(lastFailureCategory && { lastFailureCategory }),
   };
 }
@@ -235,73 +177,97 @@ function ratioLe(aNum, aDen, bNum, bDen) {
   return aNum / aDen <= bNum / bDen;
 }
 
-/**
- * Razor-slim Step 4 measurement gate.
- * Preserves safety floor: non-empty task/digest/topic, ratio bounds, minFloor guard on calls & baseCalls,
- * lowVolume advisory flag, and human request-review gate.
- */
-export function evaluateMeasure({
-  taskId,
-  digest,
-  topic,
-  baseCalls,
-  baseHits,
-  baseFailures,
-  calls,
-  hours,
-  hits,
-  failures,
-  minCalls = 1000,
-  minHours = 24,
-  minFloor = DEFAULT_MIN_FLOOR,
-} = {}) {
-  const cleanTask = String(taskId ?? '').trim();
-  const cleanDigest = String(digest ?? '').trim();
-  const cleanTopic = String(topic ?? '').trim();
-  if (!cleanTask) throw new TypeError('task required');
-  if (!cleanDigest) throw new TypeError('candidate digest required');
-  if (!cleanTopic) throw new TypeError('topic required');
-
-  const nums = [baseCalls, baseHits, baseFailures, calls, hours, hits, failures, minCalls, minHours, minFloor];
-  if (nums.some((x) => !isNonNegNum(x))) {
-    throw new TypeError('invalid counts');
+function checkScope(target, baseline, sample) {
+  const scopes = [target, baseline, sample];
+  if (scopes.every(value => value == null)) return 'unspecified';
+  for (const item of scopes) {
+    if (item != null && (typeof item !== 'object' || Array.isArray(item))) throw new TypeError('invalid scope');
   }
-  if (Math.max(hits, failures) > calls || Math.max(baseHits, baseFailures) > baseCalls) {
-    throw new TypeError('invalid counts');
+  if (!baseline || !sample) return 'incomplete';
+  for (const key of ['stream', 'model', 'unit']) {
+    const values = scopes.map(item => item?.[key]);
+    const known = values.filter(value => value != null);
+    if (known.some(value => typeof value !== 'string' || !value.trim())) throw new TypeError('invalid scope');
+    if (new Set(known).size > 1) return 'mismatch';
+    if (!baseline[key] || !sample[key]) return 'incomplete';
   }
+  // Builds may differ deliberately. Compare each to its registered identity.
+  if ((target?.baseBuild && target.baseBuild !== baseline.build) ||
+      (target?.build && target.build !== sample.build)) return 'mismatch';
+  if (!target?.stream || !target?.model || !target?.unit || !target?.baseBuild || !target?.build ||
+      ![baseline.build, sample.build].every(v => typeof v === 'string' && v.trim())) return 'incomplete';
+  return 'matched';
+}
 
-  const lowVolume = calls < minCalls;
-  const insufficient = (
-    baseCalls === 0
-    || calls === 0
-    || calls < minFloor
-    || baseCalls < minFloor
-    || (lowVolume && hours < minHours)
-  );
-  let phase;
-  let improved = null;
-  let safe = null;
-  if (insufficient) {
-    phase = 'observe';
-  } else {
-    improved = ratioLt(hits, calls, baseHits, baseCalls);
-    safe = ratioLe(failures, calls, baseFailures, baseCalls);
-    phase = improved && safe ? 'request-review' : 'withdraw';
+export function thresholds({ minCalls = null, minHours = null, minFloor = null, policy = 'either' } = {}) {
+  if (![minCalls, minHours, minFloor].every(v => v === null || isNonNegNum(v))) {
+    throw new TypeError('invalid observation thresholds');
   }
+  if (!['both', 'either'].includes(policy)) throw new TypeError('policy must be both or either');
+  return { minCalls, minHours, minFloor, policy };
+}
 
+function windowFacts({ minCalls, minHours, minFloor = null, policy }, { calls, hours, baseCalls }, eligible) {
+  const volumeMet = minCalls === null ? null : calls >= minCalls;
+  const timeMet = minHours === null ? null : hours >= minHours;
+  const floorMet = minFloor === null ? null : Math.min(baseCalls, calls) >= minFloor;
+  const flags = [volumeMet, timeMet].filter(value => value !== null);
+  const met = policy === 'both' ? flags.every(Boolean) : flags.some(Boolean);
+  const configured = flags.length || floorMet !== null;
   return {
-    ok: true,
-    taskId: cleanTask,
-    digest: cleanDigest,
-    topic: cleanTopic,
-    phase,
-    decision: insufficient ? 'insufficient_sample' : phase,
-    requiresHumanReview: phase === 'request-review',
-    lowVolume,
-    improved,
-    safe,
-    sample: { calls, hours, hits, failures },
-    baseline: { calls: baseCalls, hits: baseHits, failures: baseFailures },
-    thresholds: { minCalls, minHours, minFloor },
+    minCalls, minHours, minFloor, policy, timeMet, volumeMet, floorMet,
+    met: configured ? eligible && floorMet !== false && (!flags.length || met) : null,
+  };
+}
+
+// Raw rate arithmetic is available for legacy unscoped snapshots. It cannot
+// turn a reported change into a verified deployment or authorize a rollout.
+export function evaluateMeasure(args = {}) {
+  const { taskId, digest, topic, baseCalls, baseHits, baseFailures, calls, hours, hits, failures,
+    scope, baseScope, sampleScope, overlap = null } = args;
+  for (const [value, field] of [[taskId, 'task'], [digest, 'candidate digest'], [topic, 'topic']]) {
+    if (typeof value !== 'string' || !value.trim()) throw new TypeError(field + ' required');
+  }
+  if (overlap !== null && typeof overlap !== 'boolean') throw new TypeError('overlap must be a boolean');
+  const counters = [baseCalls, baseHits, baseFailures, calls, hits, failures];
+  if (![...counters, hours].every(isNonNegNum) || Math.max(hits, failures) > calls ||
+      Math.max(baseHits, baseFailures) > baseCalls) throw new TypeError('invalid counts');
+
+  const source = sourceOf(args.source);
+  const scopeStatus = checkScope(scope, baseScope, sampleScope);
+  const nonempty = calls > 0 && baseCalls > 0;
+  const aligned = scopeStatus === 'matched' || scopeStatus === 'unspecified';
+  const comparable = aligned && nonempty;
+  const local = thresholds(args);
+  const window = windowFacts(local, args, comparable);
+  const { met: thresholdsMet, ...reference } = windowFacts(REFERENCE_WINDOW, args, true);
+  // Raw elapsed hours stay unrounded. To match the main meter a caller
+  // declares the same scope, effective-call unit and absence of overlap.
+  const limitations = [];
+  if (scopeStatus !== 'matched') limitations.push('scope_' + scopeStatus);
+  if (!nonempty) limitations.push('empty_window');
+  if (scope?.unit !== 'effective_call') limitations.push('unit_unconfirmed');
+  if (overlap !== false) limitations.push(overlap ? 'overlapping_changes' : 'overlap_unknown');
+  if (source !== 'trace') limitations.push('source_unconfirmed');
+  if (!counters.every(Number.isSafeInteger)) limitations.push('approximate_counts');
+  if (!thresholdsMet) limitations.push('window_open');
+
+  const improved = comparable ? ratioLt(hits, calls, baseHits, baseCalls) : null;
+  const safe = comparable ? ratioLe(failures, calls, baseFailures, baseCalls) : null;
+  const rates = (n, count, failed) => ({
+    topicRate: n ? count / n : null,
+    failureRate: n ? failed / n : null,
+  });
+  return {
+    ok: true, taskId: taskId.trim(), digest: digest.trim(), topic: topic.trim(),
+    phase: comparable ? 'compared' : 'observe',
+    decision: !aligned ? 'incomparable_scope' : !nonempty ? 'insufficient_sample' : 'descriptive_only',
+    source, offline: true, onlineVerified: false, requiresHumanReview: false,
+    scopeStatus, overlap, improved, safe,
+    lowVolume: window.volumeMet === null ? null : !window.volumeMet,
+    sample: { calls, hours, hits, failures, ...rates(calls, hits, failures) },
+    baseline: { calls: baseCalls, hits: baseHits, failures: baseFailures, ...rates(baseCalls, baseHits, baseFailures) },
+    thresholds: local, window,
+    referenceWindow: { ...reference, thresholdsMet, comparable: limitations.length === 0, limitations },
   };
 }

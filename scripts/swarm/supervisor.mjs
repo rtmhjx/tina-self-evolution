@@ -5,7 +5,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createSelfMemHttpServer } from 'cortico-self-mem/http';
 import { readRuntimeState, writeRuntimeState } from 'cortico-swarm-cli';
-import { HOST, RUNTIME, serviceEnv, stopFile } from './config.mjs';
+import { HOST, RUNTIME, runWorkspace, serviceEnv, stopFile } from './config.mjs';
 
 if (process.platform !== 'win32') process.umask(0o077);
 const runId = randomUUID();
@@ -27,8 +27,9 @@ function spawnCore(settings) {
     });
     child.once('message', msg => {
       if (!msg.ready) return fail(msg.error);
-      const { id, role, port, url } = settings;
-      resolve({ id, role, port, url, pid: child.pid, host: HOST });
+      // Only the endpoint's public settings belong in the runtime snapshot.
+      const { id, role, port, url, rounds, model, spec, selfEvo, strictFence, endpoint: { protocol } } = settings;
+      resolve({ id, role, port, url, pid: child.pid, host: HOST, rounds, strictFence, spec: { ...spec, model }, protocol, selfEvo });
     });
     child.send(settings, error => { if (error) fail('IPC_FAILED'); });
   });
@@ -82,9 +83,11 @@ process.once('message', async (spec) => {
     if (stopping) return;
     const callbackToken = randomBytes(32).toString('hex');
     const services = { 'self-mem': { ...memory, host: HOST, pid: process.pid } };
+    const homeOf = n => join(root, 'byok', 'deployments', n.id);
+    const workerRoots = Object.fromEntries(nodes.slice(1).map(n => [n.id, runWorkspace(homeOf(n), runId)]));
     const launch = n => spawnCore({
       ...n, runId, peerToken, callbackToken, memoryToken, memoryUrl: memory.url, callbackUrl: nodes[0].url + '/v1/messages',
-      home: join(root, 'byok', 'deployments', n.id),
+      home: homeOf(n), ...(n.role === 'flagship' ? { workerRoots } : {}),
     });
     services.flagship = await launch(nodes[0]);
     if (stopping) return;

@@ -15,13 +15,13 @@ const DEFAULT_CATALOG_PATH = fileURLToPath(new URL('../catalog/default-reflexes.
 function buildVariantSummary(variantReplay, baseReport, targetReflexId) {
   const bs = baseReport.summary;
   const vs = variantReplay.summary;
-  const baseSalvage = bs.preFlightSalvageableHits + bs.errorChannelRecoveries;
-  const varSalvage = vs.preFlightSalvageableHits + vs.errorChannelRecoveries;
+  const baseSalvage = bs.matchedErrorFacts;
+  const varSalvage = vs.matchedErrorFacts;
 
   const baseCard = baseReport.byReflex.find((r) => r.reflexId === targetReflexId);
   const varCard = variantReplay.byReflex.find((r) => r.reflexId === targetReflexId);
-  const baseCardSalv = (baseCard?.preFlightSalvageable ?? 0) + (baseCard?.errorRecoveries ?? 0);
-  const varCardSalv = (varCard?.preFlightSalvageable ?? 0) + (varCard?.errorRecoveries ?? 0);
+  const baseCardSalv = baseCard?.matchedErrorFacts ?? 0;
+  const varCardSalv = varCard?.matchedErrorFacts ?? 0;
 
   const tokensSaved = bs.totalEstTokens - vs.totalEstTokens;
   const charsSaved = (bs.totalEstChars ?? 0) - (vs.totalEstChars ?? 0);
@@ -43,7 +43,7 @@ function buildVariantSummary(variantReplay, baseReport, targetReflexId) {
     cardSalvageDelta,
     gateMissDelta,
     shellGravityNudges: vs.shellGravityNudges,
-    salvagePreserved: salvageDelta >= 0 && cardSalvageDelta >= 0 && gateMissDelta <= 0,
+    salvagePreserved: baseCard?.independentTasks > 0 && salvageDelta >= 0 && cardSalvageDelta >= 0 && gateMissDelta <= 0,
   };
 }
 
@@ -84,6 +84,7 @@ function measureStaticCatalogChars(catalog) {
  */
 export function runAblationAudit({
   input,
+  stream = 'all',
   catalogPath = DEFAULT_CATALOG_PATH,
   extraCatalogPaths = [],
   hours = undefined,
@@ -102,6 +103,7 @@ export function runAblationAudit({
 
   const replayOpts = {
     input,
+    stream,
     hours,
     nowMs: effectiveNowMs,
     respectCooldowns,
@@ -110,7 +112,7 @@ export function runAblationAudit({
   };
 
   const baseline = runShadowReplay({ ...replayOpts, catalog });
-  const baseSalvage = baseline.summary.preFlightSalvageableHits + baseline.summary.errorChannelRecoveries;
+  const baseSalvage = baseline.summary.matchedErrorFacts;
 
   const cards = [];
   const thinnedTransforms = new Map();
@@ -120,7 +122,7 @@ export function runAblationAudit({
     const reflex = catalogMap.get(rb.reflexId);
     if (!reflex) continue;
 
-    const salvageHits = rb.preFlightSalvageable + rb.errorRecoveries;
+    const salvageHits = rb.matchedErrorFacts;
     const salvagePer1kTok = rb.estTokens > 0
       ? +((salvageHits / rb.estTokens) * 1000).toFixed(2)
       : 0;
@@ -188,25 +190,14 @@ export function runAblationAudit({
       }
     }
 
-    const isBehavioralNudge = Boolean(
-      reflex.triggers?.signalGate?.anyOfSignals?.includes('shell_gravity_streak'),
-    ) && baseline.summary.shellGravityCalls >= 2;
     const hasErrorRx = Object.keys(reflex.errorRx || {}).length > 0;
 
     let ablationVerdict = 'keep';
     let netTokenSavedIfThinned = 0;
     let netCharsSavedIfThinned = 0;
-    let verdictReason = 'Marginal salvage utility justifies current thickness.';
+    let verdictReason = 'No lower-cost variant with sufficient coverage evidence.';
 
-    if (isBehavioralNudge) {
-      if (vL2.salvagePreserved && vL2.cardTokensSaved >= 15 && vL2.shellGravityNudges >= 1) {
-        ablationVerdict = 'thin_to_L2';
-        netTokenSavedIfThinned = vL2.cardTokensSaved;
-        netCharsSavedIfThinned = vL2.cardCharsSaved;
-        verdictReason = `Active behavioral nudge (${baseline.summary.shellGravityCalls} shell gravity reads); compact L2 + cooldown saves ${vL2.cardTokensSaved} tok while keeping nudging active.`;
-        thinnedTransforms.set(reflex.id, { action: 'replace', card: l2CandidateSpec });
-      }
-    } else if (
+    if (
       salvageHits === 0
       && !hasErrorRx
       && rb.shadowTriggers >= 2
@@ -216,7 +207,7 @@ export function runAblationAudit({
       ablationVerdict = 'retire_candidate';
       netTokenSavedIfThinned = vOff.cardTokensSaved;
       netCharsSavedIfThinned = vOff.cardCharsSaved;
-      verdictReason = `0 salvage hits across ${rb.shadowTriggers} triggers with no errorRx fallback; safe to retire (-${vOff.cardTokensSaved} tok).`;
+      verdictReason = `0 matched error facts across ${rb.shadowTriggers} triggers with no errorRx fallback; test removal offline (-${vOff.cardTokensSaved} tok).`;
       thinnedTransforms.set(reflex.id, { action: 'retire' });
     } else if (
       vL1.salvagePreserved
@@ -226,13 +217,13 @@ export function runAblationAudit({
       ablationVerdict = 'thin_to_L1';
       netTokenSavedIfThinned = vL1.cardTokensSaved;
       netCharsSavedIfThinned = vL1.cardCharsSaved;
-      verdictReason = `Proactive L3/L2 yielded ${salvageHits} salvage (${salvagePer1kTok}/1k tok); thinning to L1 error-only retains 100% salvage and saves ${vL1.cardTokensSaved} tok.`;
+      verdictReason = `Proactive L3/L2 yielded ${salvageHits} error facts (${salvagePer1kTok}/1k tok); thinning to L1 error-only preserves observed error coverage and saves ${vL1.cardTokensSaved} tok.`;
       thinnedTransforms.set(reflex.id, { action: 'replace', card: { ...reflex, maxLevel: 'L1', preferLevel: 'L1' } });
     } else if (vL2.salvagePreserved && vL2.cardTokensSaved >= 15) {
       ablationVerdict = 'thin_to_L2';
       netTokenSavedIfThinned = vL2.cardTokensSaved;
       netCharsSavedIfThinned = vL2.cardCharsSaved;
-      verdictReason = `Downgrading L3 -> L2 retains 100% salvage (${salvageHits}/${salvageHits}) while saving ${vL2.cardTokensSaved} tok.`;
+      verdictReason = `Downgrading L3 -> L2 preserves observed error coverage (${salvageHits}/${salvageHits}) while saving ${vL2.cardTokensSaved} tok.`;
       thinnedTransforms.set(reflex.id, { action: 'replace', card: l2CandidateSpec });
     }
 
@@ -283,7 +274,7 @@ export function runAblationAudit({
   }
 
   const thinnedReplay = runShadowReplay({ ...replayOpts, warmup: false, catalog: thinnedCatalog });
-  const thinnedSalvage = thinnedReplay.summary.preFlightSalvageableHits + thinnedReplay.summary.errorChannelRecoveries;
+  const thinnedSalvage = thinnedReplay.summary.matchedErrorFacts;
 
   const baseTokens = baseline.summary.totalEstTokens;
   const thinnedTokens = thinnedReplay.summary.totalEstTokens;
@@ -323,6 +314,9 @@ export function runAblationAudit({
 
   return {
     generatedAt: new Date(effectiveNowMs).toISOString(),
+    streamFilter: stream,
+    evidenceKind: 'shadow_replay',
+    measuredBenefit: null,
     roundsSimulated: baseline.summary.totalRoundsSimulated,
     callsScanned: baseline.summary.totalCallsScanned,
     triggeredCardCount: cards.length,
@@ -342,8 +336,8 @@ export function runAblationAudit({
       catalogStaticCharsSaved: catalogStaticCharsBefore - catalogStaticCharsAfter,
       salvageSignalsBefore: baseSalvage,
       salvageSignalsAfter: thinnedSalvage,
-      salvagePreservedPct: baseSalvage > 0 ? +((Math.min(baseSalvage, thinnedSalvage) / baseSalvage) * 100).toFixed(2) : 100,
-      allSalvagePreserved: thinnedSalvage >= baseSalvage && thinnedReplay.summary.gatedButFailedHits <= baseline.summary.gatedButFailedHits,
+      salvagePreservedPct: baseSalvage > 0 ? +((Math.min(baseSalvage, thinnedSalvage) / baseSalvage) * 100).toFixed(2) : null,
+      allSalvagePreserved: baseSalvage > 0 && thinnedSalvage >= baseSalvage && thinnedReplay.summary.gatedButFailedHits <= baseline.summary.gatedButFailedHits,
       verdictCounts,
     },
   };
@@ -355,7 +349,7 @@ export function formatAblationTerminal(report) {
     '=== cortico-self-evo Step 5 卡片边际效用消融裁判 ===',
     `模拟轮次: ${report.roundsSimulated} | 调用数: ${report.callsScanned} | 触发卡片数: ${report.triggeredCardCount}`,
     `净文本削薄: Token ${tr.baselineTotalTokens} -> ${tr.thinnedTotalTokens} (净省 ${tr.netTokensSaved >= 0 ? '+' : ''}${tr.netTokensSaved} tok, -${tr.netTokenReductionPct}%) | 字符 ${tr.baselinePromptChars} -> ${tr.thinnedPromptChars} (净省 ${tr.netCharsSaved} chars, -${tr.netCharReductionPct}%)`,
-    `关键挽救保留: ${tr.salvageSignalsBefore} -> ${tr.salvageSignalsAfter} (${tr.salvagePreservedPct}%, allPreserved=${tr.allSalvagePreserved}) | 静态目录削薄: -${tr.catalogStaticCharsSaved} chars`,
+    `回放错误事实覆盖: ${tr.salvageSignalsBefore} -> ${tr.salvageSignalsAfter} (${tr.salvagePreservedPct == null ? 'n/a' : tr.salvagePreservedPct + '%'}, allPreserved=${tr.allSalvagePreserved}) | 静态目录削薄: -${tr.catalogStaticCharsSaved} chars`,
     '',
     'Reflex ID                        | Trig | EstTok | Salv | Salv/1k | NetSaved | Verdict',
     '-'.repeat(98),

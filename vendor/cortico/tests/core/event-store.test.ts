@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JsonlEventStore } from '../../src/core/event-store.ts';
 import { nullLogger } from '../../src/core/util.ts';
@@ -9,13 +9,19 @@ const RUN_A = 'r-20260101-000000-aaaa';
 const RUN_B = 'r-20260101-000100-bbbb';
 const RUN_C = 'r-20260101-000200-cccc';
 
-/** readFileSync 的旁观钩子:node 内建模块的属性不可重定义,只能整 module 代理一次。 */
-const fsHooks = vi.hoisted(() => ({ reads: [] as string[] }));
+/** 记录分片装载，可在写完正文、写换行前模拟中断。 */
+const fsHooks = vi.hoisted(() => ({ reads: [] as string[], interrupt: false }));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
     default: actual,
+    appendFileSync: (file: string | number, data: string | Buffer) => {
+      if (!fsHooks.interrupt) return actual.appendFileSync(file, data);
+      fsHooks.interrupt = false;
+      actual.appendFileSync(file, Buffer.from(data).subarray(0, -1));
+      throw new Error('写入中断');
+    },
     readFileSync: (file: string, ...rest: unknown[]) => {
       fsHooks.reads.push(String(file));
       return actual.readFileSync(file, ...rest as []);
@@ -65,6 +71,82 @@ describe('JsonlEventStore', () => {
     expect(store.get(0)).toBeUndefined();
     expect(store.get(6)).toBeUndefined();
     expect(existsSync(fileOf(RUN_A))).toBe(true);
+  });
+
+  it('写入失败的事件不占游标、不出现在查询或订阅中，重试只保存一份', () => {
+    const store = open();
+    const seen: number[] = [];
+    store.onAppend(event => seen.push(event.cursor));
+    const file = fileOf(RUN_A);
+    mkdirSync(file);
+    expect(() => seed(store, 1)).toThrow();
+    expect(store.latestCursor()).toBe(0);
+    expect(store.currentCount()).toBe(0);
+    expect(store.get(1)).toBeUndefined();
+    expect(store.range({})).toEqual([]);
+    expect(seen).toEqual([]);
+
+    rmdirSync(file);
+    seed(store, 1);
+    expect(seen).toEqual([1]);
+    expect(open(RUN_B).range({})).toEqual([store.get(1)]);
+  });
+
+  it('追加失败后换回的分片含新记录，重试保留原文件并提示重新装载', () => {
+    const spy = spyLogger();
+    const store = open(RUN_A, spy.log);
+    const file = fileOf(RUN_A);
+    mkdirSync(file);
+    expect(() => seed(store, 1)).toThrow();
+    rmdirSync(file);
+    seed(open(), 2);
+    const restored = readFileSync(file);
+
+    expect(() => seed(store, 1)).toThrow();
+    expect(readFileSync(file)).toEqual(restored);
+    expect(spy.calls.some(c => c.level === 'warn')).toBe(true);
+    expect(open(RUN_B).latestCursor()).toBe(2);
+  });
+
+  it('写换行前中断，重启后仍按游标读到下一条成功追加的事件', () => {
+    const store = open();
+    seed(store, 1);
+    fsHooks.interrupt = true;
+    expect(() => seed(store, 1, 1)).toThrow('写入中断');
+    expect(open(RUN_B).latestCursor()).toBe(1);
+    seed(store, 1, 2);
+    const recovered = open(RUN_B);
+    expect(recovered.range({})).toEqual(store.range({}));
+    expect(recovered.get(2)?.text).toBe('第3条消息 msg-3');
+  });
+
+  it('同一分片的残行留在原处，新事件从下一行开始', () => {
+    seed(open(), 1);
+    const file = fileOf(RUN_A);
+    appendFileSync(file, '{"cursor":2,"text":"半条');
+    const prefix = readFileSync(file, 'utf8');
+    const resumed = open();
+    seed(resumed, 1, 1);
+    expect(readFileSync(file, 'utf8').startsWith(prefix + '\n')).toBe(true);
+    expect(open(RUN_B).range({}).map(e => e.text)).toEqual(['第1条消息 msg-1', '第2条消息 msg-2']);
+  });
+
+  it('分片首尾的长行跨过读取边界，损坏的行不影响取号', () => {
+    const a = open(RUN_A);
+    const event = { type: 'probe.message', source: 'probe', ts: '2026-07-17T10:00:00Z', origin: 'external' } as const;
+    const first = a.append({ ...event, text: '首'.repeat(48_000) });
+    const b = open(RUN_B);
+    expect(b.latestCursor()).toBe(first.cursor);
+    expect(b.get(first.cursor)).toEqual(first);
+    const middle = b.append({ ...event, text: '短' });
+    const last = b.append({ ...event, text: '末'.repeat(48_000) });
+    appendFileSync(fileOf(RUN_B), '{"text":"' + '断'.repeat(24_000));
+
+    const c = open(RUN_C);
+    expect(c.latestCursor()).toBe(last.cursor);
+    expect(c.get(last.cursor)).toEqual(last);
+    expect(c.append({ ...event, text: '新' }).cursor).toBe(last.cursor + 1);
+    expect(c.range({ toCursor: last.cursor })).toEqual([first, middle, last]);
   });
 
   it('archive-only 投递语义跨重启往返', () => {
@@ -131,6 +213,46 @@ describe('JsonlEventStore', () => {
       expect(await pending).toEqual(store.range(q));
     }
   });
+
+  it('按发送者查重不反复装载未命中的旧分片，命中时仍按原条件过滤', async () => {
+    const a = open(RUN_A); seed(a, 6);
+    const b = open(RUN_B); seed(b, 6, 6);
+    const store = open(RUN_C);
+    const miss = { source: 'qq', senderKey: 'new-id', limit: 2 };
+    expect(store.range(miss)).toEqual([]);
+    // 两个历史文件的正文都可以在只读当前分片后卸载。
+    seed(store, 1, 12);
+    expect(store.get(13)?.run).toBe(RUN_C);
+    fsHooks.reads.length = 0;
+    expect(await store.rangeAsync({ ...miss, senderKey: 'another-id' })).toEqual([]);
+    expect(store.grep({ keyword: 'msg', context: 1, senderKey: 'unseen' })).toEqual([]);
+    expect(fsHooks.reads).toEqual([]);
+    expect(store.range({ senderKey: 'alice', source: 'qq', fromCursor: 1, toCursor: 7 })
+      .map((event) => event.cursor)).toEqual([6]);
+    expect(store.range({ senderKey: 'alice', source: 'web', limit: 1 }).map((event) => event.cursor)).toEqual([9]);
+    expect(store.grep({ keyword: 'msg', context: 1, senderKey: 'alice', source: 'qq' })
+      .map((event) => event.hitCursor)).toEqual([6, 12]);
+    const cursor = store.append({ source: 'qq', origin: 'external', senderKey: miss.senderKey,
+      type: 'message', text: 'added', ts: '2026-07-17T11:00:00.000+08:00' }).cursor;
+    expect(store.range(miss).map((event) => event.cursor)).toEqual([cursor]);
+    expect(store.clear()).toBe(2);
+    expect(store.range(miss)).toEqual([]);
+    expect(open(RUN_C).range({ senderKey: 'alice' }).map((event) => event.cursor)).toEqual([3, 6, 9, 12]);
+  });
+
+  it('分片暂时无法读取，恢复后仍可按发送者找到历史记录', () => {
+    const a = open(RUN_A); seed(a, 6);
+    const b = open(RUN_B);
+    const file = fileOf(RUN_A);
+    renameSync(file, file + '.tmp');
+    try {
+      expect(b.range({ senderKey: 'alice' })).toEqual([]);
+    } finally {
+      renameSync(file + '.tmp', file);
+    }
+    expect(b.range({ senderKey: 'alice' }).map((e) => e.cursor)).toEqual([3, 6]);
+  });
+
 
   it('历史分片只缓存最近一次查询读到的:同批分片上的连续查询各分片只读一次磁盘', () => {
     const a = open(RUN_A); seed(a, 6);      // 1..6

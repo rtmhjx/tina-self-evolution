@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  assertLoopbackUrl,
   atomicWriteJson,
   checkPrivateFileMode,
   findNodeModulesPackageDir,
@@ -10,6 +11,7 @@ import {
   isPortAvailable,
   resolveSwarmDir,
   resolveWithinSwarmDir,
+  serviceEnv,
   swarmError,
 } from './platform.mjs';
 import {
@@ -19,7 +21,7 @@ import {
   waitForHttpEndpoint,
   writeRuntimeState,
 } from './process-tree.mjs';
-import { validateSwarmConfig } from './schema.mjs';
+import { resolveReasoning, resolveRounds, resolveSelfEvo, validateSwarmConfig } from './schema.mjs';
 import { createWorktree } from './worktree.mjs';
 
 const require = createRequire(import.meta.url);
@@ -38,6 +40,13 @@ export function loadSwarmConfig(swarmDir) {
   const check = validateSwarmConfig(cfg);
   if (!check.ok) {
     throw swarmError('INVALID_SWARM_CONFIG', `Invalid swarm.json: ${check.errors.join('; ')}`);
+  }
+  // Normalize in memory only. Keep the operator's original file and any
+  // unrecognized node options intact across status, doctor and restart.
+  for (const node of [cfg.flagship, ...cfg.workers]) {
+    const reasoning = resolveReasoning(node);
+    delete node.reasoningEffort;
+    Object.assign(node, reasoning, { rounds: resolveRounds(node.rounds) });
   }
   return cfg;
 }
@@ -79,6 +88,16 @@ export function buildByokLaunchPlan({ swarmDir, cfg, worktreeMap = {} }) {
   if (!selfMemDir) missingPackages.push({ name: 'cortico-self-mem', envVar: 'CORTICO_SELF_MEM_DIR' });
   if (!corticoDir) missingPackages.push({ name: 'cortico', envVar: 'CORTICO_DIR' });
 
+  function settings(node) {
+    const selfEvo = resolveSelfEvo(cfg, node);
+    return {
+      ...resolveReasoning(node),
+      rounds: resolveRounds(node.rounds),
+      selfEvo,
+      selfEvoMode: selfEvo.mode,
+    };
+  }
+
   const plan = {
     schemaVersion: 1,
     mode: 'byok',
@@ -115,7 +134,7 @@ export function buildByokLaunchPlan({ swarmDir, cfg, worktreeMap = {} }) {
         port: cfg.flagship.webPort,
         deploymentDir: 'byok/deployments/flagship',
         apiKeyEnv: cfg.flagship.apiKeyEnv,
-        selfEvoMode: cfg.selfEvo.flagshipMode,
+        ...settings(cfg.flagship),
       },
       ...cfg.workers.map((w) => ({
         id: w.id,
@@ -126,8 +145,7 @@ export function buildByokLaunchPlan({ swarmDir, cfg, worktreeMap = {} }) {
         deploymentDir: `byok/deployments/${w.id}`,
         apiKeyEnv: w.apiKeyEnv,
         allowSelfPatch: false,
-        rounds: w.rounds,
-        selfEvoMode: w.selfEvoMode,
+        ...settings(w),
         ...(worktreeMap[w.id] ? { worktreePath: worktreeMap[w.id] } : {}),
       })),
     ],
@@ -241,7 +259,7 @@ export async function upSwarm({
         command: memNode.command,
         args: memNode.args,
         cwd: swarmDir,
-        env: { ...process.env, SELF_MEM_TOKEN: memToken },
+        env: { ...serviceEnv(swarmDir), SELF_MEM_TOKEN: memToken },
         logFile: memLog,
       });
       spawned.push(memProc);
@@ -280,6 +298,8 @@ export async function upSwarm({
     }
   }
 
+  // Only a caller-supplied mock environment can opt into extra variables.
+  const childEnv = mockEnv ?? serviceEnv(swarmDir);
   // Mock loopback fleet startup
   const spawned = [];
   const services = {};
@@ -292,7 +312,7 @@ export async function upSwarm({
     const memProc = spawnManagedService({
       id: 'self-mem',
       role: 'self-mem',
-      env: mockEnv,
+      env: childEnv,
       args: [
         MOCK_NODE_SCRIPT,
         '--role', 'self-mem',
@@ -323,13 +343,15 @@ export async function upSwarm({
     const flagProc = spawnManagedService({
       id: cfg.flagship.id,
       role: 'flagship',
-      env: mockEnv,
+      env: childEnv,
       args: [
         MOCK_NODE_SCRIPT,
         '--role', 'flagship',
         '--id', cfg.flagship.id,
         '--host', cfg.flagship.host,
         '--port', String(cfg.flagship.callbackPort),
+        '--rounds', JSON.stringify(cfg.flagship.rounds),
+        '--allow-self-patch', String(cfg.flagship.allowSelfPatch === true),
         '--token-file', peerTokenFile,
       ],
       cwd: swarmDir,
@@ -346,6 +368,7 @@ export async function upSwarm({
       port: cfg.flagship.callbackPort,
       url: cfg.flagship.url,
       tokenFile: cfg.flagship.tokenFile,
+      rounds: cfg.flagship.rounds,
       status: 'running',
     };
 
@@ -358,6 +381,7 @@ export async function upSwarm({
         '--id', w.id,
         '--host', w.host,
         '--port', String(w.peerPort),
+        '--rounds', JSON.stringify(w.rounds),
         '--token-file', peerTokenFile,
         '--callback-url', cfg.flagship.callbackUrl,
         '--callback-token-file', peerTokenFile,
@@ -368,7 +392,7 @@ export async function upSwarm({
       const wProc = spawnManagedService({
         id: w.id,
         role: 'worker',
-        env: mockEnv,
+        env: childEnv,
         args,
         cwd: worktreeMap[w.id] || swarmDir,
         logFile: wLog,
@@ -424,8 +448,9 @@ export async function upSwarm({
 
 export async function fetchJsonStatus(url, token) {
   try {
-    const res = await fetch(url, {
+    const res = await fetch(assertLoopbackUrl(url, 'status endpoint'), {
       method: 'GET',
+      redirect: 'error',
       headers: token ? { authorization: `Bearer ${token}` } : {},
       signal: AbortSignal.timeout(1500),
     });
@@ -435,6 +460,22 @@ export async function fetchJsonStatus(url, token) {
   } catch (err) {
     return { reachable: false, error: err?.message || String(err) };
   }
+}
+
+// A status probe can race a config edit. Only a complete, valid pair from
+// the running node outranks the startup record. Never infer a zero from a
+// missing field in an older process's reply.
+function reportedRounds(svc, live, configuredRounds) {
+  if (svc.role === 'self-mem') return {};
+  for (const [roundsSource, raw] of [['live', live?.rounds], ['startup', svc.rounds]]) {
+    if (raw?.soft === undefined || raw?.hard === undefined) continue;
+    try {
+      return { rounds: resolveRounds(raw), roundsSource, configuredRounds };
+    } catch {
+      // A malformed peer response must not take down the full fleet view.
+    }
+  }
+  return configuredRounds ? { rounds: configuredRounds, roundsSource: 'config', configuredRounds } : {};
 }
 
 /**
@@ -452,6 +493,7 @@ export async function statusSwarm({ dir, cwd = process.cwd() } = {}) {
   const peerToken = existsSync(peerTokenPath) ? readFileSync(peerTokenPath, 'utf8').trim() : '';
   const memToken = existsSync(memTokenPath) ? readFileSync(memTokenPath, 'utf8').trim() : '';
 
+  const configuredRounds = Object.fromEntries([cfg.flagship, ...cfg.workers].map((n) => [n.id, n.rounds]));
   const serviceEntries = runtimeState?.services ? Object.values(runtimeState.services) : [];
   const nodes = await Promise.all(
     serviceEntries.map(async (svc) => {
@@ -468,6 +510,7 @@ export async function statusSwarm({ dir, cwd = process.cwd() } = {}) {
         port: svc.port,
         worktreePath: svc.worktreePath || null,
         httpReachable: http.reachable,
+        ...reportedRounds(svc, http.reachable ? http.data : undefined, configuredRounds[svc.id]),
         ...(http.data ? { live: http.data } : {}),
         ...(http.error ? { error: http.error } : {}),
       };
@@ -497,6 +540,7 @@ export async function statusSwarm({ dir, cwd = process.cwd() } = {}) {
     running: runningCount > 0,
     runningCount,
     totalConfigured: 2 + cfg.workers.length,
+    configuredRounds,
     nodes,
     episodes: {
       count: episodeCount,

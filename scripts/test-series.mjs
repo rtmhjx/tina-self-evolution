@@ -1,5 +1,6 @@
 import { check } from './checks.mjs';
 
+check('Offline tool schema parity', '.', ['scripts/sync-tool-contracts.mjs', '--check']);
 for (const name of [
   'cortico-world-self-evolution', 'cortico-world-peer-stream', 'cortico-world-hot-change',
   'cortico-self-evo', 'cortico-self-mem', 'cortico-swarm-cli',

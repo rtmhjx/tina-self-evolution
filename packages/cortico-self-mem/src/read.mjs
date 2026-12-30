@@ -15,6 +15,7 @@ import {
   gitShowFileAsync,
   inspectEntryMeta,
   normalizeRev,
+  resolveGitHeadFast,
   sliceLines1Based,
 } from './core-helpers.mjs';
 
@@ -85,11 +86,14 @@ export const readMethods = {
       || raw.startsWith('note:')
       || raw.startsWith('bookmark:')
       || /^L[1-9]\d*:/.test(raw);
+    const cleanRev = normalizeRev(rev);
+    if (raw && !isGitOnlyRef && cleanRev !== 'HEAD') {
+      throw fail('INVALID_REV', 'Immutable sources have no Git revisions');
+    }
     await this.ensureReady(this.defaultBotId, { syncIndex: Boolean(raw) && !isGitOnlyRef });
     if (!raw) {
       throw fail('EMPTY_REF', `ref is required ("note:...", "src:...", "ref:guide", "ref:seed", "bot:<agentId>", or "${canvasFile}")`);
     }
-    const cleanRev = normalizeRev(rev);
     const applyLineSlice = (obj) => {
       const sliced = sliceLines1Based(obj.content, { startLine, endLine, tailLines });
       if (!sliced.sliced) return { ...obj, totalLines: sliced.totalLines };
@@ -185,19 +189,24 @@ export const readMethods = {
       let entry;
       let rawRevisions;
       if (cleanRev === 'HEAD') {
+        // The store resolves HEAD directly. Pin the parallel log to a snapshot,
+        // then re-read just that log if a concurrent writer changed HEAD.
         const [entryRes, logRes] = await Promise.allSettled([
           this.shared.readEntry({ id, rev: cleanRev }),
-          gitLogFileAsync(this.authorityDir, relPath, revLimit),
+          resolveGitHeadFast(this.authorityDir).then(async (head) => ({
+            head, revisions: head ? await gitLogFileAsync(this.authorityDir, relPath, revLimit, head) : [],
+          })),
         ]);
         if (entryRes.status === 'rejected') {
           throw fail('NOT_FOUND', `Note not found: ${raw}`);
         }
         entry = entryRes.value;
-        rawRevisions = logRes.status === 'fulfilled' ? logRes.value : [];
+        rawRevisions = logRes.status === 'fulfilled' && entry.rev === logRes.value.head
+          ? logRes.value.revisions : await gitLogFileAsync(this.authorityDir, relPath, revLimit, entry.rev);
       } else {
         try { entry = await this.shared.readEntry({ id, rev: cleanRev }); }
         catch { throw fail('NOT_FOUND', `Note not found: ${raw}`); }
-        rawRevisions = await gitLogFileAsync(this.authorityDir, relPath, revLimit);
+        rawRevisions = await gitLogFileAsync(this.authorityDir, relPath, revLimit, entry.rev);
       }
       const kind = entry.entryKind || 'memo';
       const meta = inspectEntryMeta({ entryId: entry.id, entryKind: kind, title: entry.title, content: entry.content });
@@ -222,7 +231,7 @@ export const readMethods = {
         refs: entry.refs || [],
         updatedBy: entry.updatedBy,
         status: entry.status,
-        rev: entry.rev.slice(0, 12),
+        rev: (cleanRev === 'HEAD' ? rawRevisions[0]?.fullCommit ?? entry.rev : entry.rev).slice(0, 12),
         revisions,
       });
     }

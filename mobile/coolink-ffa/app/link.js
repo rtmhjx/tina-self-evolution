@@ -28,7 +28,11 @@ const endpointOf = (address) => parseEndpoint(address, { linkPort: LINK_PORT, li
 export function createLink({ ffa, phone, keep, native, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket }) {
   const APP = { id: 'coolink', name: 'CooLink', version: native?.version || '0.0.0' };
   const heard = new Map();
-  const emit = (type, d) => { for (const fn of heard.get(type) ?? []) fn(d); };
+  const emit = (type, d) => {
+    let acknowledged = false;
+    for (const fn of heard.get(type) ?? []) if (fn(d) === true) acknowledged = true;
+    return acknowledged;
+  };
   let paired = keep.get();
   /** What the computers announce themselves as, by id. */
   const names = new Map();

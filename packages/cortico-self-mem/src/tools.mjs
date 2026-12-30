@@ -13,6 +13,9 @@ import {
   fitToBudget, pageText, resolveBudget, shortRef, usage,
 } from './budget.mjs';
 import { buildToolSchema } from './api-schema.mjs';
+import { assertLedgerWrite } from './tool-grants.mjs';
+import { ledgerWriteArgs, noteBody } from './write-input.mjs';
+import { TOOL_DESCRIPTIONS, TOOL_RECEIPTS, LEGACY_TOOL_HINTS } from './model-text.mjs';
 
 export const MEM_READ_PAGE_CHARS = 8000;
 // Leaves room inside MEM_READ_PAGE_CHARS for the default 3+3 compact neighbours and the envelope.
@@ -25,20 +28,16 @@ const COMPACT_REFS_MAX = 3;
 const NOTE_REFS_SHOWN = 8;
 
 const invalid = (code, message) => Object.assign(new Error(message), { code });
-// Mirror mem_ledger (W-616): tolerate body/text slips when content is absent/blank,
-// while preserving explicit content: "" section deletion when section is provided.
+// Only the canonical field can request deletion. Nonempty aliases support older note callers.
 function resolveNoteContentArgs(args = {}, { hasSection = false, hasAppendText = false } = {}) {
   if (hasAppendText) return { content: args.append, aliasField: null };
-  const hasContent = args.content !== undefined && args.content !== null && String(args.content).trim() !== '';
-  const explicitEmptySectionDelete = hasSection && typeof args.content === 'string' && args.content.trim() === '';
-  const aliasField = !hasContent && !explicitEmptySectionDelete
-    ? ['body', 'text'].find((k) => typeof args[k] === 'string' && args[k].trim() !== '') || null
-    : null;
-  return {
-    content: aliasField ? args[aliasField] : args.content,
-    aliasField,
-  };
+  const aliasField = args.content === undefined
+    ? ['body', 'text'].find((k) => typeof args[k] === 'string' && args[k].trim()) : undefined;
+  const content = aliasField ? args[aliasField] : args.content;
+  if (hasSection) noteBody({ content, section: args.section });
+  return { content, aliasField };
 }
+
 /** Full-fidelity projection (`compact:false`): every field the core returned, minus bulky duplicates. */
 export function projectSearchHit(hit, { compact = true } = {}) {
   const base = typeof hit.snippet === 'string'
@@ -64,7 +63,7 @@ export function enforceSearchCharBudget(payload, maxChars = MEM_SEARCH_DEFAULT_M
   return fitToBudget(allHits, budget, (kept, omitted) => ({
     ...rest,
     returned: kept.length,
-    ...(omitted ? { truncated: true, omitted, hint: '结果按相关度排序；缩小 limit、换更具体的 query，或调大 maxChars 可看到其余命中。' } : {}),
+    ...(omitted ? { truncated: true, omitted, hint: TOOL_RECEIPTS.truncated } : {}),
     hits: kept,
   })).value;
 }
@@ -158,15 +157,62 @@ function projectRead(raw, { offset, selfAgentId, includeOriginal }) {
   return dropEmpty({ ref: raw.ref, title: raw.title, exists: raw.exists ? null : false, content: page.text, ...paging, ...lines });
 }
 
-export function createSelfMemToolkit(mem, {
-  agentId = 'default-agent',
-  allowSelfPatch = true,
-} = {}) {
+function ledgerHandler(mem, agentId, allowCrossLedgerWrite, surface) {
+  return async (args = {}) => {
+    const action = String(args.action || 'read').trim().toLowerCase();
+    const targetAgentId = args.agentId || agentId;
+    if (action === 'read') {
+      const view = await mem.readLedger({
+        agentId: targetAgentId,
+        startLine: args.startLine,
+        endLine: args.endLine,
+        tailLines: args.tailLines,
+      });
+      return dropEmpty({
+        ref: view.ref,
+        exists: view.exists ? null : false,
+        revision: view.revision,
+        used: usage(view.usedChars, view.maxChars),
+        ...(view.sliced ? { startLine: view.startLine, endLine: view.endLine, totalLines: view.totalLines } : {}),
+        content: view.content,
+      });
+    }
+    if (!['replace', 'append', 'set'].includes(action)) {
+      throw invalid('INVALID_ACTION', 'action must be "read", "set", "append", or "replace"');
+    }
+    assertLedgerWrite(agentId, targetAgentId, allowCrossLedgerWrite);
+    const receipt = await mem.patchLedger({
+      agentId: targetAgentId,
+      mode: action,
+      section: args.section ?? '',
+      ...ledgerWriteArgs(action, args, surface),
+      summary: args.summary ?? '',
+      reason: 'mem_ledger_tool',
+    });
+    return dropEmpty({
+      ok: true,
+      ref: `bot:${receipt.agentId}`,
+      changed: receipt.changed,
+      revision: receipt.revision,
+      used: usage(receipt.usedChars, receipt.maxChars),
+      commit: receipt.commit,
+      status: receipt.status === 'normal' || receipt.status === 'unchanged' ? null : receipt.status,
+      note: receipt.usagePct >= 85 ? TOOL_RECEIPTS.ledgerUsage : null,
+    });
+  };
+}
+
+// v1 retains its historical shared-write default. v2 requires the owner to delegate it.
+export function createSelfMemToolkit(mem, options = {}) {
+  const { agentId = 'default-agent', allowSelfPatch = true, toolSurface = 'v1',
+    allowCrossLedgerWrite = true } = options;
+  if (toolSurface === 'v2') return createSelfMemToolkitV2(mem, options);
+  if (toolSurface !== 'v1') throw invalid('INVALID_TOOL_SURFACE', 'toolSurface must be v1 or v2');
   const canvasFile = mem?.canvasFilename || 'SELF.md';
   const declarations = [
     {
       name: 'self_memory_patch',
-      description: `自由维护常驻 system 层的《自我与记忆画布》(${canvasFile})：记入新的自我体认、清晰判断或模糊印象线索 (promote)，更新已演化的旧认知并自动留存演进记录 (rewrite)，或将暂不需常驻眼前的细节收进冷库备忘 (evict)。`,
+      description: TOOL_DESCRIPTIONS.self_memory_patch(canvasFile),
       tags: ['write', 'memory'],
       parameters: buildToolSchema('self_memory_patch', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -185,7 +231,7 @@ export function createSelfMemToolkit(mem, {
     },
     {
       name: 'mem_search',
-      description: '在完整生命周期的共同底库中检索，返回可直接 mem_read 的引用。默认（scope=all）合并备忘、各窗口里说过的话（用户与 Agent 的回复）和少量工具调用，按相关度排序；记忆工具自身的检索流水不会出现在结果里。query 留空则按时间浏览最近记录。',
+      description: TOOL_DESCRIPTIONS.mem_search,
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_search', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -202,56 +248,14 @@ export function createSelfMemToolkit(mem, {
     },
     {
       name: 'mem_ledger',
-      description: '读取或修订本窗口/Agent 的任务特化小账本（bots/<agentId>/LEDGER.md）：记录只属于当前窗口的任务进度、检验结论与避坑点。每次修订都会进入共同底座 Git 历史。改某一节用 set（只传那一节的新内容），不必整篇重写。',
+      description: TOOL_DESCRIPTIONS.mem_ledger,
       tags: ['read', 'write', 'memory'],
-      parameters: buildToolSchema('mem_ledger', { surface: 'v1' }),
-      handler: async (args = {}) => {
-        const action = String(args.action || 'read').trim().toLowerCase();
-        const targetAgentId = args.agentId || agentId;
-        if (action === 'read') {
-          const view = await mem.readLedger({
-            agentId: targetAgentId,
-            startLine: args.startLine,
-            endLine: args.endLine,
-            tailLines: args.tailLines,
-          });
-          return dropEmpty({
-            ref: view.ref,
-            exists: view.exists ? null : false,
-            revision: view.revision,
-            used: usage(view.usedChars, view.maxChars),
-            ...(view.sliced ? { startLine: view.startLine, endLine: view.endLine, totalLines: view.totalLines } : {}),
-            content: view.content,
-          });
-        }
-        if (!['replace', 'append', 'set'].includes(action)) {
-          throw invalid('INVALID_ACTION', 'action must be "read", "set", "append", or "replace"');
-        }
-        const receipt = await mem.patchLedger({
-          agentId: targetAgentId,
-          mode: action,
-          section: args.section ?? '',
-          oldText: args.oldText ?? '',
-          newText: args.newText ?? '',
-          summary: args.summary ?? '',
-          expectedRevision: args.expectedRevision ?? '',
-          reason: 'mem_ledger_tool',
-        });
-        return dropEmpty({
-          ok: true,
-          ref: `bot:${receipt.agentId}`,
-          changed: receipt.changed,
-          revision: receipt.revision,
-          used: usage(receipt.usedChars, receipt.maxChars),
-          commit: receipt.commit,
-          status: receipt.status === 'normal' || receipt.status === 'unchanged' ? null : receipt.status,
-          note: receipt.usagePct >= 85 ? '小账本接近上限；可把已结束的事项挪进 mem_note。' : null,
-        });
-      },
+      parameters: buildToolSchema('mem_ledger', { surface: 'v1', allowCrossLedgerWrite }),
+      handler: ledgerHandler(mem, agentId, allowCrossLedgerWrite, 'v1'),
     },
     {
       name: 'mem_read',
-      description: `按引用号调取完整原话与同会话上下文、备忘历史、共享使用指南/引导，或某窗口的任务小账本；支持 src:xxx（检索结果里的短引用号可直接用）、note:xxx、${canvasFile}、ref:guide、ref:seed 与 bot:<agentId>。长内容分页返回：回执里有 nextOffset 时，用同一个 ref 加 offset 续读。`,
+      description: TOOL_DESCRIPTIONS.mem_read(canvasFile),
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_read', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -262,7 +266,7 @@ export function createSelfMemToolkit(mem, {
         const raw = await mem.readRef(args.ref, {
           includeNeighbors: rawOffset > 0 ? 0 : (args.includeNeighbors ?? 3),
           includeReasoning: args.includeReasoning === true,
-          rev: args.rev || 'HEAD',
+          rev: args.rev,
           includeOriginal: args.includeOriginal === true,
           fullNeighbors: args.fullNeighbors === true,
           startLine: args.startLine,
@@ -289,7 +293,7 @@ export function createSelfMemToolkit(mem, {
     },
     {
       name: 'mem_note',
-      description: '将值得完整留存但无需常驻 system 画布的思考、长篇总结或技术细节存入共同归档库（自动保留 Git 版本历史）。',
+      description: TOOL_DESCRIPTIONS.mem_note,
       tags: ['write', 'memory'],
       parameters: buildToolSchema('mem_note', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -307,13 +311,13 @@ export function createSelfMemToolkit(mem, {
           horizon: r.horizon,
           status: r.status === 'normal' ? null : r.status,
           unverifiedRefs: r.unverifiedRefs,
-          note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
+          note: aliasField ? TOOL_RECEIPTS.alias(aliasField) : null,
         });
       },
     },
     {
       name: 'mem_recall_unpromoted',
-      description: `只读回捞近期原话底库中尚未被任何 L1 备忘或 ${canvasFile} 引用的对话碎片（默认排除后台自动化与工具流水噪声），防止日常小事与随口细节在交接蒸馏时漏网。`,
+      description: TOOL_DESCRIPTIONS.mem_recall_unpromoted(canvasFile),
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_recall_unpromoted', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -340,7 +344,7 @@ export function createSelfMemToolkit(mem, {
     },
     {
       name: 'mem_bookmark',
-      description: '将当下拿不准是否要正式升格的线索、细节或待观察片段记入《随手便签·待观察本》(watchlist)，或按 bookmarkId 更新已有便签的状态（watching / promoted / dismissed）。',
+      description: TOOL_DESCRIPTIONS.mem_bookmark,
       tags: ['write', 'memory'],
       parameters: buildToolSchema('mem_bookmark', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -350,7 +354,7 @@ export function createSelfMemToolkit(mem, {
     },
     {
       name: 'mem_timeline',
-      description: '在单一 UTC 时间轴上投影多路记事本（daily 日常与关系 / ops 工程与行情 / watchlist 随手便签 / all 全路合流回放），支持时间窗与游标翻页；回执有字符硬预算，超出时给 nextCursor 续看。',
+      description: TOOL_DESCRIPTIONS.mem_timeline,
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_timeline', { surface: 'v1' }),
       handler: async (args = {}) => {
@@ -410,12 +414,6 @@ const KEEP_TO_HORIZON = Object.freeze({
   long: 'evergreen',
   working: 'operational',
   scratch: 'ephemeral',
-});
-
-const V2_MIGRATION_HINTS = Object.freeze({
-  mem_timeline: 'mem_timeline 已合并进 mem_search（留空 query 即按时间浏览），旧别名将在两周后下线。',
-  mem_recall_unpromoted: 'mem_recall_unpromoted 已合并进 mem_search（传 unreferenced:true），旧别名将在两周后下线。',
-  mem_bookmark: 'mem_bookmark 已合并进 mem_note（传 kind:"todo" 与 status），旧别名将在两周后下线。',
 });
 
 function mapTodoStatus(status, { allowAny = false } = {}) {
@@ -494,15 +492,16 @@ function measureSchemaChars(declarations) {
 export function createSelfMemToolkitV2(mem, {
   agentId = 'default-agent',
   allowSelfPatch = true,
+  allowCrossLedgerWrite = false,
 } = {}) {
   const canvasFile = mem?.canvasFilename || 'SELF.md';
-  const v1 = createSelfMemToolkit(mem, { agentId });
+  const v1 = createSelfMemToolkit(mem, { agentId, allowSelfPatch, allowCrossLedgerWrite });
   const v1ByName = new Map(v1.declarations.map((d) => [d.name, d]));
 
   const declarations = [
     {
       name: 'mem_search',
-      description: '在共同底库里找东西：备忘、各窗口说过的话、工具调用。给 query 按相关度排；不给 query 按时间倒序（就是时间轴）。回执有字符硬预算，nextCursor 续看。',
+      description: TOOL_DESCRIPTIONS.mem_search,
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_search', { surface: 'v2' }),
       handler: async (args = {}) => {
@@ -683,7 +682,7 @@ export function createSelfMemToolkitV2(mem, {
     },
     {
       name: 'mem_read',
-      description: `按引用号读全文：src:…（原话，附前后文）、note:…（备忘）、${canvasFile}、bot:<agentId>（某窗口小账本）、ref:guide / ref:seed。长内容分页，回执有 nextOffset 时带 offset 续读。`,
+      description: TOOL_DESCRIPTIONS.mem_read(canvasFile),
       tags: ['read', 'memory'],
       parameters: buildToolSchema('mem_read', { surface: 'v2' }),
       handler: async (args = {}) => {
@@ -703,7 +702,7 @@ export function createSelfMemToolkitV2(mem, {
         const raw = await mem.readRef(args.ref, {
           includeNeighbors: rawOffset > 0 ? 0 : around,
           includeReasoning,
-          rev: args.rev || 'HEAD',
+          rev: args.rev,
           includeOriginal,
           fullNeighbors: args.fullNeighbors === true,
           startLine: parsedLines.startLine ?? args.startLine,
@@ -732,17 +731,19 @@ export function createSelfMemToolkitV2(mem, {
     },
     {
       name: 'mem_note',
-      description: '写进共同归档库的备忘卡（带 Git 历史）。给 id 就在同一张卡上演进：append 追加、section 改一节，或 content 整篇换。kind=todo 是待观察/待办卡，用 status 收尾。',
+      description: TOOL_DESCRIPTIONS.mem_note_v2,
       tags: ['write', 'memory'],
       parameters: buildToolSchema('mem_note', { surface: 'v2' }),
       handler: async (args = {}) => {
         const id = args.id ?? args.noteId;
-        const hasAppendText = typeof args.append === 'string' && args.append.trim().length > 0;
+        const hasAppendText = typeof args.append === 'string';
+        if (hasAppendText && !args.append.trim()) throw invalid('EMPTY_NOTE', 'Append requires nonempty text.');
         const hasAppendBool = args.append === true;
         const hasSection = args.section !== undefined && args.section !== null && String(args.section).trim() !== '';
         if ((hasAppendText || hasAppendBool) && hasSection) {
           throw invalid('CONFLICTING_NOTE_MODE', 'append and section cannot be used together');
         }
+        const { content, aliasField } = resolveNoteContentArgs(args, { hasSection, hasAppendText });
         const explicitStatus = mapTodoStatus(args.status, { allowAny: false });
         let existingDoc = null;
         const loadExisting = async () => {
@@ -764,8 +765,7 @@ export function createSelfMemToolkitV2(mem, {
           }
           const prev = id ? await loadExisting() : undefined;
           const mappedStatus = explicitStatus || prev?.bookmarkStatus || 'watching';
-          const { content: resolvedContent, aliasField } = resolveNoteContentArgs(args, { hasAppendText });
-          let finalContent = resolvedContent;
+          let finalContent = content;
           if (hasAppendText) {
             const prevBody = String(prev?.content || '').replace(/<!--\s*(?:tags|horizon|notebook|bookmark-status|promoted-to):\s*[^>]*-->/gi, '').trim();
             finalContent = prevBody ? `${prevBody}\n\n${args.append.trim()}` : args.append.trim();
@@ -785,12 +785,12 @@ export function createSelfMemToolkitV2(mem, {
             status: BOOKMARK_TO_TODO_STATUS[r.status] || r.status,
             rev: r.commitId,
             updated: r.previousRev ? true : null,
-            note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
+            note: aliasField ? TOOL_RECEIPTS.alias(aliasField) : null,
           });
         }
         const horizon = mapKeepToHorizon(args.keep, args.horizon);
         const useAppend = hasAppendText || hasAppendBool;
-        const { content, aliasField } = resolveNoteContentArgs(args, { hasSection, hasAppendText });
+        noteBody({ content, section: args.section });
         const r = await mem.addNote({
           noteId: id,
           title: args.title,
@@ -810,33 +810,20 @@ export function createSelfMemToolkitV2(mem, {
           horizon: r.horizon,
           status: r.status === 'normal' ? null : r.status,
           unverifiedRefs: r.unverifiedRefs,
-          note: aliasField ? `已把 ${aliasField} 当作 content 处理（下次请传 content）` : null,
+          note: aliasField ? TOOL_RECEIPTS.alias(aliasField) : null,
         });
       },
     },
     {
       name: 'mem_ledger',
-      description: '本窗口的任务小账本：进度、结论、避坑点。交接时自动带进下一窗口。改一节用 set，不必整篇重写。',
+      description: TOOL_DESCRIPTIONS.mem_ledger,
       tags: ['read', 'write', 'memory'],
-      parameters: buildToolSchema('mem_ledger', { surface: 'v2' }),
-      handler: async (args = {}) => {
-        return await v1ByName.get('mem_ledger').handler({
-          action: args.action,
-          section: args.section,
-          agentId: args.agentId,
-          newText: args.text !== undefined ? args.text : args.newText,
-          oldText: args.old !== undefined ? args.old : args.oldText,
-          summary: args.summary,
-          expectedRevision: args.expectedRevision,
-          startLine: args.startLine,
-          endLine: args.endLine,
-          tailLines: args.tailLines,
-        });
-      },
+      parameters: buildToolSchema('mem_ledger', { surface: 'v2', allowCrossLedgerWrite }),
+      handler: ledgerHandler(mem, agentId, allowCrossLedgerWrite, 'v2'),
     },
     ...(allowSelfPatch === false ? [] : [{
       name: 'self_memory_patch',
-      description: `维护常驻 system 的《自我与记忆画布》(${canvasFile})：promote 记入；rewrite 改写（旧表述自动留档）；evict 收进冷库（可留一句路标）。`,
+      description: TOOL_DESCRIPTIONS.self_memory_patch(canvasFile),
       tags: ['write', 'memory'],
       parameters: buildToolSchema('self_memory_patch', { surface: 'v2' }),
       handler: v1ByName.get('self_memory_patch').handler,
@@ -851,7 +838,7 @@ export function createSelfMemToolkitV2(mem, {
       handler: async (args = {}) => {
         const res = await orig.handler(args);
         if (res && typeof res === 'object' && !Array.isArray(res)) {
-          return { ...res, migrationHint: V2_MIGRATION_HINTS[aliasName] };
+          return { ...res, migrationHint: LEGACY_TOOL_HINTS[aliasName] };
         }
         return res;
       },

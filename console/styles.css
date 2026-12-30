@@ -486,6 +486,7 @@
     grid-column: 2; color: var(--ink-soft); font-size: 12px; line-height: 1.45;
     overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   }
+  .tool-schema-card[open] .tool-schema-short { display: block; overflow: visible; overflow-wrap: anywhere; }
   .tool-schema-summary .pill { grid-column: 3; white-space: nowrap; }
   .tool-schema-body { border-top: 1px solid var(--line); padding: 14px; animation: rise-in var(--motion-base) ease-out; --rise: -5px; }
   .schema-root-description { margin-top: 10px; padding: 8px 10px; color: var(--ink-soft); background: var(--sheet-2); font-size: 12px; }
@@ -623,7 +624,10 @@
   .theme-scheme.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent-2); background: var(--sheet); }
   .theme-scheme-head { display: flex; align-items: center; gap: 8px; font: 600 13px var(--sans); }
   .theme-scheme-kind { flex: none; margin-left: auto; white-space: nowrap; color: var(--ink-dim); font: 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-  .theme-scheme-note { min-height: 32px; margin: 4px 0 8px; color: var(--ink-soft); font-size: 11px; line-height: 1.45; }
+  .theme-scheme-note {
+    min-height: 32px; margin: 4px 0 8px; color: var(--ink-soft); font-size: 11px; line-height: 1.45;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
   .theme-swatches { display: flex; height: 15px; overflow: hidden; border: 1px solid var(--line); border-radius: 3px; }
   .theme-swatches span { flex: 1; }
   /* A fold without a box: a rule above its title, and what it opens below with a little room. Only its top and
@@ -2122,7 +2126,9 @@ button.extension-stat:hover { background: color-mix(in srgb, var(--accent) 12%, 
 /* The space between the filters and the cards belongs to the filters (their margin), so it folds away
    with them; the cards keep 10px on their left for their shadows, which the body's -10px offsets. */
 .world-catalog-body{display:flex;flex:1;gap:0;min-height:0;min-width:0;margin-left:-10px}
-.world-catalog-filters{flex:none;width:170px;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;margin-left:10px;padding:0 10px 32px 0}
+/* Let localized category names and their live counts size the column. Bound
+   long community tags so cards retain usable space in a narrow window. */
+.world-catalog-filters{flex:none;width:fit-content;min-width:170px;max-width:min(32%,274px);overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;margin-left:10px;padding:0 10px 32px 0}
 .world-catalog-filters[hidden]{display:none}
 .world-catalog-installation{display:flex;width:100%;margin:0 0 16px}
 .world-catalog-installation>*{flex:1 1 0;min-width:0;padding-inline:4px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2266,7 +2272,7 @@ button.extension-stat:hover { background: color-mix(in srgb, var(--accent) 12%, 
   .world-blade-signals{grid-column:1;grid-row:2}
   .world-state{grid-column:2;grid-row:1/3;align-self:center}
   .world-blade-actions{grid-column:3;grid-row:1/3}
-  .world-catalog-filters{width:146px}
+  .world-catalog-filters{min-width:146px;max-width:min(38%,258px)}
   .world-catalog .extension-market-card{padding:16px 64px 16px 64px}
   .world-catalog .extension-card-heading .extension-avatar{left:12px;width:40px;height:40px}
   .extension-get{right:14px}
@@ -2275,7 +2281,7 @@ button.extension-stat:hover { background: color-mix(in srgb, var(--accent) 12%, 
   .featureslot-world>.world-workspace{--world-rail-width:64px;--world-gap:12px}
   .world-market{padding-left:16px}
   .world-catalog-body{flex-direction:column}
-  .world-catalog-filters{width:auto;max-height:170px;margin-bottom:10px;padding-right:var(--world-inset);flex:0 0 auto}
+  .world-catalog-filters{width:auto;min-width:0;max-width:none;max-height:170px;margin-bottom:10px;padding-right:var(--world-inset);flex:0 0 auto}
   .world-catalog-categories{flex-direction:row;flex-wrap:wrap;gap:4px;margin-bottom:8px;padding-bottom:8px}
   .world-catalog-filters .extension-tag-row{flex-direction:row;flex-wrap:wrap}
 }

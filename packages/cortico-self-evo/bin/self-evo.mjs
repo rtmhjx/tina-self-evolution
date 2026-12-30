@@ -118,7 +118,7 @@ function runBench({ catalogPath, extraCatalogs = [], rounds = 2000, warmup = 400
 
   const frames = [
     {
-      modelFamily: 'deepseek-flash',
+      modelFamily: 'fixture-a',
       modelTier: 'weak',
       wireFormat: 'openai-json',
       userText: '修改 src/app.mjs 锚点并运行脚本测试',
@@ -128,7 +128,7 @@ function runBench({ catalogPath, extraCatalogs = [], rounds = 2000, warmup = 400
       ctxRatio: 0.45,
     },
     {
-      modelFamily: 'gpt-4.1',
+      modelFamily: 'fixture-b',
       modelTier: 'strong',
       wireFormat: 'openai-responses',
       userText: '继续执行验证命令',
@@ -137,7 +137,7 @@ function runBench({ catalogPath, extraCatalogs = [], rounds = 2000, warmup = 400
       ctxRatio: 0.32,
     },
     {
-      modelFamily: 'claude-sonnet-4',
+      modelFamily: 'fixture-c',
       modelTier: 'strong',
       wireFormat: 'anthropic-messages',
       userText: '重读锚点再修改',
@@ -147,7 +147,7 @@ function runBench({ catalogPath, extraCatalogs = [], rounds = 2000, warmup = 400
       ctxRatio: 0.38,
     },
     {
-      modelFamily: 'deepseek-flash',
+      modelFamily: 'fixture-a',
       modelTier: 'weak',
       wireFormat: 'openai-responses',
       userText: '检查后台作业并按需挂载动态算子',
@@ -284,6 +284,7 @@ if (cmd === 'lint') {
     emitMissingInputError('propose', flags.json);
   } else {
     const report = proposeImprovements({
+      stream: flags.stream,
       input: resolvedInputs,
       hours: flags.hours,
       catalogPath: flags.catalog,
@@ -304,6 +305,7 @@ if (cmd === 'lint') {
     emitMissingInputError('compare', flags.json);
   } else {
     const report = compareCatalogs({
+      stream: flags.stream,
       input: resolvedInputs,
       hours: flags.hours,
       baselineCatalogPath: flags.baselineCatalog,
@@ -322,6 +324,7 @@ if (cmd === 'lint') {
     emitMissingInputError('ablate', flags.json);
   } else {
     const report = runAblationAudit({
+      stream: flags.stream,
       input: resolvedInputs,
       hours: flags.hours,
       catalogPath: flags.catalog,
@@ -338,6 +341,7 @@ if (cmd === 'lint') {
     emitMissingInputError('matrix', flags.json);
   } else {
     const report = runModelSwapMatrix({
+      stream: flags.stream,
       input: resolvedInputs,
       hours: flags.hours,
       catalogPath: flags.catalog,
@@ -357,6 +361,7 @@ if (cmd === 'lint') {
   } else {
     try {
       const proposalReport = proposeImprovements({
+        stream: flags.stream,
         input: resolvedInputs,
         hours: flags.hours,
         catalogPath: flags.catalog,
@@ -370,12 +375,12 @@ if (cmd === 'lint') {
         if (!chosenProposal) {
           throw new Error(`Proposal "${flags.proposalId}" not found among ${proposalReport.proposalCount} generated proposals.`);
         }
-      } else {
+      } else if (!flags.explicitCandidateCatalog) {
         chosenProposal = proposalReport.proposals.find(
-          (p) => p.guardrails?.autoApplyAllowed && !p.guardrails?.protectedRedline && (p.suggestedPatch?.reflexId || p.target?.reflexId),
+          (p) => p.guardrails?.offlineTrialAllowed && !p.guardrails?.protectedRedline && (p.suggestedPatch?.reflexId || p.target?.reflexId),
         ) || null;
         if (!chosenProposal && !flags.explicitCandidateCatalog) {
-          throw new Error('No auto-applicable proposal found in input trajectory; pass --proposal-id or --candidate-catalog.');
+          throw new Error('No offline-trial proposal found in input trajectory; pass --proposal-id or --candidate-catalog.');
         }
       }
 
@@ -391,6 +396,7 @@ if (cmd === 'lint') {
       const ledger = new EvoLedger(flags.db || ':memory:');
       try {
         const registered = ledger.registerTrial({
+          stream: flags.stream,
           proposal: chosenProposal,
           ...(baseCatalog ? { baselineCatalog: baseCatalog } : { baselineCatalogPath: flags.catalog }),
           ...(flags.explicitCandidateCatalog
@@ -402,6 +408,7 @@ if (cmd === 'lint') {
         });
 
         const evaluated = ledger.evaluateTrial({
+          stream: flags.stream,
           trialId: registered.trialId,
           inputPath: resolvedInputs,
           hours: flags.hours,
@@ -483,7 +490,7 @@ if (cmd === 'lint') {
   process.exitCode = res.slaPass ? 0 : 1;
 } else {
   console.log([
-    'cortico-self-evo CLI (v3.5.3-tina.0)',
+    'cortico-self-evo CLI (v4.0.0)',
     '',
     'Commands:',
     '  lint    [--catalog <path>] [--extra-catalog <path>] [--contracts <path>] [--diagnostics <path>] [--json]',

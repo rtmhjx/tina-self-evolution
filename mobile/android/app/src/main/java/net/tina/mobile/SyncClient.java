@@ -31,6 +31,7 @@ final class SyncClient {
     private final Settings settings;
     private final Settings.Connection connectionSettings;
     private final PublicRelayClient publicRelay;
+    private final boolean directFeed;
     private final Listener listener;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "coo-sync-loop"));
     private final ExecutorService outboxExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "coo-outbox"));
@@ -42,7 +43,6 @@ final class SyncClient {
     private long scheduleGeneration;
     private boolean started;
     private boolean tickRunning;
-    private boolean wakeRequested;
     private boolean forceWakePending;
     private volatile long lastActivityAt;
     private final Set<HttpURLConnection> active = new HashSet<>();
@@ -61,7 +61,7 @@ final class SyncClient {
     private volatile boolean foreground = true;
     private volatile boolean petVisible;
     private volatile boolean screenInteractive = true;
-    private volatile boolean bluetoothAudioActive;
+    private volatile boolean voiceAlertsEnabled;
     private final Object wakeLockGuard = new Object();
     private android.os.PowerManager.WakeLock screenOffWakeLock;
     private volatile long nextSyncAttempt;
@@ -69,10 +69,13 @@ final class SyncClient {
     private String notificationServer = "";
     private boolean notificationBaselineReady;
     private boolean cooBaselineReady;
+    private boolean cooPollRequired;
     SyncClient(LocalStore store, Settings settings, Listener listener) {
         this.store = store; this.settings = settings; this.listener = listener;
         connectionSettings = settings.chatConnection();
         publicRelay = connectionSettings.publicRelay ? new PublicRelayClient(settings, connectionSettings) : null;
+        directFeed = publicRelay == null && !connectionSettings.cloudDock
+                && !PrivateConversationScope.isPrivate(connectionSettings.endpoint);
         lastActivityAt = android.os.SystemClock.elapsedRealtime();
     }
     static long computePollIntervalMs(
@@ -119,21 +122,19 @@ final class SyncClient {
             if (stopped || gen != scheduleGeneration) return;
             scheduledTick = null;
             tickRunning = true;
-            wakeRequested = false;
             forced = forceWakePending;
             forceWakePending = false;
         }
         try {
             if (forced) nextSyncAttempt = 0L;
             long now = android.os.SystemClock.elapsedRealtime();
-            if (now >= nextSyncAttempt) tick();
+            if (now >= nextSyncAttempt) tick(forced);
         } finally {
             boolean needDelaySample = false;
             synchronized (scheduleLock) {
                 if (!stopped && gen == scheduleGeneration) {
                     tickRunning = false;
-                    if (wakeRequested) {
-                        wakeRequested = false;
+                    if (forceWakePending) {
                         scheduleAfterLocked(0L);
                     } else {
                         needDelaySample = true;
@@ -144,9 +145,7 @@ final class SyncClient {
                 boolean hasPendingOutbox = queryHasPendingOutbox();
                 synchronized (scheduleLock) {
                     if (!stopped && gen == scheduleGeneration) {
-                        long delay = wakeRequested ? 0L : computeNextDelayMs(android.os.SystemClock.elapsedRealtime(), hasPendingOutbox);
-                        wakeRequested = false;
-                        scheduleAfterLocked(delay);
+                        scheduleAfterLocked(computeNextDelayMs(android.os.SystemClock.elapsedRealtime(), hasPendingOutbox));
                     }
                 }
             }
@@ -166,34 +165,33 @@ final class SyncClient {
         long idleMs = Math.max(0L, now - lastActivityAt);
         long interval = SyncPollSchedule.computePollIntervalMs(
                 screenInteractive, publicRelay != null, connectionSettings.cloudDock,
-                lanActive, foreground, petVisible, idleMs, hasPendingOutbox, bluetoothAudioActive);
+                lanActive, foreground, petVisible, idleMs, hasPendingOutbox, voiceAlertsEnabled);
         if (nextSyncAttempt > now) interval = Math.max(interval, nextSyncAttempt - now);
         return interval;
     }
-    private void wakeNow() {
+    void refresh() {
         synchronized (scheduleLock) {
+            if (stopped || !started) return;
             lastActivityAt = android.os.SystemClock.elapsedRealtime();
             nextSyncAttempt = 0L;
-            if (stopped || !started) return;
+            // Native actions must not wait behind chat I/O. The forced tick
+            // handles chat and outbox only, except on a fresh handshake.
+            pollNative(true);
             forceWakePending = true;
-            if (tickRunning) {
-                wakeRequested = true;
-                return;
-            }
-            scheduleAfterLocked(0L);
+            if (!tickRunning) scheduleAfterLocked(0L);
         }
     }
     private void rescheduleIfSleeping() {
         final long capturedGen;
         synchronized (scheduleLock) {
-            if (stopped || !started || tickRunning || wakeRequested || forceWakePending) return;
+            if (stopped || !started || tickRunning || forceWakePending) return;
             capturedGen = scheduleGeneration;
         }
         submit(() -> {
             if (stopped) return;
             boolean hasPendingOutbox = queryHasPendingOutbox();
             synchronized (scheduleLock) {
-                if (stopped || !started || tickRunning || wakeRequested || forceWakePending
+                if (stopped || !started || tickRunning || forceWakePending
                         || capturedGen != scheduleGeneration) {
                     return;
                 }
@@ -205,14 +203,14 @@ final class SyncClient {
         boolean becameForeground = !foreground && value;
         boolean becameBackground = foreground && !value;
         foreground = value;
-        if (becameForeground) wakeNow();
+        if (becameForeground) refresh();
         else if (becameBackground) rescheduleIfSleeping();
     }
     void setPetVisible(boolean value) {
         boolean becameVisible = !petVisible && value;
         boolean becameHidden = petVisible && !value;
         petVisible = value;
-        if (becameVisible) wakeNow();
+        if (becameVisible) refresh();
         else if (becameHidden) rescheduleIfSleeping();
     }
     void setScreenInteractive(boolean value) {
@@ -222,26 +220,21 @@ final class SyncClient {
         updateScreenOffWakeLock();
         if (woke) {
             syncFailures = 0;
-            wakeNow();
+            refresh();
         } else if (slept) {
             rescheduleIfSleeping();
         }
     }
-    void setBluetoothAudioActive(boolean value) {
-        boolean changed = bluetoothAudioActive != value;
-        bluetoothAudioActive = value;
+    // This is the voice-alert preference used by screen-off scheduling.
+    // Physical Bluetooth availability is reported by NativeSurfaceServer.
+    void setVoiceAlertsEnabled(boolean value) {
+        voiceAlertsEnabled = value;
         updateScreenOffWakeLock();
-        if (!changed) return;
-        if (!screenInteractive && value) {
-            wakeNow();
-        } else {
-            rescheduleIfSleeping();
-        }
     }
     private void updateScreenOffWakeLock() {
         long idleMs = Math.max(0L, android.os.SystemClock.elapsedRealtime() - lastActivityAt);
         boolean shouldHold = !stopped && SyncPollSchedule.shouldHoldScreenOffWakeLock(
-                screenInteractive, bluetoothAudioActive, idleMs);
+                screenInteractive, voiceAlertsEnabled, idleMs);
         synchronized (wakeLockGuard) {
             try {
                 if (shouldHold) {
@@ -261,12 +254,8 @@ final class SyncClient {
             } catch (RuntimeException ignored) { }
         }
     }
-    void refresh() {
-        pollNative();
-        wakeNow();
-    }
     void syncNativeCapabilitiesNow() {
-        pollNative();
+        pollNative(true);
     }
     void stop() {
         HttpURLConnection[] connections;
@@ -277,7 +266,6 @@ final class SyncClient {
                 scheduledTick.cancel(false);
                 scheduledTick = null;
             }
-            wakeRequested = false;
             forceWakePending = false;
         }
         for (HttpURLConnection connection : connections) connection.disconnect();
@@ -303,7 +291,12 @@ final class SyncClient {
             lastStatus = status; listener.update(status, changed);
         }
     }
-    private void tick() {
+    // Compare the original JSON value so numeric rounding and string coercion cannot hide an event.
+    static boolean matchesEventHead(Object head, long cursor) {
+        return head instanceof String && cursor >= 0 && cursor <= 9_007_199_254_740_991L
+                && Long.toString(cursor).equals(head);
+    }
+    private void tick(boolean forced) {
         if(!currentChatScope()){stop();return;}
         if (stopped) return;
         int newReplies = 0, newFacts = 0;
@@ -311,9 +304,9 @@ final class SyncClient {
         if (endpoint.isEmpty()) { report("尚未连接 · 先填写服务器地址", false); return; }
         try {
             if (publicRelay != null) publicRelay.refreshPeer();
-            if (serverId.isEmpty()) {
+            boolean handshake = serverId.isEmpty();
+            if (handshake) {
                 JSONObject health = request("GET", "/v1/health", null);
-                nativeSupported = health.optBoolean("native_device_channel");
                 settings.recordChatCapabilities(connectionSettings,health);
                 AppSelfUpdateGate.observeServerPayload(settings.context(), connectionSettings, health);
                 if (!health.optBoolean("ok") || !"tina-mobile/1".equals(health.optString("protocol"))) throw new ProtocolException();
@@ -327,6 +320,7 @@ final class SyncClient {
                 serverMediaStreamSupported = VoiceStreamClient.isDirectChannel(connectionSettings.publicRelay, connectionSettings.cloudDock)
                         && VoiceStreamClient.supportsMediaStream(health);
                 if (serverId.isEmpty()) throw new ProtocolException();
+                nativeSupported = health.optBoolean("native_device_channel");
                 if (!notificationServer.equals(serverId)) {
                     notificationServer = serverId;
                     // Import completion is durable metadata; cursor=0 can still be a completed empty import.
@@ -335,16 +329,17 @@ final class SyncClient {
                 }
             }
             scheduleOutbox(endpoint);
-            pollNative();
+            if (!forced || handshake) pollNative(false);
             boolean more = false;
             boolean feedChanged = false;
+            Object cooEventHead = null;
             java.util.List<AutoPlayCandidate> autoPlayAudioIds = null;
             for (int page = 0; page < 10 && !stopped; page++) {
                 long cursor = store.cursor(endpoint, serverId);
                 // Eight maximum-size, JSON-escaped records fit the 2 MiB response budget.
                 JSONObject feed = request("GET", "/v1/feed?device_id=" + encode(settings.deviceId()) + "&after=" + cursor + "&limit=8", null);
                 if (page == 0) AppSelfUpdateGate.observeServerPayload(settings.context(), connectionSettings, feed);
-                if (!serverId.equals(feed.getString("server_id"))) { serverId = ""; throw new ProtocolException(); }
+                if (!serverId.equals(feed.getString("server_id"))) throw new ProtocolException();
                 JSONArray items = feed.getJSONArray("items");
                 long nextCursor = feed.getLong("next_cursor");
                 more = feed.getBoolean("has_more");
@@ -353,6 +348,11 @@ final class SyncClient {
                     if (!settings.deviceId().equals(items.getJSONObject(i).getString("device_id"))) throw new ProtocolException();
                 }
                 boolean applied = store.applyFeed(endpoint, serverId, items, nextCursor, !more);
+                // The first event read after a handshake also selects the visible server in LocalStore.
+                if (directFeed && !handshake && !cooPollRequired && cooBaselineReady
+                        && page == 0 && !more && items.length() == 0 && nextCursor == cursor) {
+                    cooEventHead = feed.opt("coo_event_head");
+                }
                 feedChanged |= applied;
                 changed |= applied;
                 if (notificationBaselineReady) for (int i = 0; i < items.length(); i++) {
@@ -385,6 +385,7 @@ final class SyncClient {
                 try {
                     for (int page = 0; page < 5 && !stopped; page++) {
                         long before = store.cooCursor(endpoint, serverId);
+                        if (page == 0 && matchesEventHead(cooEventHead, before) && currentChatScope()) break;
                         JSONObject events = request("GET", "/v1/coo-events?after=" + before + "&limit=8", null);
                         if (!serverId.equals(events.getString("server_id"))) throw new ProtocolException();
                         long next = events.getLong("next_cursor"), latest = events.getLong("latest");
@@ -405,6 +406,7 @@ final class SyncClient {
                 try { settings.knownWorlds(endpoint, request("GET", "/v1/worlds", null).getJSONArray("worlds")); }
                 catch (Exception ignored) { /* Event and chat synchronization remain available. */ }
             }
+            cooPollRequired = cooEventError || cooMore || more;
             syncFailures = 0;
             nextSyncAttempt = 0;
             int pending = store.pendingCount(endpoint);
@@ -426,15 +428,15 @@ final class SyncClient {
         } catch (PublicRelayClient.ResultUnknown error) {
             recordSyncFailure("中转暂未取得同步结果 · 手机原文已保留", changed);
         } catch (SyncHttpFailure error) {
-            serverId = "";
+            forgetServer();
             String reason = error.status == 401 || error.status == 403 ? "密钥未通过，请检查连接设置" : "服务器返回 " + error.status;
             recordSyncFailure(reason + " · 手机原文已保留", changed);
         } catch (ProtocolException error) {
-            serverId = ""; recordSyncFailure("协议不匹配 · 手机原文已保留", changed);
+            forgetServer(); recordSyncFailure("协议不匹配 · 手机原文已保留", changed);
         } catch (ServerIdentityException error) {
-            serverId = ""; recordSyncFailure("服务器身份与原连接不一致 · 待发送记录已保留", changed);
+            forgetServer(); recordSyncFailure("服务器身份与原连接不一致 · 待发送记录已保留", changed);
         } catch (LocalStore.SourceConflictException error) {
-            serverId = ""; recordSyncFailure("同步原文冲突 · 游标未推进，手机原文已保留", changed);
+            forgetServer(); recordSyncFailure("同步原文冲突 · 游标未推进，手机原文已保留", changed);
         } catch (Exception error) {
             recordSyncFailure("暂时离线 · " + store.pendingCount(endpoint) + " 条待发送", changed);
         } finally {
@@ -648,6 +650,7 @@ final class SyncClient {
         return VoiceAlertPolicy.evaluateAutoPlayGate(false, mode, btConnected, true).allowSpeak;
     }
     private void recordSyncFailure(String statusText, boolean changed) {
+        cooPollRequired = true;
         syncFailures = Math.min(6, syncFailures + 1);
         long delayMs = Math.min(60_000L, 2_000L << Math.max(0, syncFailures - 1));
         nextSyncAttempt = android.os.SystemClock.elapsedRealtime() + delayMs;
@@ -771,19 +774,27 @@ final class SyncClient {
             catch (Exception error) { result.result(null,"媒体未取到，请检查连接后重试"); }
         });
     }
-    private boolean nativeSupported;
-    private final java.util.concurrent.atomic.AtomicBoolean nativeBusy = new java.util.concurrent.atomic.AtomicBoolean();
-    private void pollNative() {
+    private volatile boolean nativeSupported;
+    private final SyncPollSchedule.NativeDispatch nativeDispatch = new SyncPollSchedule.NativeDispatch();
+
+    private void forgetServer() {
+        nativeSupported = false;
+        serverId = "";
+    }
+
+    private void pollNative(boolean urgent) {
         if (!nativeSupported || stopped || connectionSettings.publicRelay || connectionSettings.cloudDock
-                || !nativeBusy.compareAndSet(false, true)) return;
+                || !nativeDispatch.begin(urgent)) return;
         try {
             nativeExecutor.execute(() -> {
-                try { NativeBridgeOwner.poll(settings.context(), connectionSettings); }
-                catch (Exception ignored) { }
-                finally { nativeBusy.set(false); }
+                do {
+                    try {
+                        if (nativeSupported && !stopped) NativeBridgeOwner.poll(settings.context(), connectionSettings);
+                    } catch (Exception ignored) { /* A later snapshot can retry. */ }
+                } while (nativeDispatch.finish(nativeSupported && !stopped));
             });
         } catch (RejectedExecutionException error) {
-            nativeBusy.set(false);
+            nativeDispatch.finish(false);
             if (!stopped) throw error;
         }
     }
@@ -796,6 +807,7 @@ final class SyncClient {
         if (stopped||!currentChatScope()) throw new InterruptedException();
         long started = android.os.SystemClock.elapsedRealtime();
         DiagnosticLog.Action action = DiagnosticLog.route(path);
+        boolean requestEventHead = directFeed && "GET".equals(method) && path.startsWith("/v1/feed?");
         HttpURLConnection connection = CooHttp.open(connectionSettings, path);
         synchronized (requestLock) {
             if (stopped) { connection.disconnect(); throw new InterruptedException(); }
@@ -806,6 +818,7 @@ final class SyncClient {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Authorization", "Bearer " + connectionSettings.token());
             connection.setRequestProperty("Accept", "application/json");
+            if (requestEventHead) connection.setRequestProperty("X-CooDock-Event-Head", "1");
             if (body != null) {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setDoOutput(true); connection.setFixedLengthStreamingMode(bytes.length);
@@ -834,6 +847,7 @@ final class SyncClient {
         } catch (Exception error) {
             if (canFallbackToWan && Settings.isLanReachable() && !PrivateConversationScope.isPrivate(connectionSettings.endpoint)) {
                 // Immediately switch from LAN back to domain/WAN and resume without dropping the request!
+                if (requestEventHead) cooPollRequired = true;
                 Settings.setLanReachable(false);
                 synchronized (requestLock) { active.remove(connection); }
                 connection.disconnect();

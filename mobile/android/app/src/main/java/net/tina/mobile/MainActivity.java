@@ -1586,7 +1586,7 @@ public final class MainActivity extends ComponentActivity {
                 }
                 settings.backgroundEnabled(true);
                 new Thread(() -> {
-                    CooHttp.probeLan(settings, store);
+                    Settings.setLanReachable(CooHttp.probeLan(settings, store));
                     runOnUiThread(() -> {
                         syncGeneration++; runtime.configurationChanged();
                         restartRunningPet();

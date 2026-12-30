@@ -1,3 +1,4 @@
+import { decodeToolResult } from './subprocess-blobs.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -198,6 +199,7 @@ export function createSubprocessWorldFactory({
     label: label ?? id,
     summary,
     modulePath,
+    transport,
     toolNames: [...toolNames],
     ...(ttlMs !== undefined && ttlMs !== null ? { ttlMs } : {}),
     ...(source ? { source } : {}),
@@ -314,6 +316,9 @@ export function createSubprocessWorldFactory({
             host.reportUsage(msg.params?.usage, msg.params?.opts);
           } else if (msg.method === 'worker/busy') {
             workerBusy = msg.params?.busy === true;
+            // A hold can postpone the next TTL probe for minutes. Publish the
+            // transition before resolving the call that triggered it.
+            host.setBusy?.(workerBusy);
           } else if (msg.method === 'worker/log') {
             const lvl = msg.params?.level;
             if (typeof host.log?.[lvl] === 'function') {
@@ -355,7 +360,7 @@ export function createSubprocessWorldFactory({
             const storeCursor = readStoreCursor(activeHost);
             lastStoreCursor = storeCursor;
             const out = await rpc('world/call', { callId, name: spec.name, args, storeCursor }, ctx?.signal);
-            return out?.result;
+            return decodeToolResult(out?.result);
           },
         })),
         async start(host) {

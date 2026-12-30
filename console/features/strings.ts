@@ -1,3 +1,4 @@
+import { productLabel } from '../product.ts';
 import { pick } from '../base/language.ts';
 import { S as zhHant } from './strings.zh-Hant.ts';
 import { S as ja } from './strings.ja.ts';
@@ -17,15 +18,13 @@ const zh = {
   clearing: "正在开始新对话…",
   cleared: "已开始新对话",
   // release.ts
-  updateShort: (version: string) => `v${version} 可更新`,
   updateDownloadingShort: (version: string) => `正在下载 v${version}`,
   updateReadyShort: (version: string) => `v${version} 已就绪`,
   updateFailedShort: (version: string) => `下载 v${version}`,
-  repoHint: '在 GitHub 上打开 Tina Self Evolution 项目',
-  update: (latest: string) => `Tina Self Evolution ${latest} 已发布，点击下载更新`,
-  updateDownloading: (version: string) => `Tina Self Evolution ${version} 正在后台下载`,
-  updateReady: (version: string) => `Tina Self Evolution ${version} 已下载，退出时自动安装`,
-  updateFailed: (version: string) => `Tina Self Evolution ${version} 没能自动下载，点击手动下载`,
+  repoHint: `在 GitHub 上打开 ${productLabel} 项目`,
+  updateDownloading: (version: string) => `${productLabel} ${version} 正在后台下载`,
+  updateReady: (version: string) => `${productLabel} ${version} 已下载，退出时自动安装`,
+  updateFailed: (version: string) => `${productLabel} ${version} 没能自动下载，点击手动下载`,
 };
 
 export const en: typeof zh = {
@@ -36,15 +35,13 @@ export const en: typeof zh = {
   clearing: "Starting a new conversation…",
   cleared: "New conversation started",
   // release.ts
-  updateShort: (version: string) => `v${version} available`,
   updateDownloadingShort: (version: string) => `Downloading v${version}`,
   updateReadyShort: (version: string) => `v${version} ready`,
   updateFailedShort: (version: string) => `Download v${version}`,
-  repoHint: 'Open the Tina Self Evolution project on GitHub',
-  update: (latest: string) => `Tina Self Evolution ${latest} is out: download the update`,
-  updateDownloading: (version: string) => `Tina Self Evolution ${version} is downloading in the background`,
-  updateReady: (version: string) => `Tina Self Evolution ${version} is downloaded and installs when you quit`,
-  updateFailed: (version: string) => `Tina Self Evolution ${version} did not download: download it by hand`,
+  repoHint: `Open the ${productLabel} project on GitHub`,
+  updateDownloading: (version: string) => `${productLabel} ${version} is downloading in the background`,
+  updateReady: (version: string) => `${productLabel} ${version} is downloaded and installs when you quit`,
+  updateFailed: (version: string) => `${productLabel} ${version} did not download: download it by hand`,
 };
 
 export const S = pick({

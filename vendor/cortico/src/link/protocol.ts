@@ -258,7 +258,7 @@ export interface CoreNotes {
 }
 
 /** 事件里由 Core 填的字段不在内。 */
-export type LinkEvent = Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'blobs' | 'source' | 'run'> & {
+export type LinkEvent = Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'finalArchive' | 'blobs' | 'source' | 'run'> & {
   origin?: EventOrigin;
   blobs?: LinkBlob[];
 };

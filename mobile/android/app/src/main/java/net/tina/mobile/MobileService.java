@@ -21,14 +21,6 @@ public final class MobileService extends Service {
     private static final int STATUS_ID = 101, MESSAGE_ID = 102;
     private static final String STOP = "net.tina.mobile.STOP_BACKGROUND";
     static final String ACTION_TOGGLE_VOICE_MUTE = "net.tina.mobile.TOGGLE_VOICE_MUTE";
-    static final String ACTION_REFRESH_VOICE_MUTE_UI = "net.tina.mobile.REFRESH_VOICE_MUTE_UI";
-    static void refreshVoiceMuteUiIfRunning(android.content.Context context) {
-        if (context == null) return;
-        if (!MobileRuntime.get(context).isServiceActive()) return;
-        try {
-            context.startService(new Intent(context, MobileService.class).setAction(ACTION_REFRESH_VOICE_MUTE_UI));
-        } catch (RuntimeException ignored) {}
-    }
     private MobileRuntime runtime;
     private NotificationManager notifications;
     private int replies, facts;
@@ -37,6 +29,7 @@ public final class MobileService extends Service {
         @Override public void onStatus(String text, boolean changed) {
             if (runtime.isServiceActive()) notifications.notify(STATUS_ID, connectionNotification(text));
         }
+        @Override public void onVoiceMuteChanged() { onStatus(runtime.status(), false); }
         @Override public void onMessages(int newReplies, int newFacts) {
             if (runtime.isUiVisible() || !canNotify()) return;
             replies += newReplies; facts += newFacts;
@@ -85,11 +78,6 @@ public final class MobileService extends Service {
             settings.setVoiceAlertMuted(nextMuted);
             if (nextMuted) NativeBridgeOwner.stopSpeakingIfRunning();
             runtime.refreshVoiceAlertState();
-            if (runtime.isServiceActive()) notifications.notify(STATUS_ID, connectionNotification(runtime.status()));
-            return START_STICKY;
-        }
-        if (intent != null && ACTION_REFRESH_VOICE_MUTE_UI.equals(intent.getAction())) {
-            if (runtime.isServiceActive()) notifications.notify(STATUS_ID, connectionNotification(runtime.status()));
             return START_STICKY;
         }
         if (!runtime.backgroundEnabled()) { stopSelf(); return START_NOT_STICKY; }

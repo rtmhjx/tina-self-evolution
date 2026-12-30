@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.0.0 · Step 4
+
+Compare changes against recorded tool outcomes within a task. Start in shadow mode. A retry or a hint alone cannot confirm success.
+
+
+## Unreleased · Tina fork
+
+- Bundled cards only describe observed tool errors. New model names carry no implicit tier.
+- Hook statistics separate attached input, repeated errors, same-target retries and independent task samples. Device results preserve permission, dispatch and observation distinctions.
+- Replay honors stream filters on explicit inputs and never infers a rescue from unrelated calls. The simulated matrix has no default shell preference.
+- Ledger trials default to snapshots only. An explicit staged trial supports guarded rollback after evaluation. An accepted replay carries no production verdict.
+- Legacy hook records are upgraded only when their normalized contents match the previous bundled catalog. Custom locks and historical events remain in place.
+
 ## 3.5.2
 
 ### Added

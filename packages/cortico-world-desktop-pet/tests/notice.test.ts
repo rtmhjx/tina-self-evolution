@@ -47,6 +47,15 @@ function releases(versions: string[]): string {
   return dir;
 }
 
+it('keeps introduction facts and scripted lines separate from an invitation to change persona or memory', () => {
+  const { started, pushed } = notices(lent(tempDir('pet-introduction-')));
+  started.guideEnded({ finished: true, step: 3, name: 'Kim', transcript: ['Coo: hello', 'Kim: hello'] });
+  const text = pushed.find((entry) => entry.type === NOTICE_EVENTS.guide)!.render();
+  expect(text).toContain('Kim');
+  expect(text).toContain('<guide>\nCoo: hello\nKim: hello\n</guide>');
+  expect(text).not.toMatch(/商量|CONSTITUTION|PARTNER|系统前缀/);
+});
+
 describe('releaseNotes', () => {
   it('takes the versions after the last one run up to the running one, in version order', () => {
     // 0.1.9 sorts after 0.1.10 as text
@@ -168,9 +177,12 @@ describe('the desktop-pet World with what the app lends', () => {
     await new Promise((r) => setTimeout(r, 1500));
     expect(deliver()).toBe(0);
     cfg.sound = !cfg.sound;
+    cfg.cua.control = !cfg.cua.control;
     await expect.poll(deliver).toBe(1);
     expect(pushed.at(-1)!.type).toBe(NOTICE_EVENTS.settingsChanged);
     expect(told[0]).toContain('音效');
+    expect(told[0]).toContain('桌宠鼠标键盘输入开关');
+    expect(told[0]).not.toContain('已经生效');
     expect(told[0]).not.toContain('走动');
   });
 

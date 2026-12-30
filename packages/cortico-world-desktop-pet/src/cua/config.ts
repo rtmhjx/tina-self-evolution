@@ -14,11 +14,11 @@ export const PERMISSION_LEVELS = ['ask-each-turn', 'ask-before-acting', 'ask-onc
 export type PermissionLevel = (typeof PERMISSION_LEVELS)[number];
 
 export interface CuaConfig {
-  /** Off: no computer-use tools and no computer-use part in the environment prompt. */
+  /** When off, only the optional settings shortcut is available. */
   enabled: boolean;
   /** The person confirmed the risks in the settings window; the pet's computer use button then turns it on as well as off. */
   risksConfirmed: boolean;
-  /** false: screenshots and the window list only; every input tool fails with that reason. */
+  /** When false, advertise only read tools and reject stale input requests. */
   control: boolean;
   /** See PERMISSION_LEVELS. */
   permission: PermissionLevel;

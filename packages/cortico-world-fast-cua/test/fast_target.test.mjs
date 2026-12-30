@@ -361,3 +361,17 @@ test('world.stop aborts the in-flight lookup before OCR, dispatch or Vision', as
   assert.deepEqual(f.paths(), ['/uia/find']);
   assert.equal(f.vlm.length, 0);
 });
+
+test('one UIA match preserves the distinction between preview, dispatch and a lost bridge reply', async () => {
+  for (const [dryRun, actionStatus, phase, dispatched] of [
+    [true, 200, 'planned', false], [false, 200, 'accepted', true], [false, 503, 'unknown', null],
+  ]) {
+    const f = fixture({ matches: [match], actionStatus, cfg: { dryRunDefault: dryRun } });
+    const res = await f.invoke({ fastTarget: { text: label } });
+    assert.equal(res.phase, phase);
+    assert.equal(res.dispatched, dispatched);
+    assert.equal(res.effect, 'unknown');
+    assert.equal(f.paths().filter(s => s === '/action').length, dryRun ? 0 : 1);
+    assert.equal(f.vlm.length, 0);
+  }
+});

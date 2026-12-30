@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Ordered, fail-fast verification. Build once. Keep test state out of the real deployment. */
+import product from '../app/product.cjs';
 import { check, tsc, vitest } from './checks.mjs';
 check('Local packages and provenance', '.', ['scripts/doctor.mjs', '--require-electron']);
 check('Component licenses and package notices', '.', ['scripts/check-licensing.mjs', '--pack']);
@@ -16,4 +17,4 @@ check('Cross-package contracts and Swarm', '.', [
 ]);
 check('Search, mobile, community and FFAHub', '.', ['scripts/test-community.mjs']);
 check('Desktop Core · loopback', '.', ['scripts/smoke.mjs']);
-console.log('\nTina Self Evolution · verification completed');
+console.log(`\n${product.label} · verification completed`);

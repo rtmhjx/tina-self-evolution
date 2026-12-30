@@ -1,122 +1,126 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { COUNTERS, crashFields, Telemetry, type ModelTry, type ModelUse } from '../core/telemetry.ts';
+import { Telemetry } from '../core/telemetry.ts';
+import { services } from '../core/update-settings.ts';
+import { DAILY_LIMIT, decodeReport, emptyDay, utcDay, type Report } from '../core/usage-protocol.ts';
 
-const ENDPOINT = { vendor: 'vendor-a', model: 'model-a', endpointKind: 'builtin' } as const;
+const target = services({ TINA_TELEMETRY_ORIGIN: 'http://127.0.0.1:8790' }).telemetry!;
+const now = Date.UTC(2026, 1, 28);
+let dir: string;
+let file: string;
+let stats: Telemetry;
+let sent: Report[];
 
-/** Today's `models` and `providerErrors` as the next send would carry them. */
-async function sentDay(feed: (t: Telemetry) => void): Promise<{ models: ModelUse[]; providerErrors: number }> {
-  let body: { days: Array<{ models: ModelUse[]; providerErrors: number }> } | null = null;
-  const t = new Telemetry({
-    dir: mkdtempSync(join(tmpdir(), 'coo-telemetry-')), version: 'test', enabled: () => true,
-    snapshot: () => ({}), extensions: () => [],
-    fetchImpl: (async (_url: string, init: RequestInit) => { body = JSON.parse(String(init.body)); return new Response(null, { status: 204 }); }) as typeof fetch,
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tina-usage-'));
+  file = join(dir, target.key + '.json');
+  sent = [];
+  stats = new Telemetry({
+    dir, target, now: () => now,
+    fetchImpl: async (_url, request) => {
+      sent.push(JSON.parse(String(request?.body)));
+      return new Response(null, { status: 204 });
+    },
   });
-  feed(t);
-  await Promise.resolve();
-  await t.send();
-  return body!.days[0]!;
-}
+});
+afterEach(() => {
+  stats.setEnabled(false);
+  rmSync(dir, { recursive: true, force: true });
+});
 
-/** One request's tries, recorded together as the session tracker does. */
-function request(t: Telemetry, generationId: string, tries: Array<[ModelTry['outcome'], number | null]>): void {
-  for (const [outcome, status] of tries) {
-    t.usage(ENDPOINT, { promptTokens: 1, completionTokens: 0, cacheHitTokens: 0, attempt: { generationId, outcome, status } });
-  }
-}
+describe('fixed daily usage counters', () => {
+  it('collects nothing before consent, discards the cache on withdrawal and starts fresh on renewal', async () => {
+    stats.tool(true);
+    stats.count('runtimeErrors');
+    await stats.stop();
+    expect(readdirSync(dir)).toEqual([]);
+    expect(sent).toEqual([]);
+    stats.setEnabled(true);
+    await stats.send();
+    expect(sent[0]!.days).toEqual([{ ...emptyDay(utcDay(now)), sessions: 1 }]);
+    stats.tool(true);
+    stats.setEnabled(false);
+    expect(existsSync(file)).toBe(false);
+    await stats.stop();
+    expect(sent).toHaveLength(1);
+    stats.setEnabled(true);
+    await stats.send();
+    expect(sent[1]!.installId).not.toBe(sent[0]!.installId);
+    expect(sent[1]!.days).toEqual(sent[0]!.days);
+  });
 
-describe('telemetry model failures', () => {
-  it('counts a request as failed once, after its retries, by the status of its last try; a cut-off try is not a failure', async () => {
-    const day = await sentDay((t) => {
-      request(t, 'g1', [['failed', 500], ['failed', 500], ['failed', 502]]);
-      request(t, 'g2', [['failed', 429], ['completed', 200]]);
-      request(t, 'g3', [['failed', 503], ['aborted', null]]);
-      request(t, 'g4', [['failed', null]]);
+  it('sums only token counts, outcomes and tool status even with a full local usage record', async () => {
+    const usage = {
+      model: 'private-model', label: 'sensitive', sessionId: 'session', endpoint: 'https://private.example',
+      requestId: 'private-id', promptTokens: 11, completionTokens: 5, cacheHitTokens: 7,
+      attempt: { error: 'raw error', origin: { instance: 'private' } },
+    };
+    stats.setEnabled(true);
+    stats.usage({ ...usage, outcome: 'failed' });
+    stats.usage(usage);
+    stats.usage({ promptTokens: -9, completionTokens: NaN, cacheHitTokens: 0.8 });
+    stats.tool(true);
+    stats.tool(false);
+    stats.count('runtimeErrors');
+    await stats.stop();
+    const report = {
+      installId: sent[0]!.installId,
+      days: [{
+        date: utcDay(now), sessions: 1, usageRecords: 3, tokensIn: 22, tokensOut: 10, tokensCached: 14,
+        failedRecords: 1, toolCalls: 2, toolFailures: 1, runtimeErrors: 1,
+      }],
+    };
+    expect(sent.at(-1)).toEqual(report);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(report);
+    expect(decodeReport(report)).toEqual(report);
+  });
+
+  it('never imports legacy files or forwards free text hidden in a retry cache', async () => {
+    const id = randomUUID();
+    const legacy = { installId: id, queue: [{ type: 'crash', message: 'legacy-error' }] };
+    writeFileSync(join(dir, 'telemetry-id'), id);
+    writeFileSync(join(dir, 'telemetry.json'), JSON.stringify(legacy));
+    writeFileSync(file, JSON.stringify({ installId: id, days: [{ ...emptyDay(utcDay(now)), label: 'secret' }] }));
+    stats.setEnabled(true);
+    await stats.send();
+    expect(sent[0]!.installId).not.toBe(id);
+    expect(sent[0]!.days).toEqual([{ ...emptyDay(utcDay(now)), sessions: 1 }]);
+    expect(JSON.parse(readFileSync(join(dir, 'telemetry.json'), 'utf8'))).toEqual(legacy);
+  });
+
+  it('drops expired or implausible dates and bounds every daily total', async () => {
+    const date = utcDay(now);
+    const days = ['2026-01-01', '2026-02-29', '2026-03-01', date].map(emptyDay);
+    days.at(-1)!.tokensIn = DAILY_LIMIT - 1;
+    writeFileSync(file, JSON.stringify({ installId: randomUUID(), days }));
+    stats.setEnabled(true);
+    stats.usage({ promptTokens: 10, completionTokens: 0, cacheHitTokens: 0 });
+    await stats.stop();
+    expect(sent.at(-1)!.days).toEqual([{ ...emptyDay(date), sessions: 1, usageRecords: 1, tokensIn: DAILY_LIMIT }]);
+  });
+
+  it('aborts a revoked request and isolates the reply even after immediate re-enrolment', async () => {
+    let complete!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => { complete = resolve; });
+    const signals: AbortSignal[] = [];
+    const client = new Telemetry({
+      dir, target, fetchImpl: async (_url, init) => {
+        signals.push(init!.signal!);
+        return signals.length === 1 ? response : new Response(null, { status: 204 });
+      },
     });
-    expect(day.models).toEqual([expect.objectContaining({ calls: 8, failed: 2, failedStatus: { 502: 1, none: 1 }, aborted: 1 })]);
-    expect(day.providerErrors).toBe(2);
-  });
-});
-
-describe('crash fields', () => {
-  it('sends no message and only frames inside the program directory, relative to it', () => {
-    const app = join(tmpdir(), 'Coopanion App');
-    const extensions = join(app, 'build', 'data', 'extensions');
-    const err = new TypeError('cannot read sk-secret from C:\\Users\\someone\\notes.txt\n    at x (' + join(app, 'core', 'fake.ts') + ':1:1)');
-    err.stack = [
-      String(err),
-      `    at Object.run (${join(app, 'core', 'guide.ts')}:212:7)`,
-      `    at ${join(tmpdir(), 'someone', 'outside.js')}:3:1`,
-      `    at load (${join(extensions, 'node_modules', 'private-ext', 'index.js')}:9:9)`,
-      '    at node:internal/process/task_queues:105:5',
-      `    at async ${pathToFileURL(join(app, 'build', 'cortico', 'src', 'core', 'loop.ts')).href}:1043:11`,
-      `    at step (${join(app, 'packages', 'pet', 'world.ts')}:5:2)`,
-      `    at more (${join(app, 'core', 'companion.ts')}:1:1)`,
-    ].join('\n');
-    Object.assign(err, { code: 'ERR_TEST' });
-    const fields = crashFields(err, app, [extensions]);
-    expect(fields).toEqual({ error: 'TypeError', code: 'ERR_TEST', frames: ['core/guide.ts:212', 'build/cortico/src/core/loop.ts:1043', 'packages/pet/world.ts:5'] });
-  });
-});
-
-
-describe('telemetry state recovery', () => {
-  const dirs: string[] = [];
-  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-  const stateDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'coo-telemetry-state-'));
-    dirs.push(dir);
-    return dir;
-  };
-
-  it.each(['', '{"installId":', 'null', '{"installId":"old","day":null,"days":[],"queue":[]}'])('recovers invalid state %j and retains the uninstall id', async (content) => {
-    const dir = stateDir();
-    const file = join(dir, 'telemetry.json');
-    writeFileSync(file, content);
-    writeFileSync(join(dir, 'telemetry-id'), 'existing-install');
-    const t = new Telemetry({ dir, version: 'test', enabled: () => false, snapshot: () => ({}), extensions: () => [],
-      fetchImpl: (async () => { throw new Error('disabled telemetry must not send'); }) as typeof fetch });
-    t.start();
-    await t.stop();
-    expect(readFileSync(`${file}.bad`, 'utf8')).toBe(content);
-    const saved = JSON.parse(readFileSync(file, 'utf8'));
-    expect(saved.installId).toBe('existing-install');
-    expect(saved.day.counts.sessions).toBe(0);
-    expect(saved.queue).toEqual([]);
-  });
-
-  it('generates a new id when the state file was deleted', async () => {
-    const dir = stateDir();
-    writeFileSync(join(dir, 'telemetry-id'), 'previous-install');
-    const t = new Telemetry({ dir, version: 'test', enabled: () => false, snapshot: () => ({}), extensions: () => [] });
-    t.start();
-    await t.stop();
-    expect(JSON.parse(readFileSync(join(dir, 'telemetry.json'), 'utf8')).installId).not.toBe('previous-install');
-  });
-
-  it('keeps a state file that lacks a counter and model fields added later, those starting at 0', async () => {
-    const dir = stateDir();
-    const file = join(dir, 'telemetry.json');
-    const missing = COUNTERS[COUNTERS.length - 1]!;
-    const counts = Object.fromEntries(COUNTERS.filter((c) => c !== missing).map((c) => [c, 3]));
-    const model = { vendor: 'vendor', model: 'model', endpointKind: 'builtin', calls: 2, failed: 0, tokensIn: 10, tokensOut: 5 };
-    const event = { type: 'onboarding', ts: '2026-10-21T00:00:00.000Z' };
-    writeFileSync(file, JSON.stringify({
-      installId: 'kept', firstDate: '2026-01-01', chatDays: 5, lastChatDate: '2026-10-21', enabled: true, extensions: [],
-      day: { date: '2026-10-22', runningMinutes: 30, minutes: [600], counts, models: { key: model } }, days: [], queue: [event],
-    }));
-    const t = new Telemetry({ dir, version: 'test', enabled: () => true, snapshot: () => ({}), extensions: () => [],
-      now: () => new Date(2026, 9, 22, 12), fetchImpl: (async () => { throw new Error('offline'); }) as typeof fetch });
-    t.start();
-    await t.stop();
-    expect(existsSync(`${file}.bad`)).toBe(false);
-    const saved = JSON.parse(readFileSync(file, 'utf8'));
-    expect(saved).toMatchObject({ installId: 'kept', firstDate: '2026-01-01', chatDays: 5, queue: [event] });
-    expect(saved.day.counts[missing]).toBe(0);
-    expect(saved.day.counts.messagesText).toBe(3);
-    expect(saved.day.models.key).toMatchObject({ calls: 2, tokensIn: 10, tokensCached: 0, aborted: 0 });
+    client.setEnabled(true);
+    const first = client.send();
+    client.setEnabled(false);
+    expect(signals[0]!.aborted).toBe(true);
+    client.setEnabled(true);
+    await client.send();
+    complete(new Response(null, { status: 503 }));
+    await first;
+    await client.stop();
+    expect(signals).toHaveLength(2);
   });
 });

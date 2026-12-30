@@ -253,12 +253,14 @@ export function createHttpControlPlane({
   authHeaders = {},
   timeoutMs = 10000,
   fetchImpl = globalThis.fetch,
+  requestHost,
 } = {}) {
-  if (!baseUrl) throw new Error('CONTROL_PLANE_BASE_URL_REQUIRED');
-  const origin = new URL(baseUrl).origin;
+  if (!baseUrl && !requestHost) throw new Error('CONTROL_PLANE_BASE_URL_REQUIRED');
+  const origin = requestHost ? null : new URL(baseUrl).origin;
+  const send = requestHost ?? ((path, init) => fetchImpl(origin + path, init));
 
   async function request(path, method = 'GET', body) {
-    const res = await fetchImpl(`${origin}${path}`, {
+    const res = await send(path, {
       method,
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),

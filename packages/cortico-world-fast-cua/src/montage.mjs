@@ -507,6 +507,7 @@ export async function observeFrameChanges({
     if (promptText && apiKey) {
       try {
         const endpoint = normalizeChatCompletionsUrl(baseUrl);
+        signal?.throwIfAborted();
         const montageBase64 = readFileSync(montagePath).toString('base64');
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(new Error('OBSERVE_TIMEOUT')), Math.max(stepTimeoutMs, 15000));

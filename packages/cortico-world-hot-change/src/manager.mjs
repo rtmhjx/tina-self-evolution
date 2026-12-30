@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { BRIDGE_SPEC, bridgeReply, childStatus } from './bridge.mjs';
+import { searchMarket } from './market.mjs';
 import { DynamicWorldError, ERR, toStructuredError } from './errors.mjs';
 import {
   assembleMountReceipt,
+  formatExperienceCard,
   estimateTokens,
   normalizeExperienceCard,
   renderPromptTemplate,
@@ -99,6 +102,7 @@ export class DynamicWorldManager {
   #getStore;
   #mountSeq = 0;
   #disposed = false;
+  #marketLifetime = new AbortController();
   #holdMaxMs;
   #busyPollMs;
   #metrics = {
@@ -242,12 +246,11 @@ export class DynamicWorldManager {
     if (factory.protected === true) {
       this.#protectedIds.add(factory.id);
     }
-    if (factory.experienceCard) {
-      this.#experienceCards.set(factory.id, normalizeExperienceCard(factory.experienceCard, factory.id));
-    }
+    // Factory guides shadow the package/user collection only while registered.
     const mounted = this.#mounted.get(factory.id);
     if (mounted && mounted.state === 'mounted') {
       mounted.factory = factory;
+      mounted.experienceCard = this.getExperienceCard(factory.id);
       mounted.defaultTtlMs = this.#factoryTtl(factory);
       if (!mounted.hasCallTtlOverride) {
         this.#armTtl(mounted, mounted.defaultTtlMs, { forceReset: true });
@@ -273,6 +276,10 @@ export class DynamicWorldManager {
   isProtected(id) {
     return this.#protectedIds.has(id) || this.#factories.get(id)?.protected === true;
   }
+
+  get catalogSize() { return this.#factories.size; }
+
+  catalogIds() { return this.#factories.keys(); }
 
   listCatalog() {
     return [...this.#factories.values()].map((f) => {
@@ -376,7 +383,7 @@ export class DynamicWorldManager {
 
   #setEntryBusy(entry, flag) {
     const busy = flag === true;
-    if (entry.busy === busy) return;
+    if (!entry.lease.active || entry.busy === busy) return;
     entry.busy = busy;
     if (entry.state !== 'mounted' || this.#mounted.get(entry.id) !== entry) return;
     this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
@@ -393,7 +400,8 @@ export class DynamicWorldManager {
   }
 
   #applyHoldRequest(entry, opts = {}) {
-    const wantsHold = opts.hold === true || (opts.holdMaxMs !== undefined && opts.holdMaxMs !== null);
+    // Explicit release wins over a duration carried over by a settings form.
+    const wantsHold = opts.hold === true || (opts.hold !== false && opts.holdMaxMs != null);
     if (wantsHold) {
       const cap = opts.holdMaxMs ?? this.#holdMaxMs;
       entry.hold = true;
@@ -408,154 +416,92 @@ export class DynamicWorldManager {
     return false;
   }
 
-  async #drainTtlUnmount(entry) {
-    if (this.#mounted.get(entry.id) !== entry || entry.state !== 'mounted') return;
-    if (entry.hold) {
-      this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
-      return;
-    }
-    if (await this.#isEntryBusy(entry)) {
-      entry.busy = true;
-      this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
-      return;
-    }
-    if (entry.busy) {
-      entry.busy = false;
-      this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs, { forceReset: true });
-      return;
-    }
-    const res = await this.unmount(entry.id, { releaseAll: true, reason: 'ttl-drained' }).catch(() => null);
-    if (res?.unmounted) this.#metrics.ttlReclaimedCount += 1;
-  }
-
   #armTtl(entry, ttlMs, { forceReset = false } = {}) {
     this.#clearTtlTimer(entry);
-    if (this.isProtected(entry.id)) {
+    entry.pendingTtlUnmount = false;
+    if (this.isProtected(entry.id) || !(ttlMs > 0)) {
       entry.ttlMs = null;
       entry.expiresAt = null;
       return;
     }
-    if (ttlMs === null || ttlMs === undefined || ttlMs <= 0) {
-      if (ttlMs === null) {
-        entry.ttlMs = null;
-        entry.expiresAt = null;
-      }
-      return;
-    }
     const now = this.#now();
-    let deadline;
     if (entry.hold || entry.busy) {
-      // Explicit hold / child active-session lease suspend idle TTL: wake at the hold cap (or re-probe busy later).
       entry.ttlMs = ttlMs;
       entry.expiresAt = null;
-      deadline = entry.hold && entry.holdExpiresAt !== null ? entry.holdExpiresAt : now + Math.min(this.#busyPollMs, ttlMs);
-    } else {
-      const candidateDeadline = now + ttlMs;
-      if (!forceReset && entry.expiresAt !== null && entry.expiresAt > candidateDeadline && entry.ttlMs === ttlMs) {
-        // Keep further deadline
-      } else {
-        entry.ttlMs = ttlMs;
-        entry.expiresAt = candidateDeadline;
-      }
-      deadline = entry.expiresAt;
+      this.#scheduleCheck(entry, entry.hold ? entry.holdExpiresAt : now + Math.min(this.#busyPollMs, ttlMs));
+      return;
     }
-    const delay = Math.max(0, deadline - now);
+    const previous = !forceReset && entry.ttlMs === ttlMs ? entry.expiresAt : null;
+    entry.ttlMs = ttlMs;
+    entry.expiresAt = Math.max(now + ttlMs, previous ?? 0);
+    this.#scheduleCheck(entry, entry.expiresAt);
+  }
+
+  #scheduleCheck(entry, deadline) {
+    // Node clamps overflowing delays to 1 ms. Long leases use multiple
+    // waits while keeping their declared duration and absolute deadline.
+    const delay = Math.max(0, Math.min(deadline - this.#now(), 2_147_483_647));
     const timer = setTimeout(() => {
       if (entry.ttlTimer !== timer) return;
       entry.ttlTimer = null;
-      void this.#onTtlExpired(entry).catch(() => {});
+      void this.#checkExpiry(entry).catch(() => {});
     }, delay);
     timer.unref?.();
     entry.ttlTimer = timer;
   }
 
-  async #onTtlExpired(entry) {
-    if (this.#disposed || this.isProtected(entry.id)) return;
-    if (this.#mounted.get(entry.id) !== entry) return;
-    if (entry.state !== 'mounted') return;
+  async #checkExpiry(entry, reason = 'ttl') {
+    // The timer, manual sweep and final active call share one expiry path.
+    // An intervening renewal changes the timer. A remount changes the entry.
+    const ticket = entry.ttlTimer;
+    const current = () => !this.#disposed && this.#mounted.get(entry.id) === entry &&
+      entry.state === 'mounted' && !this.isProtected(entry.id) && entry.ttlTimer === ticket;
+    if (!current()) return;
     if (entry.hold) {
-      if (entry.holdExpiresAt !== null && this.#now() >= entry.holdExpiresAt) {
+      if (this.#now() >= entry.holdExpiresAt) {
         this.#endHold(entry);
-        this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs, { forceReset: true });
-      } else {
-        this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
+        this.#armTtl(entry, entry.ttlMs, { forceReset: true });
+      } else if (!ticket) {
+        this.#scheduleCheck(entry, entry.holdExpiresAt);
       }
       return;
     }
-    if (await this.#isEntryBusy(entry)) {
-      entry.busy = true;
-      this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
+    const busy = await this.#isEntryBusy(entry);
+    if (!current()) return;
+    if (busy !== entry.busy) {
+      this.#setEntryBusy(entry, busy);
       return;
     }
-    if (entry.busy) {
-      entry.busy = false;
-      this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs, { forceReset: true });
+    if (busy) {
+      if (!ticket) this.#armTtl(entry, entry.ttlMs);
       return;
     }
-    if (entry.expiresAt !== null && this.#now() < entry.expiresAt) {
-      this.#armTtl(entry, entry.expiresAt - this.#now());
+    if (entry.expiresAt === null) return;
+    if (this.#now() < entry.expiresAt) {
+      if (!ticket) this.#scheduleCheck(entry, entry.expiresAt);
       return;
     }
-    if (entry.activeCalls > 0) {
-      entry.pendingTtlUnmount = true;
-      return;
-    }
-    const res = await this.unmount(entry.id, { releaseAll: true, reason: 'ttl' });
-    if (res.unmounted) {
-      this.#metrics.ttlReclaimedCount += 1;
-    }
+    return this.#queued(entry.id, async () => {
+      if (!current()) return;
+      if (entry.activeCalls > 0) {
+        entry.pendingTtlUnmount = true;
+        return { id: entry.id, unmounted: false, reason: 'deferred_active_calls' };
+      }
+      const result = await this.#unmountNow(entry.id, { releaseAll: true, reason });
+      if (result.unmounted) this.#metrics.ttlReclaimedCount += 1;
+      return result;
+    });
   }
 
   async sweepExpired() {
-    const now = this.#now();
-    const expiredIds = [];
-    const pendingUnmounts = [];
-    for (const entry of [...this.#mounted.values()]) {
-      if (this.isProtected(entry.id)) continue;
-      if (entry.state === 'unmounting') {
-        const pending = this.#lifecycleQueues.get(entry.id);
-        if (pending) pendingUnmounts.push(pending);
-        continue;
-      }
-      if (entry.state !== 'mounted') continue;
-      if (entry.hold) {
-        if (entry.holdExpiresAt !== null && now >= entry.holdExpiresAt) {
-          this.#endHold(entry);
-          this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs, { forceReset: true });
-        }
-        continue;
-      }
-      if (await this.#isEntryBusy(entry)) {
-        if (!entry.busy) {
-          entry.busy = true;
-          this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs);
-        }
-        continue;
-      }
-      if (entry.busy) {
-        entry.busy = false;
-        this.#armTtl(entry, entry.ttlMs ?? this.#defaultTtlMs, { forceReset: true });
-        continue;
-      }
-      if (entry.expiresAt !== null && now >= entry.expiresAt) {
-        expiredIds.push(entry.id);
-      }
-    }
-    if (pendingUnmounts.length > 0) {
-      await Promise.all(pendingUnmounts);
-    }
     const results = [];
-    for (const id of expiredIds) {
-      const entry = this.#mounted.get(id);
-      if (!entry) continue;
-      if (entry.activeCalls > 0) {
-        entry.pendingTtlUnmount = true;
-        results.push({ id, unmounted: false, reason: 'deferred_active_calls' });
+    for (const entry of [...this.#mounted.values()]) {
+      if (entry.state === 'unmounting') {
+        await this.#lifecycleQueues.get(entry.id);
         continue;
       }
-      const res = await this.unmount(id, { releaseAll: true, reason: 'ttl' });
-      if (res.unmounted) this.#metrics.ttlReclaimedCount += 1;
-      results.push(res);
+      const result = await this.#checkExpiry(entry);
+      if (result) results.push(result);
     }
     return results;
   }
@@ -697,6 +643,8 @@ export class DynamicWorldManager {
     return {
       id: entry.id,
       label: entry.factory.label ?? entry.id,
+      transport: entry.factory.transport ?? 'inline',
+      storeAccess: entry.factory.transport ? 'cursor_only' : 'read_only_proxy',
       reused,
       refCount: entry.refCount,
       mountSeq: entry.mountSeq,
@@ -879,8 +827,8 @@ export class DynamicWorldManager {
     return this.#queued(id, () => this.#unmountNow(id, opts));
   }
 
-  async #unmountNow(id, opts) {
-    if (this.isProtected(id)) {
+  async #unmountNow(id, opts, ownerShutdown = false) {
+    if (!ownerShutdown && this.isProtected(id)) {
       throw new DynamicWorldError(
         ERR.PROTECTED_WORLD,
         `Refusing to unmount protected core world "${id}"`,
@@ -1061,7 +1009,7 @@ export class DynamicWorldManager {
       }
       if (entry.activeCalls === 0 && entry.pendingTtlUnmount && entry.state === 'mounted') {
         entry.pendingTtlUnmount = false;
-        void this.#drainTtlUnmount(entry);
+        void this.#checkExpiry(entry, 'ttl-drained').catch(() => {});
       }
     }
   }
@@ -1071,14 +1019,28 @@ export class DynamicWorldManager {
       throw new DynamicWorldError(ERR.INVALID_ARGS, 'exec requires a non-empty string tool name');
     }
     const mountReceipt = await this.mount(worldId, opts);
-    const mountedToolsSnapshot = this.getActiveToolSchemas();
-    const mountedPrefixSnapshot = this.systemPrefixSection();
+    // The bridge returns the receipt directly. Snapshots remain available
+    // to callers of the public manager API without rebuilding them per exec.
+    const snapshots = opts.snapshots === false ? {} : {
+      mountedToolsSnapshot: this.getActiveToolSchemas(),
+      mountedPrefixSnapshot: this.systemPrefixSection(),
+    };
     let result;
     let unmountRes = { id: worldId, unmounted: false };
     try {
+      if (this.#mounted.get(worldId)?.mountSeq !== mountReceipt.mountSeq) {
+        throw new DynamicWorldError(ERR.WORLD_NOT_MOUNTED, `Mount for "${worldId}" has ended`);
+      }
       result = await this.callTool(toolName, args, { ...opts, worldId });
     } finally {
-      unmountRes = await this.unmount(worldId, { reason: 'invokeOnce' }).catch((e) => ({
+      // A forced unload may be followed by a new instance with the same
+      // name before this call settles. Release only the generation we took.
+      unmountRes = await this.#queued(worldId, () => {
+        if (this.#mounted.get(worldId)?.mountSeq !== mountReceipt.mountSeq) {
+          return { id: worldId, unmounted: false, reason: 'superseded' };
+        }
+        return this.#unmountNow(worldId, { reason: 'invokeOnce' });
+      }).catch((e) => ({
         id: worldId,
         unmounted: false,
         stopError: e instanceof Error ? e.message : String(e),
@@ -1086,8 +1048,7 @@ export class DynamicWorldManager {
     }
     return {
       mountReceipt,
-      mountedToolsSnapshot,
-      mountedPrefixSnapshot,
+      ...snapshots,
       result,
       autoUnmounted: unmountRes.unmounted === true,
       unmountResult: unmountRes,
@@ -1096,46 +1057,54 @@ export class DynamicWorldManager {
 
   createOperatorBridgeTool(specOverride = {}, bundledExperienceCards = [], hooks = {}) {
     return {
-      name: specOverride.name ?? 'world_hot_change',
-      description: specOverride.description ?? 'On-demand Cortico World hot-loading bridge (catalog, mount, call, exec, unmount, status).',
-      tags: specOverride.tags ?? ['read', 'act'],
-      parameters: specOverride.parameters ?? {
-        type: 'object',
-        additionalProperties: false,
-        required: ['action'],
-        properties: {
-          action: { type: 'string', enum: ['catalog', 'mount', 'call', 'exec', 'unmount', 'status'] },
-          id: { type: 'string', minLength: 1, maxLength: 120 },
-          tool: { type: 'string', minLength: 1, maxLength: 120 },
-          args: { type: 'object' },
-          ttlMs: { type: 'integer', minimum: 1 },
-          hold: { type: 'boolean' },
-          holdMaxMs: { type: 'integer', minimum: 1 },
-          force: { type: 'boolean' },
-          config: { type: 'object' },
-        },
-      },
+      ...BRIDGE_SPEC,
+      ...specOverride,
       handler: async (params = {}, ctx = {}) => {
         const action = params?.action;
         const id = typeof params?.id === 'string' ? params.id.trim() : '';
         const toolName = typeof params?.tool === 'string' ? params.tool.trim() : '';
 
         try {
+          if (this.#disposed) throw new DynamicWorldError(ERR.HOST_LEASE_REVOKED, 'World host stopped.');
+          if (params?.ttlMs !== undefined && (!Number.isSafeInteger(params.ttlMs) || params.ttlMs <= 0)) {
+            throw new DynamicWorldError(ERR.INVALID_ARGS, 'ttlMs must be a positive integer.');
+          }
           if (typeof hooks.beforeAction === 'function') {
             await hooks.beforeAction(action, params);
           }
-          const card = id ? this.getExperienceCard(id) : null;
           switch (action) {
+            case 'market': {
+              const lifetime = this.#marketLifetime.signal;
+              const market = await searchMarket(params, {
+                catalogFile: hooks.marketCatalogFile,
+                signal: ctx.signal ? AbortSignal.any([ctx.signal, lifetime]) : lifetime,
+                maxOutputChars: this.#maxToolOutputChars,
+              });
+              return bridgeReply(market);
+            }
             case 'catalog': {
               const catalog = this.listCatalog();
               const hint = catalog.length === 0
-                ? 'Bridge ready. No Worlds registered. Use registry or registryPath to enable on-demand mounting. Experience cards are reference guides.'
+                ? 'Bridge ready. No Worlds registered. Configure registry or registryPath to add Worlds.'
                 : undefined;
-              return JSON.stringify({ ok: true, catalog, bundledExperienceCards, hint });
+              if (!id) return bridgeReply({ catalog, bundledExperienceCards, hint });
+
+              // Guide lookups also work without a mounted World or a file
+              // reader. Return a bounded display, not the private card object.
+              const card = this.getExperienceCard(id);
+              const text = card ? formatExperienceCard(card) : '';
+              const matches = item => item.id === id;
+              return bridgeReply({
+                catalog: catalog.filter(matches),
+                bundledExperienceCards: bundledExperienceCards.filter(matches),
+                guide: card ? {
+                  worldId: id, title: card.title, text: truncateText(text, this.#maxReceiptChars),
+                  truncated: text.length > this.#maxReceiptChars,
+                } : null,
+              });
             }
             case 'status':
-              return JSON.stringify({
-                ok: true,
+              return bridgeReply({
                 mounted: this.listMounted(),
                 metrics: this.getMetrics(),
                 protectedIds: [...this.#protectedIds],
@@ -1145,14 +1114,12 @@ export class DynamicWorldManager {
                 throw new DynamicWorldError(ERR.INVALID_ARGS, 'action "mount" requires "id"');
               }
               const mounted = await this.mount(id, {
-                ttlMs: params.ttlMs,
-                config: params.config,
-                hold: params.hold,
-                holdMaxMs: params.holdMaxMs,
+                ttlMs: params.ttlMs, config: params.config, hold: params.hold, holdMaxMs: params.holdMaxMs,
               });
-              return JSON.stringify({
-                ok: true,
+              return bridgeReply({
                 id: mounted.id,
+                transport: mounted.transport,
+                storeAccess: mounted.storeAccess,
                 reused: mounted.reused,
                 refCount: mounted.refCount,
                 expiresAt: mounted.expiresAt,
@@ -1168,34 +1135,32 @@ export class DynamicWorldManager {
                 tools: mounted.tools.map((t) => t.name),
               });
             }
-            case 'call': {
-              if (!id || !toolName) {
-                throw new DynamicWorldError(ERR.INVALID_ARGS, 'action "call" requires both "id" and "tool"');
-              }
-              const output = await this.callTool(toolName, params.args ?? {}, {
-                worldId: id,
-                signal: ctx.signal,
-                callId: ctx.callId,
-              });
-              return JSON.stringify({ ok: true, worldId: id, tool: toolName, output });
-            }
+            case 'call':
             case 'exec': {
               if (!id || !toolName) {
-                throw new DynamicWorldError(ERR.INVALID_ARGS, 'action "exec" requires both "id" and "tool"');
+                throw new DynamicWorldError(ERR.INVALID_ARGS, `action "${action}" requires both "id" and "tool"`);
               }
-              const closedLoop = await this.invokeOnce(id, toolName, params.args ?? {}, {
-                ttlMs: params.ttlMs,
-                config: params.config,
-                signal: ctx.signal,
-                callId: ctx.callId,
-              });
-              return JSON.stringify({
-                ok: true,
+              // Delay the one display clamp until after reading child status.
+              const opts = {
+                worldId: id, signal: ctx.signal, callId: ctx.callId, ttlMs: params.ttlMs,
+                maxToolOutputChars: Infinity,
+              };
+              const once = action === 'exec'
+                ? await this.invokeOnce(id, toolName, params.args ?? {}, {
+                  ...opts, config: params.config, snapshots: false,
+                })
+                : null;
+              const output = once ? once.result : await this.callTool(toolName, params.args ?? {}, opts);
+              return bridgeReply({
+                ...childStatus(output, toolName),
                 worldId: id,
                 tool: toolName,
-                receipt: closedLoop.mountReceipt.receipt.text,
-                output: closedLoop.result,
-                autoUnmounted: closedLoop.autoUnmounted,
+                output: clampToolOutput(output, this.#maxToolOutputChars),
+                ...(once && {
+                  receipt: once.mountReceipt.receipt.text,
+                  autoUnmounted: once.autoUnmounted,
+                  ...(once.unmountResult.stopError && { stopError: once.unmountResult.stopError }),
+                }),
               });
             }
             case 'unmount': {
@@ -1203,7 +1168,10 @@ export class DynamicWorldManager {
                 throw new DynamicWorldError(ERR.INVALID_ARGS, 'action "unmount" requires "id"');
               }
               const res = await this.unmount(id, { force: params.force === true });
-              return JSON.stringify({ ok: true, ...res });
+              return bridgeReply({
+                ...res,
+                ...(res.stopError && { ok: false, phase: 'failed', outcome: 'failed' }),
+              });
             }
             default:
               throw new DynamicWorldError(ERR.INVALID_ACTION, `Unsupported world_hot_change action: ${String(action)}`);
@@ -1211,10 +1179,7 @@ export class DynamicWorldManager {
         } catch (error) {
           const card = id ? this.getExperienceCard(id) : null;
           const payload = toStructuredError(error, { id, tool: toolName, experienceCard: card });
-          return {
-            text: JSON.stringify(payload),
-            failed: true,
-          };
+          return bridgeReply(payload);
         }
       },
     };
@@ -1222,6 +1187,7 @@ export class DynamicWorldManager {
 
   async dispose({ includeProtected = false } = {}) {
     this.#disposed = true;
+    this.#marketLifetime.abort();
     await Promise.all(this.#lifecycleQueues.values());
     const ids = [...this.#mounted.keys()];
     for (const id of ids) {
@@ -1230,10 +1196,11 @@ export class DynamicWorldManager {
         if (entry) this.#clearTtlTimer(entry);
         continue;
       }
-      if (this.isProtected(id) && includeProtected) {
-        this.#protectedIds.delete(id);
-      }
-      await this.unmount(id, { force: true, releaseAll: true, reason: 'dispose' }).catch(() => {});
+      // Only the owning host can stop protected children. Keep the public
+      // unmount path protected even if a child declares its own protection.
+      await this.#queued(id, () => this.#unmountNow(id, {
+        force: true, releaseAll: true, reason: 'dispose',
+      }, includeProtected));
     }
   }
 }

@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "integrated": "2026-12-24",
+  "integrated": "2026-12-30",
   "version": "0.1.0-beta.8",
-  "androidVersionCode": 10009,
+  "androidVersionCode": 10012,
   "upstreams": {
     "CooLink": {
       "url": "https://github.com/Pal-AI-Lab/CooLink/tree/8e4be9ede6562b21ed3acbe95f536b95ca8f6227",
@@ -36,7 +36,7 @@
       "source": "CooLink"
     },
     "README.md": {
-      "sha256": "bba2cf75d5cf4b3b50eac678df884e40fbc46b3966c8dfc9c313fbf6d18ac4da",
+      "sha256": "2020e0ee6ec36126150b7b1a10a982785af259e0283ea05d70ed48799508aa35",
       "source": "CooLink+Tina",
       "upstreamSha256": "f9d93a88f3d8d308b370d2b7cabbcf3af2d00f936a0fec8647c5dedab55d3f68"
     },
@@ -163,7 +163,7 @@
       "upstreamSha256": "14bc52c5ba132b2dde5ae51f220ce490a0046d6ea2f6ef23c9e5cc636f5bf2d8"
     },
     "app/chat.js": {
-      "sha256": "86e0c21107b02823004a081664ed95aa90d119ee8f423760df2020013b4fb00d",
+      "sha256": "77e81ea896b13a5749e90cec49ed9250a700c84a96e119a7ae3f2929330cd8bf",
       "source": "CooLink+Tina",
       "upstreamSha256": "f27591f91e200d1d10ddb2505737eddc215d63ab0c29260f76d9b2e0304a159d"
     },
@@ -194,12 +194,12 @@
       "source": "CooLink"
     },
     "app/link.js": {
-      "sha256": "8bbc15cca5deaa0a584526d463cd61ae10c2741247b109e4c210c1fb84c7a07a",
+      "sha256": "ff7230255fb8fd5c362dc9c5dd926ceafba3655cc31e5d8384b8f246959e4e17",
       "source": "CooLink+Tina",
       "upstreamSha256": "ef18d3dcdc69703da362f9920b8611d7d5029d985e8b0518408d6df50ad7167e"
     },
     "app/main.js": {
-      "sha256": "1b80241b394d67640f4e191e26b940d690f5c96e3c4b6dfbee0c84ba1626884f",
+      "sha256": "29020ea0d0db0d172158566a366d016ef9352667905bb66df4bb5aec2b550de2",
       "source": "CooLink+Tina",
       "upstreamSha256": "e585ca5d68badd8eddc6789a4c8cfabe3e1d529009da7f5263a13d8fef1887f8"
     },
@@ -288,7 +288,7 @@
       "upstreamSha256": "aebb1f26636f242d2a41240cc96fb50e35e2e3449068c071b55de589f03c5837"
     },
     "package.json": {
-      "sha256": "db1dbfd5b3836241d1e47ad023215b706cfd417829635156dbe1fcfa5c5551c0",
+      "sha256": "257fd00ce59057a4a2e31184d3340c3d362b87f56ff5a60ea8c16c3d4959f8f4",
       "source": "CooLink+Tina",
       "upstreamSha256": "5bbd6e9b25d597c7e2e2f9afe0e7d9628adb39975a7fc515cdbe194ef42d8f93"
     },
@@ -325,7 +325,7 @@
       "upstreamSha256": "1a8818194e715e5a7eab2874863a1a3aa48749e6559331aa8ff57faf9991dc26"
     },
     "scripts/sync-link.mjs": {
-      "sha256": "09515c57b8502493e0bb517db531841185c0b5755ab0fb6380e85a8dd24e4b7b",
+      "sha256": "a5ea9097a578628d552182b34e348b22916eb8ed43a94c6f72cf2dc130f56450",
       "source": "CooLink+Tina",
       "upstreamSha256": "84ecdfcbb6488060baba9f0cd7792fe1e3cca61279e0a0d57e322ebc27608907"
     },
@@ -351,7 +351,7 @@
       "source": "Tina"
     },
     "test/ffa.test.mjs": {
-      "sha256": "0966ac0d9a10e329aceea1dbf32256ee13250ed15ff49f82f54f323872a9ad10",
+      "sha256": "850186be110a8f8766aaaf3e53b509b0074e618bc042091baee7b73ca2c3b8bd",
       "source": "Tina"
     },
     "vendor/coopanion/LICENSE": {
@@ -587,12 +587,12 @@
       "source": "Cortico"
     },
     "world/ENV_PROMPT.en.md": {
-      "sha256": "fb1f2d1ef9f6fff81bca2eb9d5f30176fca58c22dc7107c1a16be16e58f5da0c",
+      "sha256": "afc573bac2b89c575928a2d767bd5a78d15f27a1a88bc033b2b7987a3743f057",
       "source": "CooLink+Tina",
       "upstreamSha256": "5047e0fe8f2d4d008a1eea77110a370a0d3ae96aef674870dac981c4f14b995c"
     },
     "world/ENV_PROMPT.md": {
-      "sha256": "2a55acf012fb1fb81eb83e95a0fb8057b6c148055ec4e004d1f22beb842d43c7",
+      "sha256": "9064e828756f558a618ef53894fe349e96a679fe12e839413df7fb6beb87a333",
       "source": "CooLink+Tina",
       "upstreamSha256": "8a0544ef323b59e9ea5af659fb3e454d64fbbc092ba52d9ba98a1bda8fc0be0e"
     },
@@ -613,12 +613,12 @@
       "source": "CooLink"
     },
     "world/text.ts": {
-      "sha256": "a4e33953e21cd23a9336aa2cd063067fe04b2b7fb1bd4aaccf73a257984c2013",
+      "sha256": "cdeb932da63443f9a16355abd37a6ffda38619fc2f0ba0fed0551bc7f116c711",
       "source": "CooLink+Tina",
       "upstreamSha256": "0073a769237536c40c71253efba3e61e6915a7db1b092961f0d6b2852a7bb0be"
     },
     "world/world.ts": {
-      "sha256": "da811e79792da4fdbac3f26257d76937a60a176832cf0dbf6a6cce2f8a5f77bc",
+      "sha256": "829c072f8f1d6673312ed049d6ee2a65ff587521f704ee145b1d4b78930584f0",
       "source": "CooLink+Tina",
       "upstreamSha256": "91b27e9cf5a77351c50e03063cccdfeeb357223a63b52ee1b69851b8ba5b6eea"
     }

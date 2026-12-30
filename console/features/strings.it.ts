@@ -1,3 +1,4 @@
+import { productLabel } from '../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
@@ -8,13 +9,11 @@ export const S: Partial<typeof en> = {
   clearing: "Avvio della nuova conversazione…",
   cleared: "Nuova conversazione avviata",
   // release.ts
-  updateShort: (version: string) => `v${version} disponibile`,
   updateDownloadingShort: (version: string) => `Download di v${version}`,
   updateReadyShort: (version: string) => `v${version} pronta`,
   updateFailedShort: (version: string) => `Scarica v${version}`,
-  repoHint: 'Apri il progetto Tina Self Evolution su GitHub',
-  update: (latest: string) => `È uscito Tina Self Evolution ${latest}: scarica l'aggiornamento`,
-  updateDownloading: (version: string) => `Tina Self Evolution ${version} si sta scaricando in background`,
-  updateReady: (version: string) => `Tina Self Evolution ${version} è scaricato e si installa all'uscita`,
-  updateFailed: (version: string) => `Tina Self Evolution ${version} non si è scaricato: scaricalo a mano`,
+  repoHint: `Apri il progetto ${productLabel} su GitHub`,
+  updateDownloading: (version: string) => `${productLabel} ${version} si sta scaricando in background`,
+  updateReady: (version: string) => `${productLabel} ${version} è scaricato e si installa all'uscita`,
+  updateFailed: (version: string) => `${productLabel} ${version} non si è scaricato: scaricalo a mano`,
 };

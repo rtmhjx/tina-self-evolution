@@ -1,29 +1,15 @@
-# Internal Beta Test Checklist (`0.1.0-beta.2`)
+# Step 5 离线复核
 
-Use this checklist when mounting `cortico-world-step5-advisory-0.1.0-beta.2.tgz` in an isolated Cortico `0.3.0` (`api: 6`) test instance.
+## 包内
 
-## Pre-Mount
-- [ ] Node.js `>= 22` verified (`node -v`).
-- [ ] Clean isolated test instance only (do not mount into production).
-- [ ] Confirm `package.json` has `"cortico": { "kind": "world", "api": 6, "describe": "describe.json" }` and zero external dependencies.
+`npm test` 在本包目录运行，不访问模型服务或设备。固定的 30 例数据是合成回归样例，数据里的成功数不能充当线上收益。
 
-## Install & Enable (Cortico 0.3.0)
-- [ ] Run `cd <Cortico>/extensions && corepack pnpm add <abs-path>/cortico-world-step5-advisory-0.1.0-beta.2.tgz`.
-- [ ] Run `pnpm check:extension <Cortico>/extensions/node_modules/cortico-world-step5-advisory` and verify `0` failed checks (`envPromptVars()` and `webUi().config` owner `world:step5`).
-- [ ] Restart Cortico and verify `step5` stays disabled by default (`enabled: false`).
-- [ ] Add `"worlds": { "step5": { "enabled": true, "maxToolCases": 500 } }` to deployment `config.json` and restart.
-- [ ] Verify `step5.started` event is emitted on start and `worlds.step5.envPrompt` is registered.
+- 核对 API 6 清单、工具定义、双语启动事件与 ENV 文件。默认 `enabled: false`、`maxToolCases: null`。
+- 将同一提示分别用 LF、CRLF 输入。默认归一化时摘要一致，显式保留原换行时可区分。用包含多字节字符的提示比较字节与 UTF-16 单位。
+- 删除一个真实工具声明，确认顺序、摘要和大小变化。原对象仍有处理器，候选只保留模型可见字段。
+- 对比显式设置 `maxToolCases: 500` 的实例与未设置预算的实例。第 501 条只受已设置的实例限制。
+- 核对未决结果、缺失 token、混合来源、双方成功的成本、无匹配时的 `null`、过大数值、异常原型键和旧四元组。
 
-## Unit & Tool Smoke Tests (Read-Only)
-- [ ] `node --test tests/step5.test.mjs` passes all cases (including frozen 30-episode fixture with `regressions === 0`).
-- [ ] `step5_ablate`: CRLF and LF inputs yield identical SHA-256 when `normalizeEol: true`; returns `removedIndex`, `netCharsSaved`, `afterChars`, `afterUtf8Bytes`.
-- [ ] `step5_ablate`: rejects out-of-range index and throws `RangeError('prefix budget')` when `afterChars > limit`.
-- [ ] `step5_replay`: missing/malformed observations throw `TypeError` containing both `adapterName` and `caseId`.
-- [ ] `step5_replay`: rejects `tokens: null` by default; with `allowNullTokens: true` counts `tokenCoveredCases` and `missingTokenCases` separately.
-- [ ] `step5_replay`: with `baseline` set, attaches `paired: { regressions, recoveries, bothPassed, bothFailed, netPassedDelta }` to candidate adapters.
-- [ ] `step5_replay`: rejects `cases.length > 500` with `RangeError` guiding bulk runs to ESM `import { replay } from 'cortico-world-step5-advisory'`.
+## 仓库集成
 
-## Uninstall & Rollback
-- [ ] Remove `"step5"` from `worlds` in `config.json` and restart Cortico.
-- [ ] Run `cd <Cortico>/extensions && corepack pnpm remove cortico-world-step5-advisory`.
-- [ ] Confirm no leftover files or prompt mutations remain (prior `step5.started` event log entries are expected).
+在仓库根目录执行 `node --test scripts/step45-bridge.test.mjs scripts/integration/receipt-hints.test.mjs`。两个真实子进程传输使用本地临时目录与模拟记录，覆盖挂载、提示和工具删减、摘要关联、回放成本、历史错误、设备回执、卸载。仅将原始回执中的数据视为离线输入。

@@ -4,8 +4,9 @@
  * 分片按 cursor / ts 区间按需装载,只缓存最近一次查询读到的那些;range / around / grep
  * 跨分片作答。
  */
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import * as zlib from 'node:zlib';
 import type {
   EventEnvelope,
   EventGrepHit,
@@ -35,6 +36,8 @@ interface Segment {
   lastAtMs: number;
   /** 装载后的记录,按 cursor 升序 */
   events: EventEnvelope[] | null;
+  /** 首次按 senderKey 查时填入。卸载正文后只保留数字，不持有原始标识。 */
+  senders?: Set<number>;
 }
 
 const EDGE_BYTES = 64 * 1024;
@@ -49,25 +52,45 @@ function parseLine(line: string): EventEnvelope | null {
   }
 }
 
-/** 不整读文件:头尾各取一段,拿首末两条的 cursor 与 ts。 */
+/** 从一端逐块找第一条有效记录。先按换行字节拼完一行，再解码跨块的 UTF-8 字符。 */
+function readEdge(fd: number, size: number, tail: boolean): EventEnvelope | null {
+  const parts: Buffer[] = [];
+  for (let read = 0; read < size;) {
+    const length = Math.min(size - read, EDGE_BYTES);
+    const start = tail ? size - read - length : read;
+    const chunk = Buffer.alloc(length);
+    for (let filled = 0; filled < length;) {
+      const n = readSync(fd, chunk, filled, length - filled, start + filled);
+      if (!n) throw new Error('读取事件分片时文件被截断');
+      filled += n;
+    }
+    read += length;
+    let edge = tail ? length : 0;
+    for (;;) {
+      const nl = tail ? chunk.subarray(0, edge).lastIndexOf(10) : chunk.indexOf(10, edge);
+      const part = tail ? chunk.subarray(nl + 1, edge) : chunk.subarray(edge, nl < 0 ? length : nl);
+      if (part.length) parts.push(part);
+      if (nl < 0 && read < size) break;
+      if (parts.length) {
+        const line = parts.length === 1 ? parts[0] : Buffer.concat(tail ? parts.reverse() : parts);
+        const event = parseLine(line.toString('utf8').trim());
+        if (event) return event;
+        parts.length = 0;
+      }
+      if (nl < 0) break;
+      edge = tail ? nl : nl + 1;
+    }
+  }
+  return null;
+}
+
 function readEdges(file: string): { first: EventEnvelope; last: EventEnvelope } | null {
   const fd = openSync(file, 'r');
   try {
     const size = fstatSync(fd).size;
-    if (size === 0) return null;
-    const headLen = Math.min(size, EDGE_BYTES);
-    const head = Buffer.alloc(headLen);
-    readSync(fd, head, 0, headLen, 0);
-    const headLines = head.toString('utf8').split('\n');
-    const first = headLines.map((l) => l.trim()).filter(Boolean).map(parseLine).find((e) => e !== null);
+    const first = readEdge(fd, size, false);
     if (!first) return null;
-    const tailStart = Math.max(0, size - EDGE_BYTES);
-    const tail = Buffer.alloc(size - tailStart);
-    readSync(fd, tail, 0, size - tailStart, tailStart);
-    const tailLines = tail.toString('utf8').split('\n');
-    if (tailStart > 0) tailLines.shift();
-    const last = tailLines.map((l) => l.trim()).filter(Boolean).map(parseLine).reverse().find((e) => e !== null);
-    return { first, last: last ?? first };
+    return { first, last: readEdge(fd, size, true) ?? first };
   } finally {
     closeSync(fd);
   }
@@ -106,6 +129,10 @@ export class JsonlEventStore implements EventStore {
   private readonly current: Segment;
   /** 下一条事件拿到的 cursor */
   private next = 1;
+  /** 当前分片由本实例独占写入。打开时已有的字节（含残行）和成功追加的完整行都保留。 */
+  private savedBytes = 0;
+  private separateLine = false;
+  private writeFailed = false;
   private appendListeners: Array<(e: EventEnvelope) => void> = [];
   /**
    * 最近一次查询(get / range / around / grep,grep 为每条命中取上下文的 around 也各算一次)
@@ -143,7 +170,10 @@ export class JsonlEventStore implements EventStore {
     mkdirSync(join(runsDir, this.run), { recursive: true });
     this.current = { run: this.run, file: currentFile, first: 0, last: 0, firstAtMs: 0, lastAtMs: 0, events: [] };
     if (existsSync(currentFile)) {
-      this.current.events = this.parseAll(readFileSync(currentFile, 'utf8'), this.run);
+      const raw = readFileSync(currentFile);
+      this.savedBytes = raw.length;
+      this.separateLine = raw.length > 0 && raw.at(-1) !== 10;
+      this.current.events = this.parseAll(raw.toString('utf8'), this.run);
       const events = this.current.events;
       if (events.length) {
         this.current.first = events[0].cursor;
@@ -180,9 +210,26 @@ export class JsonlEventStore implements EventStore {
       raw = readFileSync(segment.file, 'utf8');
     } catch (error) {
       this.log.warn('事件分片读取失败', { run: segment.run, err: error });
+      return [];
     }
     segment.events = this.parseAll(raw, segment.run);
     return segment.events;
+  }
+
+  /**
+   * 只排除肯定不含此键的分片。摘要相同的行仍在原查询中逐项比较原始键。
+   * 早期 Node 22 没有 crc32，沿用完整扫描。
+   */
+  private bySender(segment: Segment, key: string | undefined): EventEnvelope[] {
+    if (typeof key !== 'string' || !zlib.crc32) return this.load(segment);
+    if (!segment.senders) {
+      const events = this.load(segment);
+      if (!segment.events) return []; // 读取失败不能记为“这个分片没有此键”。
+      const keys = new Set<number>();
+      for (const event of events) if (typeof event.senderKey === 'string') keys.add(zlib.crc32(event.senderKey));
+      segment.senders = keys;
+    }
+    return segment.senders.has(zlib.crc32(key)) ? this.load(segment) : [];
   }
 
   private releaseUntouched(): void {
@@ -200,15 +247,51 @@ export class JsonlEventStore implements EventStore {
     }
   }
 
+  private appendLine(line: Buffer): void {
+    const fd = openSync(this.current.file, 'a+');
+    try {
+      if (this.writeFailed && fstatSync(fd).size !== this.savedBytes) {
+        const message = '事件分片在追加失败后长度已改变，停止追加，需重新装载';
+        this.log.warn(message, { run: this.run });
+        throw new Error(message);
+      }
+      try {
+        appendFileSync(fd, line);
+      } catch (error) {
+        // 仅在本次打开的文件上回退与所写内容一致的残行。重试时文件可能已替换。
+        const added = fstatSync(fd).size - this.savedBytes;
+        if (added > 0 && added < line.length) {
+          const tail = Buffer.alloc(added);
+          const n = readSync(fd, tail, 0, added, this.savedBytes);
+          if (n === added && tail.equals(line.subarray(0, added))) ftruncateSync(fd, this.savedBytes);
+        }
+        throw error;
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
+
   append(e: Omit<EventEnvelope, 'cursor'>): EventEnvelope {
-    const envelope: EventEnvelope = { ...e, cursor: this.next++, run: this.run };
+    const envelope: EventEnvelope = { ...e, cursor: this.next, run: this.run };
+    const line = Buffer.from((this.separateLine ? '\n' : '') + JSON.stringify(envelope) + '\n');
+    try {
+      this.appendLine(line);
+    } catch (error) {
+      this.writeFailed = true;
+      throw error;
+    }
+    this.writeFailed = false;
+    this.savedBytes += line.length;
+    this.separateLine = false;
+    this.next++;
     const events = this.current.events!;
     events.push(envelope);
+    if (this.current.senders && typeof envelope.senderKey === 'string') this.current.senders.add(zlib.crc32(envelope.senderKey));
     const atMs = Date.parse(envelope.ts);
     if (events.length === 1) { this.current.first = envelope.cursor; this.current.firstAtMs = atMs; }
     this.current.last = envelope.cursor;
     this.current.lastAtMs = atMs;
-    appendFileSync(this.current.file, JSON.stringify(envelope) + '\n', 'utf8');
     for (const cb of this.appendListeners) {
       try { cb(envelope); } catch { /* 观察者异常不影响主流程 */ }
     }
@@ -288,7 +371,7 @@ export class JsonlEventStore implements EventStore {
       if (limit === 0) return [];
       const matched: EventEnvelope[] = [];
       for (const segment of [...this.segmentsIn(q)].reverse()) {
-        const events = this.load(segment);
+        const events = this.bySender(segment, q.senderKey);
         for (let i = events.length - 1; i >= 0; i--) {
           const e = events[i];
           if (q.toCursor !== undefined && e.cursor > q.toCursor) continue;
@@ -306,7 +389,7 @@ export class JsonlEventStore implements EventStore {
     }
     const matched: EventEnvelope[] = [];
     for (const segment of this.segmentsIn(q)) {
-      const events = this.load(segment);
+      const events = this.bySender(segment, q.senderKey);
       const start = q.fromCursor !== undefined ? lowerBound(events, q.fromCursor) : 0;
       for (let i = start; i < events.length; i++) {
         const e = events[i];
@@ -343,7 +426,7 @@ export class JsonlEventStore implements EventStore {
     const { fromMs, toMs } = timeWindow(q, this.timezone);
     const hits: EventGrepHit[] = [];
     for (const segment of this.segmentsIn(q)) {
-      for (const e of this.load(segment)) {
+      for (const e of this.bySender(segment, q.senderKey)) {
         if (q.senderKey !== undefined && e.senderKey !== q.senderKey) continue;
         if (q.source !== undefined && e.source !== q.source) continue;
         if (q.origin !== undefined && e.origin !== q.origin) continue;
@@ -363,12 +446,16 @@ export class JsonlEventStore implements EventStore {
    */
   clear(): number {
     const n = this.current.events!.length;
+    if (existsSync(this.current.file)) rmSync(this.current.file);
     this.current.events = [];
+    this.current.senders = undefined;
+    this.savedBytes = 0;
+    this.separateLine = false;
+    this.writeFailed = false;
     this.current.first = 0;
     this.current.last = 0;
     this.current.firstAtMs = 0;
     this.current.lastAtMs = 0;
-    if (existsSync(this.current.file)) rmSync(this.current.file);
     this.log.warn('当前 run 的事件分片已清空', { cleared: n, run: this.run });
     return n;
   }

@@ -277,7 +277,10 @@ test('write receipts: say what changed and how full the document is — never ec
 
   const filler = '- 很长的一行\n'.repeat(220);
   const nearFull = await toolkit.call('mem_ledger', { action: 'replace', newText: filler });
-  assert.match(nearFull.note, /接近上限/);
+  const [used, capacity] = nearFull.used.split('/').map(Number);
+  assert.ok(used / capacity >= 0.85);
+  assert.match(nearFull.note, /85%/);
+  assert.doesNotMatch(nearFull.note, /mem_note/);
 
   const note = await toolkit.call('mem_note', { noteId: 'p0b-note', title: '审计结论', content: '很长的正文。'.repeat(300), horizon: 'operational' });
   assert.deepEqual(Object.keys(note).sort(), ['horizon', 'ok', 'ref', 'rev']);

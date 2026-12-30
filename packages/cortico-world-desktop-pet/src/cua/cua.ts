@@ -38,7 +38,8 @@ import { readTextFile } from 'cortico/core/util.ts';
 import { childExecArgv } from 'cortico/extensions/runtime.ts';
 import type { CuaConfig, PermissionLevel } from './config.ts';
 import { cuaText, type CuaText } from './i18n/index.ts';
-import { CUA_TOOL_DECLS, MAX_HOLD_SECONDS } from './tools.ts';
+import { cuaReceipt, type CuaStep, type CuaState } from './receipt.ts';
+import { cuaToolDecls, MAX_HOLD_SECONDS } from './tools.ts';
 import { isTerminal, opensRunBox } from './terminal.ts';
 import { fit } from './engine/image.ts';
 import { parseKeys } from './engine/keys.ts';
@@ -72,7 +73,12 @@ export interface CuaOptions {
 }
 
 /** The person did not allow this turn's computer use. */
-class NotPermitted extends Error {}
+class NotPermitted extends Error {
+  constructor(message: string, readonly state: CuaState = 'rejected') { super(message); }
+}
+
+/** The child received an input request but did not confirm how far it got. */
+class MissingAcknowledgement extends Error {}
 
 /** The call's signal aborted before it did anything. */
 class Interrupted extends Error {}
@@ -121,6 +127,8 @@ export class Cua {
   private log: Logger | null = null;
   private engine: ChildProcess | null = null;
   private seq = 0;
+  private lifetime = new AbortController();
+  private stopped = false;
   private readonly pending = new Map<number, { engine: ChildProcess; done: (v: unknown) => void; fail: (e: Error) => void; timer: NodeJS.Timeout }>();
   /** The displays as the engine last reported them. */
   private screen: ScreenInfo | null = null;
@@ -175,6 +183,7 @@ export class Cua {
   }
 
   start(host: WorldHost): void {
+    this.stopped = false;
     this.host = host;
     this.log = host.log.child('cua');
   }
@@ -189,6 +198,7 @@ export class Cua {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     await this.endEngine(this.t.worldStopped);
     this.host = null;
   }
@@ -200,6 +210,12 @@ export class Cua {
 
   /** Ends the engine process; calls waiting on it fail with `why`. */
   private async endEngine(why: string): Promise<void> {
+    // Pending approvals and the previous display belong to the old session.
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    this.permission = this.terminalPermission = null;
+    this.grantedUntil = this.terminalGrantedUntil = 0;
+    this.screen = this.view = null;
     const engine = this.engine;
     this.engine = null;
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.fail(new Error(why)); }
@@ -227,7 +243,14 @@ export class Cua {
       this.pending.delete(msg.id);
       clearTimeout(p.timer);
       if (msg.ok) p.done(msg.value);
-      else p.fail(new Error(msg.code ? this.t.engineErrors[msg.code](...msg.args ?? []) : msg.error));
+      else {
+        const message = msg.code ? this.t.engineErrors[msg.code](...msg.args ?? []) : msg.error;
+        if (msg.code && ['macScreenPermission', 'macInputPermission', 'winElevatedForeground', 'winElevatedTarget'].includes(msg.code)) {
+          p.fail(new NotPermitted(message, 'permission'));
+        } else if (msg.code && ['x11Display', 'linuxNoScreenshot', 'linuxNoXdotool', 'noDisplay', 'layoutChanged'].includes(msg.code)) {
+          p.fail(new NotPermitted(message, 'unavailable'));
+        } else p.fail(new Error(message));
+      }
     });
     child.on('exit', (code) => {
       if (this.engine === child) {
@@ -246,7 +269,14 @@ export class Cua {
    * gets a cancel and the call still resolves with what the engine reports it did.
    */
   private async call<T>(req: EngineRequest, signal?: AbortSignal): Promise<T> {
-    if (req.op !== 'info' && req.op !== 'confirm' && req.op !== 'release') await this.permit(req.op === 'screenshot' || req.op === 'zoom' || req.op === 'windows' ? 'see' : 'act', signal);
+    const input = 'yield' in req;
+    if (req.op !== 'release') {
+      if (this.stopped || !this.cfg.enabled) throw new NotPermitted(this.t.switchedOff, 'unavailable');
+      if (req.op !== 'info' && req.op !== 'confirm') await this.permit(input ? 'act' : 'see', signal);
+      // An approval may arrive after the person has disabled input.
+      if (this.stopped || !this.cfg.enabled) throw new NotPermitted(this.t.switchedOff, 'unavailable');
+      if (input && !this.cfg.control) throw new NotPermitted(this.t.viewOnly, 'permission');
+    }
     if (signal?.aborted) throw new Interrupted(this.t.interruptedBeforeAct);
     if (!this.engine) { this.engine = this.spawn(); this.engineExit = null; }
     const id = ++this.seq;
@@ -255,17 +285,20 @@ export class Cua {
       const wait = 'yield' in req ? req.yield.maxWaitMs + (req.op === 'hold' ? req.holdMs : 0) : req.op === 'confirm' ? req.timeoutMs : 0;
       const cancel = () => { if (engine.connected) engine.send({ cancel: id } satisfies MainToChild); };
       const unlisten = () => signal?.removeEventListener('abort', cancel);
+      const reject = (error: Error) => {
+        unlisten();
+        fail(input && !(error instanceof NotPermitted) ? new MissingAcknowledgement(error.message) : error);
+      };
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        unlisten();
-        fail(new Error(this.t.engineTimeout));
+        reject(new Error(this.t.engineTimeout));
         if (this.engine === engine) {
           this.engine = null;
           this.screenAsked = null;
           engine.kill('SIGKILL');
         }
       }, ENGINE_TIMEOUT_MS + wait);
-      this.pending.set(id, { engine, done: (v) => { unlisten(); done(v as T); }, fail: (e) => { unlisten(); fail(e); }, timer });
+      this.pending.set(id, { engine, done: (v) => { unlisten(); done(v as T); }, fail: reject, timer });
       signal?.addEventListener('abort', cancel, { once: true });
       engine.send({ id, req } satisfies MainToChild);
     });
@@ -280,6 +313,7 @@ export class Cua {
 
   /** An abort while the question is open returns without an answer; the question stays open for this turn. */
   private async permit(kind: 'see' | 'act', signal: AbortSignal | undefined): Promise<void> {
+    if (signal?.aborted) throw new Interrupted(this.t.interruptedBeforeAct);
     const level = this.level;
     if (level === 'never-ask') return;
     if (kind === 'see' && level !== 'ask-each-turn') return;
@@ -288,11 +322,15 @@ export class Cua {
     const answer = await untilAborted(this.permission, signal);
     if (answer === null) throw new Interrupted(this.t.interruptedAsking);
     if (answer === 'yes') {
+      if (kind === 'act' && !this.cfg.control) {
+        this.permission = null;
+        throw new NotPermitted(this.t.viewOnly, 'permission');
+      }
       // ask-once: the yes holds for grantMinutes from now, and is asked for again once that runs out
       if (level === 'ask-once') { this.grantedUntil = Date.now() + this.cfg.grantMinutes * 60_000; this.permission = null; }
       return;
     }
-    throw new NotPermitted(answer === 'timeout' ? this.t.askTimedOut : this.t.refused(level));
+    throw new NotPermitted(answer === 'timeout' ? this.t.askTimedOut : this.t.refused(level), answer === 'timeout' ? 'permission' : 'rejected');
   }
 
   private async askPermission(level: PermissionLevel): Promise<Answer> {
@@ -332,7 +370,7 @@ export class Cua {
       this.terminalPermission = null;
       return;
     }
-    throw new NotPermitted(answer === 'timeout' ? this.t.askTimedOut : this.t.terminalRefused);
+    throw new NotPermitted(answer === 'timeout' ? this.t.askTimedOut : this.t.terminalRefused, answer === 'timeout' ? 'permission' : 'rejected');
   }
 
   /* ---------- coordinates ---------- */
@@ -395,18 +433,29 @@ export class Cua {
       pet_cua_focus: (a, s) => this.focus(a, s),
       pet_cua_wait: (a, s) => this.wait(a, s),
     };
-    return CUA_TOOL_DECLS.map((decl) => ({
+    const cfg = this.cfg;
+    if (!cfg.enabled || this.stopped) return [];
+    return cuaToolDecls(cfg.control, cfg.screenshot.afterAction).map((decl) => ({
       ...decl,
       interruptible: true,
       handler: async (args: Args, ctx: ToolCallContext) => {
+        const action = decl.tags.includes('act');
+        const signal = ctx.signal ? AbortSignal.any([ctx.signal, this.lifetime.signal]) : this.lifetime.signal;
+        const t = this.t;
+        let step: CuaStep;
         try {
-          return await handlers[decl.name](args, ctx.signal);
+          if (signal.aborted) throw new Interrupted(t.interruptedBeforeAct);
+          if (this.stopped || !this.cfg.enabled) throw new NotPermitted(t.switchedOff, 'unavailable');
+          if (action && !this.cfg.control) throw new NotPermitted(t.viewOnly, 'permission');
+          step = await handlers[decl.name](args, signal);
         } catch (err) {
-          const t = this.t;
-          if (err instanceof Interrupted) return { text: t.notRun(decl.name, err.message) };
-          if (err instanceof NotPermitted) return { text: t.notRun(decl.name, err.message + t.askAgain), failed: true };
-          return { text: t.failed(decl.name, (err as Error).message), failed: true };
+          if (err instanceof Interrupted) step = { state: 'rejected', text: t.notRun(decl.name, err.message) };
+          else if (err instanceof NotPermitted) {
+            const why = err.state === 'rejected' ? err.message + t.askAgain : err.message;
+            step = { state: err.state, text: t.notRun(decl.name, why), failed: true };
+          } else step = { state: err instanceof MissingAcknowledgement ? 'unknown' : 'failed', text: t.failed(decl.name, (err as Error).message), failed: true };
         }
+        return cuaReceipt(action, step);
       },
     }));
   }
@@ -470,15 +519,10 @@ export class Cua {
     };
   }
 
-  private refuseControl(tool: string): ToolOutcome | null {
-    if (this.cfg.control) return null;
-    return { text: this.t.notRun(tool, this.t.viewOnly), failed: true };
-  }
-
   private logYield(tool: string, res: InputResult): void {
     this.log?.debug('input yielded', {
       tool, waitedMs: res.waitedMs, activity: res.activity,
-      foreground: res.foreground, foregroundApp: res.foregroundApp,
+      foregroundApp: res.foregroundApp,
       foregroundDisplay: res.foregroundDisplay, cursor: res.cursor,
     });
   }
@@ -490,7 +534,7 @@ export class Cua {
    * when the action brought another window forward or moved it to another display, else the one looked at
    * last. An abort skips the settle.
    */
-  private async after(tool: string, res: InputResult, signal: AbortSignal | undefined, done: string, args: Args, display?: number): Promise<ToolOutcome> {
+  private async after(tool: string, res: InputResult, signal: AbortSignal | undefined, done: string, args: Args, display?: number): Promise<CuaStep> {
     const t = this.t;
     const before = { title: this.screen?.foreground ?? null, display: this.screen?.foregroundDisplay ?? null };
     this.screen = screenOf(res);
@@ -498,22 +542,26 @@ export class Cua {
       this.logYield(tool, res);
       return { text: t.notRun(tool, t.yielded(Math.round(res.waitedMs / 1000)) + t.yieldDetails(res.activity, res.foreground, res.foregroundApp)), failed: true };
     }
-    if (res.cancelled) return { text: t.notRun(tool, t.cancelledWaiting((res.waitedMs / 1000).toFixed(1))) };
+    if (res.cancelled) return { state: 'rejected', text: t.notRun(tool, t.cancelledWaiting((res.waitedMs / 1000).toFixed(1))) };
     const line = `${done}${res.waitedMs >= 300 ? t.waitedFirst((res.waitedMs / 1000).toFixed(1)) : ''}`;
     const said = (s: ScreenInfo) => `${t.after(line, this.cursorText(s.cursor), s.foreground)}${s.foreground === null ? t.noForeground : ''}`;
     const want = typeof args.screenshot === 'boolean' ? args.screenshot : this.cfg.screenshot.afterAction;
     await pause(this.cfg.screenshot.settleMs, signal);
     if (signal?.aborted) return { text: `${said(res)}${want ? t.noShotInterrupted : ''}` };
-    const now = await this.call<ScreenInfo>({ op: 'info' }).then(screenOf, () => screenOf(res));
+    const now = await this.call<ScreenInfo>({ op: 'info' }, signal).then(screenOf, () => screenOf(res));
     this.screen = now;
-    if (!want) return { text: said(now) };
+    if (!want || signal?.aborted) return { text: said(now) + (want ? t.noShotInterrupted : '') };
     const moved = (now.foreground !== before.title || now.foregroundDisplay !== before.display) && now.foregroundDisplay !== null && now.foregroundDisplay !== this.shotSize().display;
-    return this.screenshot(`${line}\n`, undefined, display ?? (moved ? now.foregroundDisplay! : undefined));
+    try {
+      return await this.screenshot(`${line}\n`, signal, display ?? (moved ? now.foregroundDisplay! : undefined));
+    } catch (err) {
+      // Input is already acknowledged. A failed follow-up capture must not
+      // turn it into a failed click that a caller might send again.
+      return { text: `${said(now)}\n${t.failed('pet_cua_screenshot', (err as Error).message)}` };
+    }
   }
 
   private async click(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_click');
-    if (refused) return refused;
     const p = await this.toScreen(args.x, args.y);
     if (typeof p === 'string') return { text: this.t.notRun('pet_cua_click', p), failed: true };
     const button = buttonOf(args.button);
@@ -523,8 +571,6 @@ export class Cua {
   }
 
   private async move(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_move');
-    if (refused) return refused;
     const p = await this.toScreen(args.x, args.y);
     if (typeof p === 'string') return { text: this.t.notRun('pet_cua_move', p), failed: true };
     const res = await this.call<InputResult>({ op: 'move', ...p, yield: this.yieldCfg }, signal);
@@ -532,8 +578,6 @@ export class Cua {
   }
 
   private async drag(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_drag');
-    if (refused) return refused;
     const from = Array.isArray(args.from) ? args.from : [];
     const to = Array.isArray(args.to) ? args.to : [];
     const a = await this.toScreen(from[0], from[1]);
@@ -544,8 +588,6 @@ export class Cua {
   }
 
   private async mouseDown(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_mouse_down');
-    if (refused) return refused;
     const p = await this.toScreen(args.x, args.y);
     if (typeof p === 'string') return { text: this.t.notRun('pet_cua_mouse_down', p), failed: true };
     const button = buttonOf(args.button);
@@ -554,16 +596,12 @@ export class Cua {
   }
 
   private async mouseUp(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_mouse_up');
-    if (refused) return refused;
     const button = buttonOf(args.button);
     const res = await this.call<InputResult>({ op: 'mouseUp', button, yield: this.yieldCfg }, signal);
     return this.after('pet_cua_mouse_up', res, signal, this.t.mouseUp(button), args);
   }
 
   private async scroll(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_scroll');
-    if (refused) return refused;
     const p = await this.toScreen(args.x, args.y);
     if (typeof p === 'string') return { text: this.t.notRun('pet_cua_scroll', p), failed: true };
     const clampN = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-30, Math.min(30, Math.round(v))) : 0);
@@ -573,9 +611,7 @@ export class Cua {
     return this.after('pet_cua_scroll', res, signal, this.t.scrolled(args.x, args.y, down, right), args);
   }
 
-  private async type(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_type');
-    if (refused) return refused;
+  private async type(args: Args, signal?: AbortSignal): Promise<CuaStep> {
     const text = typeof args.text === 'string' ? args.text : '';
     if (!text) return { text: this.t.notRun('pet_cua_type', this.t.typeEmpty), failed: true };
     const minutes = this.cfg.grantMinutes;
@@ -587,12 +623,11 @@ export class Cua {
       this.logYield('pet_cua_type', res);
       done += this.t.yieldDetails(res.activity, res.foreground, res.foregroundApp);
     }
-    return this.after('pet_cua_type', res, signal, done, args);
+    const step = await this.after('pet_cua_type', res, signal, done, args);
+    return res.stoppedBy ? { ...step, state: res.typed > 0 ? 'partial' : 'rejected' } : step;
   }
 
-  private async key(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_key');
-    if (refused) return refused;
+  private async key(args: Args, signal?: AbortSignal): Promise<CuaStep> {
     const spec = typeof args.keys === 'string' ? args.keys : '';
     const parsed = parseKeys(spec, this.language);
     if ('error' in parsed) return { text: this.t.notRun('pet_cua_key', this.t.keyBad(parsed.error)), failed: true };
@@ -608,7 +643,8 @@ export class Cua {
     const holdMs = Math.round(hold * 1000);
     const res = await this.call<HoldResult>({ op: 'hold', keys: parsed.chords[0]!, holdMs, yield: this.yieldCfg }, signal);
     const done = res.heldMs < holdMs ? this.t.heldPart(keys, (res.heldMs / 1000).toFixed(1), hold) : this.t.held(keys, hold);
-    return this.after('pet_cua_key', res, signal, done, args);
+    const step = await this.after('pet_cua_key', res, signal, done, args);
+    return res.heldMs < holdMs && !res.cancelled && !res.yielded ? { ...step, state: 'partial' } : step;
   }
 
   private async listWindows(signal: AbortSignal | undefined): Promise<WindowEntry[]> {
@@ -629,9 +665,7 @@ export class Cua {
     return { text: t.windows(list.length, lines) };
   }
 
-  private async focus(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
-    const refused = this.refuseControl('pet_cua_focus');
-    if (refused) return refused;
+  private async focus(args: Args, signal?: AbortSignal): Promise<CuaStep> {
     const key = typeof args.window === 'string' ? args.window.trim() : '';
     if (!key) return { text: this.t.notRun('pet_cua_focus', this.t.focusEmpty), failed: true };
     const list = await this.listWindows(signal);
@@ -643,19 +677,20 @@ export class Cua {
     const elsewhere = ok && hit.display !== null && hit.display !== this.shotSize().display ? hit.display : undefined;
     const done = ok ? this.t.focused(hit.title) : this.t.focusRefused(hit.title, res.foreground);
     const shows = typeof args.screenshot === 'boolean' ? args.screenshot : this.cfg.screenshot.afterAction;
-    return this.after('pet_cua_focus', res, signal, elsewhere !== undefined && !shows ? `${done}${this.t.focusedElsewhere(elsewhere)}` : done, args, elsewhere);
+    const step = await this.after('pet_cua_focus', res, signal, elsewhere !== undefined && !shows ? `${done}${this.t.focusedElsewhere(elsewhere)}` : done, args, elsewhere);
+    return !ok && !res.cancelled && !res.yielded ? { ...step, state: 'partial', failed: true } : step;
   }
 
   /** Waiting asks nobody; the screenshot after it is taken only when looking needs no new question. */
-  private async wait(args: Args, signal?: AbortSignal): Promise<ToolOutcome> {
+  private async wait(args: Args, signal?: AbortSignal): Promise<CuaStep> {
     const seconds = waitSeconds(args.seconds);
     const waitedMs = await pause(seconds * 1000, signal);
     const t = this.t;
-    if (signal?.aborted) return { text: t.waitInterrupted((waitedMs / 1000).toFixed(1), seconds) };
+    if (signal?.aborted) return { state: 'rejected', text: t.waitInterrupted((waitedMs / 1000).toFixed(1), seconds) };
     const look = await this.mayLook(signal);
     if (signal?.aborted) return { text: `${t.waited(seconds)}${t.noShotInterrupted}` };
     if (!look) return { text: t.waitNoLook(seconds) };
-    return this.screenshot(`${t.waited(seconds)}\n`);
+    return this.screenshot(`${t.waited(seconds)}\n`, signal);
   }
 
   /** Looking at the screen now would not ask the person: the level lets it, or this turn's answer was yes. */
@@ -673,13 +708,17 @@ export class Cua {
     const displays = this.screen?.displays ?? [];
     const vars = {
       'cua.os': process.platform === 'darwin' ? 'Mac' : process.platform === 'linux' ? 'Linux' : 'Windows',
-      'cua.keys': process.platform === 'darwin' ? t.keysMac : t.keysOther,
       'cua.shot': `${this.cfg.screenshot.maxWidth}×${this.cfg.screenshot.maxHeight}`,
       'cua.displays': displays.length > 1 ? t.displays(displays.length, displays.map((d) => t.displayBrief(d.index, d.width, d.height, d.primary)).join(t.listSep)) : '',
       'cua.control': t.control(this.cfg.control),
-      'cua.idle': String(Math.round(this.cfg.userIdleMs / 100) / 10),
-      'cua.permission': t.permission(this.level, this.cfg.grantMinutes),
-      'cua.terminal': this.cfg.skipTerminalAsk ? t.terminalSkipped : t.terminal(this.cfg.grantMinutes),
+      'cua.permission': this.cfg.control
+        ? t.permission(this.level, this.cfg.grantMinutes)
+        : t.readPermission(this.level === 'ask-each-turn'),
+      'cua.input': this.cfg.control ? [
+        t.input(this.cfg.screenshot.afterAction, this.cfg.userIdleMs / 1000),
+        process.platform === 'darwin' ? t.keysMac : t.keysOther,
+        this.cfg.skipTerminalAsk ? t.terminalSkipped : t.terminal(this.cfg.grantMinutes),
+      ].join('\n') : '',
     };
     return renderTemplate(readTextFile(this.envPromptFile()), vars).trim();
   }

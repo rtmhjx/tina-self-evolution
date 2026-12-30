@@ -22,13 +22,10 @@ test('full-stack-setup skill ships with frontmatter and a complete 6-package map
   for (const hint of [
     'allowSelfPatch: false',
     'assignmentRev',
-    'runtime-patches/',
-    '01-host-synergy.patch',
-    '03-self-evo-request-tail-hook.patch',
-    'DeepSeek',
-    'MiniMax',
-    'Qwen',
-    'reasoning_text',
+    'world_hot_change',
+    'workspace_job',
+    'peer_report',
+    'artifactCheck',
     'WORKSPACE_INPUT_REWRITTEN',
     'callback-receiver',
   ]) {
@@ -65,31 +62,11 @@ test('full-stack-setup skill avoids host paths and private identifiers', async (
   assert.equal(/(?<![a-z0-9])w(?:-\d+|\d{2,})(?!\d)/i.test(skill), false, 'internal task id leaked');
 });
 
-test('3.5.4 market-first default rule lands in both skills, README, CHANGELOG and package version', async () => {
-  const [pkgRaw, skill, workspaceSkill, readme, changelog] = await Promise.all([
-    read('../package.json'),
-    read('../skills/full-stack-setup/SKILL.md'),
-    read('../skills/workspace/SKILL.md'),
-    read('../README.md'),
-    read('../CHANGELOG.md'),
-  ]);
-  const { version } = JSON.parse(pkgRaw);
-  assert.equal(version, '3.5.6-tina.0');
-  assert.match(skill, /^## 0\.5 默认原则：重工程先找现成 World/m);
-  for (const needle of [
-    'Pal-AI-Lab/cortico-extensions',
-    'catalog.json',
-    'sticky',
-    'cortico-world-hot-change',
-    'npm',
-    '拆解复用',
-    '从零手搓',
-  ]) {
-    assert.ok(skill.includes(needle), `full-stack-setup must document the market-first rule (${needle})`);
+test('setup distinguishes discovery, registration and receipts without a prescribed workflow', async () => {
+  const guides = await Promise.all(['workspace', 'full-stack-setup'].map(name => read(`../skills/${name}/SKILL.md`)));
+  for (const guide of guides) {
+    assert.match(guide, /catalog.+本地注册项.+market.+扩展市场/);
+    assert.doesNotMatch(guide, /默认原则|先去|从零手搓|runtime-patches|world_operator/);
   }
-  assert.ok(workspaceSkill.includes('Pal-AI-Lab/cortico-extensions'), 'workspace skill must point at the market-first rule');
-  assert.ok(readme.includes('Pal-AI-Lab/cortico-extensions'), 'README must document the market-first rule');
-  assert.ok(readme.includes(`(v${version})`));
-  assert.match(changelog, /^## 3\.5\.4$/m);
-  assert.match(changelog, /## 3\.5\.4[\s\S]*Pal-AI-Lab\/cortico-extensions/);
+  assert.match(guides[1], /accepted.+回调已接收.+done.+自报/);
 });

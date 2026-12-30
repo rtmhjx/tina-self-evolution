@@ -1,6 +1,9 @@
 // Shared cross-platform signal extraction helpers for shadow replay and live Cortico hook.
 // Zero external dependencies; pure Node >= 24 ESM.
 
+import { createHash } from 'node:crypto';
+import { taskIdentity } from './evidence.mjs';
+
 export const RE_DOLLAR_GLUE = /(?:-[A-Za-z]{2,}|\b(?:if|in|for|kill|Test-Path|Set-Location|Get-Item|Copy-Item|Set-Content|Get-FileHash|-not|-ne|-eq|-and|-or))\$[A-Za-z_]/g;
 export const RE_PS_CONCAT_SMELL = /(?:(?:Get-Content|Select-String|Get-ChildItem|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|Write-Output)\$[A-Za-z_]|"\$[A-Za-z_][A-Za-z0-9_]*:(?!env\b|script\b|global\b|local\b|private\b)[A-Za-z0-9_./-]|(?:pwsh|powershell)(?:\.exe)?\b[^\n]*-Command\s+"[^"]*(?:\$_|\$[A-Za-z_][A-Za-z0-9_]*))/gi;
 export const RE_ESCAPED_PERCENT = /\\+%[A-Za-z{]/g;
@@ -84,77 +87,189 @@ function isRootWidePath(rawPath) {
   return false;
 }
 
-/**
- * Classifies model family, capability tier, wireFormat, and context window.
- *
- * @param {string} [modelName]
- * @param {string} [providerOrEndpointKind]
- */
-export function classifyModel(modelName = '', providerOrEndpointKind = '') {
-  const raw = String(modelName || 'unknown').trim() || 'unknown';
-  const low = raw.toLowerCase();
-  const prov = String(providerOrEndpointKind || '').toLowerCase();
-
-  let modelTier = 'strong';
-  let contextWindow = 350_000;
-
-  if (/(?:^|[^a-z0-9])(flash|mini|nano|haiku|small|lite|7b|8b|9b)(?:$|[^a-z0-9])/.test(low)) {
-    modelTier = 'weak';
-    contextWindow = 128_000;
-  } else if (/(?:^|[^a-z0-9])(minimax|qwen|medium|sonnet-3|deepseek-v3|deepseek-chat|coder)(?:$|[^a-z0-9])/.test(low)) {
-    modelTier = 'medium';
-    contextWindow = 200_000;
-  } else if (/(opus|pro|gpt-5|gpt-4|o3|o4|reasoner|r1|sonnet-4|ultra|max)/.test(low)) {
-    modelTier = 'strong';
-    contextWindow = 350_000;
-  }
-
-  let wireFormat = 'openai-json';
-  if (prov.includes('gemini') || low.includes('gemini')) {
-    wireFormat = 'gemini-native';
-  } else if (prov.includes('anthropic') || low.includes('claude')) {
-    wireFormat = 'anthropic-messages';
-  } else if (
-    prov.includes('openai-responses')
-    || prov.includes('codex')
-    || /(?:^|[^a-z0-9])(gpt-|o3|o4)/.test(low)
-  ) {
-    wireFormat = 'openai-responses';
-  }
-
+// A model identifier is an opaque routing key. Capabilities and protocol
+// are properties supplied by the caller, never inferred from the name.
+export function classifyModel(modelName = '', endpointKind = '') {
+  const known = ['openai-json', 'openai-responses', 'anthropic-messages', 'gemini-native'];
   return {
-    modelFamily: raw,
-    modelTier,
-    wireFormat,
-    contextWindow,
+    modelFamily: String(modelName || '').trim() || 'unknown',
+    modelTier: 'unknown',
+    wireFormat: endpointKind === 'openai-responses-compat' ? 'openai-responses'
+      : known.includes(endpointKind) ? endpointKind : 'unknown',
+    contextWindow: null,
   };
 }
 
+// The first line belongs to the tool. Localized prose, attachment handles,
+// command output and nested bridge output are not independent attestations.
+function packet(receipt) {
+  if (receipt && typeof receipt === 'object') return receipt;
+  const first = String(receipt ?? '').split('\n', 1)[0].trim();
+  if (!first.startsWith('{') || first.length > 1_048_576) return {};
+  try { return JSON.parse(first); } catch { return {}; }
+}
+
+const desktop = new Set(['cua_status', 'cua_act', 'cua_qq_send_sticker', 'cua_locate_text', 'cua_observe_change']);
+const pet = new Set(['open_settings', 'screenshot', 'zoom', 'click', 'move', 'drag', 'mouse_down',
+  'mouse_up', 'scroll', 'type', 'key', 'windows', 'focus', 'wait'].map(suffix => `pet_cua_${suffix}`));
+const mobile = new Set(['phone_say', 'coodock_use', 'milkcoo_app_device_request', 'milkcoo_app_device_result']);
+const lookups = new Set(['devices', 'help', 'status', 'device_result', 'screen', 'camera', 'room_read',
+  'room_sticker_read', 'stickers']);
+const bridges = new Set(['world_hot_change', 'world_operator']);
+const blocked = new Set(['rejected', 'needs_permission', 'unavailable']);
+const negative = new Set([...blocked, 'failed']);
+const waiting = new Set(['accepted', 'running', 'queued', 'claimed']);
+const pendingOutcomes = new Set(['pending', 'queued_for_phone', 'queued', 'speaking']);
+
+export function deviceSurface(tool) {
+  if (mobile.has(tool)) return 'mobile';
+  if (pet.has(tool)) return 'pet';
+  if (desktop.has(tool)) return 'desktop';
+  return null;
+}
+
+/** A device or job envelope can report uncertainty even when delivery failed. */
+export function receiptState(row, failed = false) {
+  const value = row?.outcome ?? row?.state;
+  const phase = row?.phase;
+  if (blocked.has(value)) return value;
+  if (phase === 'blocked') return 'rejected';
+  if (phase === 'unknown' || value === 'unknown') return 'unknown';
+  if (phase === 'planned' && value === 'pending') return 'planned';
+  if (failed || row?.ok === false || value === 'failed' || phase === 'failed') return 'failed';
+  if (phase === 'planned' || row?.dryRun === true || row?.doneReason === 'action_planned') return 'planned';
+  if (phase === 'completed' && value === 'succeeded') return row.kind === 'observation' ? 'observed' : 'succeeded';
+  return waiting.has(phase) || pendingOutcomes.has(value) ? 'pending' : 'unknown';
+}
+
+function operationKey(...parts) {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
+/** Stable across a queued request, an early receipt and an effect delivered after restart. */
+export function mobileOperation(data) {
+  const parts = [data.world_id, data.device_id, data.operation_id, data.path];
+  if (data.world_id === 'milkcoo-app' && parts.every(s => typeof s === 'string' && s.length)) {
+    return operationKey('native', ...parts);
+  }
+}
+
+// A Link chat line can be seen in the document without the user having read it.
+// Keep these receipts out of CooDock's native effect / retry ledger.
+function linkChat(data, failed, callId) {
+  if (failed) return 'failed';
+  if (data.world_id !== 'coolink-app' || data.action !== 'phone_say'
+      || typeof data.operation_id !== 'string' || !data.operation_id.trim()
+      || (callId !== undefined && callId !== data.operation_id)) return 'unknown';
+  if (data.ok === false || data.outcome === 'failed' || data.phase === 'failed') return 'failed';
+  if (data.phase === 'completed' && data.outcome === 'succeeded' && data.evidence === 'chat_dom') return 'observed';
+  if (data.phase === 'accepted' && data.outcome === 'pending' && data.evidence === 'world_only') return 'pending';
+  return 'unknown';
+}
+
+function deviceFact(tool, args, data, failed, callId) {
+  if (bridges.has(tool)) {
+    // Only a matching, one-hop envelope can speak for the requested device.
+    if (!['call', 'exec'].includes(args?.action) || typeof args?.id !== 'string' || !args.id
+        || data.worldId !== args.id || data.tool !== args.tool) return null;
+    tool = args.tool;
+    args = args.args;
+  }
+  const surface = deviceSurface(tool);
+  if (!surface) return null;
+  if (tool === 'phone_say') return { surface, result: linkChat(data, failed, callId) };
+  const result = receiptState(data, failed);
+  if (surface !== 'mobile') {
+    return { surface, result: result === 'succeeded' ? 'unknown' : result };
+  }
+  if (data.frame_origin === 'shared' || lookups.has(args?.action) || tool === 'milkcoo_app_device_result') {
+    return { surface, result: failed || data.ok === false ? result : 'observed' };
+  }
+  const operation = mobileOperation(data);
+  const capture = data.path === '/native/capture' || args?.action === 'capture';
+  return { surface, result: capture && result === 'succeeded' ? 'observed' : result, operation };
+}
+
+const RUN_FAILURE = /^RUN (?:blocked\b|(?:session=\S+ )?exit=(?!0\b)|steps \d+\/\d+ ok, [1-9]\d* failed\b)/;
+const RUN_BACKGROUND = /^RUN bg id=(\S+) pid=/;
+
+function fileError(name, text, args) {
+  if (['read_file', 'list_files'].includes(name) && text === `[not found] ${args?.path ?? ''}`) return true;
+  const verb = /^(edit|write|append|move|delete|list|grep|glob)_files?$/.exec(name)?.[1];
+  return Boolean(verb && text.startsWith(`[${verb} failed]`));
+}
+
 /**
- * Determines whether a tool call record failed (explicit failed flag or failure receipt).
+ * Reduce a tool's own receipt to an observation suitable for the Bot journal.
+ * Operation hashes use the same ordered identifiers as native events.
+ * A transport return never proves that a task was completed.
+ * @param {string} name
+ * @param {string} text
+ * @param {boolean} [failed]
+ * @param {Record<string, unknown>} [args]
+ * @param {string} [callId]
  */
+export function interpretReceipt(name, text, failed = false, args = {}, callId) {
+  if (deviceSurface(name) || bridges.has(name)) {
+    const data = packet(text);
+    const device = deviceFact(name, args, data, failed, callId);
+    if (device) return device;
+    const state = receiptState(data, failed);
+    return { surface: 'tool', result: state === 'succeeded' ? 'returned' : state };
+  }
+  const surface = name.startsWith('workspace_') ? 'workspace'
+    : name.startsWith('mem_') || name === 'self_memory_patch' ? 'memory'
+      : name.startsWith('peer_') ? 'peer' : 'tool';
+  const row = surface === 'memory' || surface === 'peer' ? packet(text) : {};
+  if (failed || row.ok === false || (name !== 'read_file' && text.startsWith('[tool failed]'))
+      || fileError(name, text, args)) return { surface, result: 'failed' };
+  if (name === 'workspace_run') {
+    const head = text.split('\n', 1)[0];
+    const job = RUN_BACKGROUND.exec(head);
+    if (job) return { surface, result: 'pending', operation: operationKey('workspace.job', job[1]) };
+    return { surface, result: RUN_FAILURE.test(head) ? 'failed' : head ? 'returned' : 'unknown' };
+  }
+  if (surface === 'peer' && row.phase === 'accepted') return { surface, result: 'pending' };
+  return { surface, result: text.trim() ? 'returned' : 'unknown' };
+}
+
+export function deviceResult(rec) {
+  if (!deviceSurface(rec?.tool) && !bridges.has(rec?.tool)) return null;
+  return deviceFact(rec.tool, rec.args, packet(rec.receipt), transportFailed(rec), rec.callId)?.result ?? null;
+}
+
 const BRACKET_FAILURE_RE = /^[ \t]*\[(?:not found|permission denied|denied|rejected|error|failed|forbidden|blocked)\]/i;
 const STRUCTURED_FAILURE_STATUSES = new Set(['failed', 'error', 'denied', 'rejected']);
 const WORKSPACE_VERIFY_TOOLS = new Set(['workspace_run', 'workspace_read', 'workspace_edit']);
-const CROSS_WORKSPACE_HINT = 'hint: write_file 写入人格目录，而 workspace_* 读写工作区目录；同一文件请统一用 workspace_write/workspace_read/workspace_edit（或统一用 write_file），并重新核对目标路径。';
+const CROSS_WORKSPACE_HINT = 'The write and verification used different file roots. Matching names alone cannot verify the write.';
+
+export function transportFailed(rec) {
+  return Boolean(rec?.failed === true || rec?.ok === false ||
+    (typeof rec?.status === 'string' && STRUCTURED_FAILURE_STATUSES.has(rec.status.trim().toLowerCase())));
+}
 
 export function isToolCallFailed(rec) {
   if (!rec) return false;
-  if (rec.failed === true) return true;
-  if (rec.ok === false) return true;
-  if (typeof rec.status === 'string' && STRUCTURED_FAILURE_STATUSES.has(rec.status.trim().toLowerCase())) return true;
+  const device = deviceResult(rec);
+  if (device !== null) return negative.has(device);
   const receipt = String(rec.receipt || '');
+  const row = packet(rec.receipt);
+  if (bridges.has(rec.tool) && (row.phase != null || row.outcome != null)) {
+    return negative.has(receiptState(row, transportFailed(rec)));
+  }
+  if (transportFailed(rec)) return true;
   if (!receipt) return false;
-  if (receipt.startsWith('[tool failed]')) return true;
-  if (BRACKET_FAILURE_RE.test(receipt)) return true;
-  if (/^RUN exit=[1-9]\d*/.test(receipt)) return true;
-  if (/^\s*\{"ok"\s*:\s*false\b/.test(receipt)) return true;
-  return false;
+  if (rec.tool === 'read_file' && rec.args?.path) return fileError(rec.tool, receipt, rec.args);
+  if (fileError(rec.tool, receipt, rec.args)) return true;
+  if (receipt.startsWith('[tool failed]') || BRACKET_FAILURE_RE.test(receipt)) return true;
+  if ((!rec.tool || rec.tool === 'workspace_run') && RUN_FAILURE.test(receipt)) return true;
+  return row.ok === false || row.failed === true || STRUCTURED_FAILURE_STATUSES.has(row.status);
 }
 
 /** Detects business/assertion failures embedded in a non-failed tool receipt (tool layer stays false). */
 export function isBusinessAssertionFailure(rec) {
-  if (!rec || isToolCallFailed(rec)) return false;
+  if (!rec || isToolCallFailed(rec) || deviceResult(rec) !== null) return false;
+  if (bridges.has(rec.tool) && packet(rec.receipt).phase != null) return false;
   const receipt = String(rec.receipt || '');
   if (!receipt) return false;
   if (/^\s*FAIL\b/m.test(receipt)) return true;
@@ -207,6 +322,8 @@ export function detectCrossWorkspaceWriteMismatches(records) {
     const writeRec = list[i];
     const verifyRec = list[i + 1];
     if (!writeRec || writeRec.tool !== 'write_file') continue;
+    if (taskIdentity(writeRec) !== taskIdentity(verifyRec) || writeRec.model !== verifyRec?.model
+        || writeRec.stream !== verifyRec?.stream || writeRec.run !== verifyRec?.run) continue;
     const reason = _classifyCrossWorkspaceVerify(writeRec, verifyRec);
     if (!reason) continue;
     events.push({
@@ -247,22 +364,27 @@ export function extractToolErrorCode(receipt, failed = false) {
   const text = String(receipt || '');
   if (!text) return null;
 
-  const jsonCode = /"errorCode"\s*:\s*"([A-Z][A-Z0-9_]{3,})"/.exec(text)
-    || /"code"\s*:\s*"([A-Z][A-Z0-9_]{3,})"/.exec(text);
-  if (jsonCode) return jsonCode[1];
-
-  const prefixCode = /\[tool failed\]\s+([A-Z][A-Z0-9_]{3,})\s*:/.exec(text)
-    || /^([A-Z][A-Z0-9_]{3,})\s*:/.exec(text.trim());
-  if (prefixCode) return prefixCode[1];
-
-  if (failed) {
-    if (/WORKSPACE_BINARY_FILE/i.test(text) || /contains NUL bytes/i.test(text)) return 'WORKSPACE_BINARY_FILE';
-    if (/WORKSPACE_SYNTAX_ERROR/i.test(text)) return 'WORKSPACE_SYNTAX_ERROR';
-    if (/WORKSPACE_NOT_FOUND/i.test(text)) return 'WORKSPACE_NOT_FOUND';
-    if (/WORKSPACE_CONFLICT/i.test(text)) return 'WORKSPACE_CONFLICT';
-    if (/WORKSPACE_EDIT_INVALID_ANCHOR/i.test(text)) return 'WORKSPACE_EDIT_INVALID_ANCHOR';
-  }
+  const row = packet(receipt);
+  const code = row.errorCode ?? row.code ?? (row.ok === false ? row.error : undefined);
+  if ((failed || row.ok === false || row.failed === true) && typeof code === 'string' && /^[A-Z][A-Z0-9_]{3,}$/.test(code)) return code;
+  const prefix = /^(?:\[tool failed\]\s+)?([A-Z][A-Z0-9_]{3,})(?:\s*:|\s*$)/.exec(text.trim());
+  if (prefix && (failed || text.startsWith('[tool failed]'))) return prefix[1];
+  if (failed && /contains NUL bytes/i.test(text)) return 'WORKSPACE_BINARY_FILE';
   return null;
+}
+
+export function verifiedRetry(rec) {
+  if (!rec?.tool || isToolCallFailed(rec) || isBusinessAssertionFailure(rec)
+      || deviceSurface(rec.tool) || /^(?:peer_|mem_|end_turn$)/.test(rec.tool)) return false;
+  if (bridges.has(rec.tool) && deviceSurface(rec.args?.tool)) return false;
+  const text = String(rec.receipt || '');
+  const row = packet(rec.receipt);
+  if (bridges.has(rec.tool) && ((row.tool && row.tool !== rec.args?.tool)
+      || (row.worldId && row.worldId !== rec.args?.id))) return false;
+  if (row.dryRun || row.pending || row.queued || row.status && !['ok', 'completed', 'succeeded'].includes(row.status)) return false;
+  if (row.phase != null || row.outcome != null) return row.phase === 'completed' && row.outcome === 'succeeded';
+  if (row.ok === true) return true;
+  return rec.tool === 'workspace_run' && /^RUN (?:session=\S+ )?exit=0\b/.test(text);
 }
 
 function extractScriptStrings(tool, args) {

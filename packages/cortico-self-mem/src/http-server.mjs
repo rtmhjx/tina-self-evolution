@@ -2,11 +2,13 @@
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { parseFlags, serveHttp } from './cli-options.mjs';
 import { fileURLToPath } from 'node:url';
 import { SelfMem } from './core.mjs';
-import { TRUE_VALUES, parseHttpParams, encodeRemoteParams } from './api-schema.mjs';
+import { normalizeRev } from './core-helpers.mjs';
+import { parseHttpParams, encodeRemoteParams } from './api-schema.mjs';
+import { ledgerWriteArgs, noteBody } from './write-input.mjs';
 function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
@@ -76,6 +78,7 @@ export function createSelfMemHttpServer({
   token = process.env.SELF_MEM_TOKEN || process.env.CORTICO_SELF_MEM_TOKEN || '',
   allowInsecureRemote = false,
   allowRollback = true,
+  allowSelfPatch = true,
   headersTimeout = 15_000,
   requestTimeout = 60_000,
   keepAliveTimeout = 15_000,
@@ -107,6 +110,9 @@ export function createSelfMemHttpServer({
         sendJson(res, 200, {
           ok: true,
           service: 'cortico-self-mem',
+          ...(sp.get('capabilities') === '1' ? {
+            capabilities: { allowSelfPatch, allowRollback: allowSelfPatch && allowRollback },
+          } : {}),
           pid: process.pid,
           uptimeSec: Math.floor(process.uptime()),
         });
@@ -157,6 +163,10 @@ export function createSelfMemHttpServer({
         return;
       }
       if (req.method === 'POST' && path === '/v1/self/patch') {
+        if (!allowSelfPatch) {
+          sendJson(res, 403, { error: 'CANVAS_READ_ONLY', message: 'Canvas edits are disabled on this server' });
+          return;
+        }
         sendJson(res, 200, await store.patchSelf(parseHttpParams('patchSelf', { body: await readJsonBody(req) })));
         return;
       }
@@ -201,7 +211,7 @@ export function createSelfMemHttpServer({
         return;
       }
       if (req.method === 'POST' && path === '/v1/rollback') {
-        if (!allowRollback) {
+        if (!allowSelfPatch || !allowRollback) {
           sendJson(res, 403, { error: 'ROLLBACK_DISABLED', message: 'Rollback endpoint is disabled on this server' });
           return;
         }
@@ -222,7 +232,7 @@ export function createSelfMemHttpServer({
       const status = err.status || (err.code === 'NOT_FOUND' ? 404
         : ['SELF_MEMORY_FULL', 'SELF_CANVAS_CONFLICT', 'OPERATION_CONFLICT', 'LEDGER_FULL', 'LEDGER_REVISION_CONFLICT', 'LEDGER_SECTION_CONFLICT', 'ID_PAYLOAD_CONFLICT'].includes(err.code) ? 409
         : err.code === 'UNVERIFIED_SOURCE_REF' ? 422 : 400);
-      sendJson(res, status, { error: err.code || 'BAD_REQUEST', message: err.message });
+      sendJson(res, status, { error: err.code || 'BAD_REQUEST', message: err.message, currentRevision: err.currentRevision });
     }
   });
   server.headersTimeout = headersTimeout;
@@ -271,10 +281,17 @@ export class RemoteSelfMemClient {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers,
+      // A remote authority is an explicit destination for personal records.
+      // A redirect must never select another recipient for a request body.
+      redirect: 'error',
+      credentials: 'omit',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const data = await res.json();
-    if (!res.ok) throw Object.assign(new Error(data.message || `HTTP ${res.status}`), { code: data.error || 'HTTP_ERROR' });
+    // The compatibility endpoint uses "code", while the owner API uses "error".
+    if (!res.ok) throw Object.assign(new Error(data.message || `HTTP ${res.status}`), {
+      code: data.code || data.error || 'HTTP_ERROR', currentRevision: data.currentRevision,
+    });
     return data;
   }
 
@@ -300,7 +317,10 @@ export class RemoteSelfMemClient {
     return await this._req(enc.method, enc.path);
   }
   async patchLedger(args = {}) {
-    const enc = encodeRemoteParams('patchLedger', args);
+    const action = String(args.action ?? args.mode ?? 'replace').trim().toLowerCase();
+    // Older receivers defaulted a missing newText to a deletion. Send their canonical fields.
+    const patch = ['set', 'append', 'replace'].includes(action) ? ledgerWriteArgs(action, args) : {};
+    const enc = encodeRemoteParams('patchLedger', { ...args, ...patch });
     return await this._req(enc.method, enc.path, enc.body);
   }
   async flushLedger(args = {}) {
@@ -348,6 +368,7 @@ export class RemoteSelfMemClient {
     return { count, inserted, receipts };
   }
   async addNote(args = {}) {
+    noteBody(args);
     const enc = encodeRemoteParams('addNote', args);
     return await this._req(enc.method, enc.path, enc.body);
   }
@@ -368,14 +389,16 @@ export class RemoteSelfMemClient {
     return await this._req(enc.method, enc.path);
   }
   async readRef(ref, opts = {}) {
-    const enc = encodeRemoteParams('readRef', { ref, ...opts });
+    const enc = encodeRemoteParams('readRef', { ...opts, ref, rev: normalizeRev(opts.rev) });
     return await this._req(enc.method, enc.path);
   }
   async history(limit = 20) {
     const enc = encodeRemoteParams('history', { limit });
     return (await this._req(enc.method, enc.path)).history;
   }
-  async health() { return await this._req('GET', '/v1/health'); }
+  async health({ includeCapabilities = false } = {}) {
+    return this._req('GET', includeCapabilities ? '/v1/health?capabilities=1' : '/v1/health');
+  }
   async rollback(commit, opts = {}) {
     const enc = encodeRemoteParams('rollback', { commit, ...opts });
     return await this._req(enc.method, enc.path, enc.body);
@@ -388,30 +411,4 @@ const isMain = (() => {
   try { return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url)); }
   catch { return resolve(process.argv[1]) === fileURLToPath(import.meta.url); }
 })();
-if (isMain) {
-  const opt = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : undefined; };
-  const hasFlag = (k) => process.argv.includes(k);
-  const envVal = (...names) => names.map((n) => process.env[n]).find((v) => v !== undefined && v !== '') || '';
-  const envBool = (...names) => names.some((name) => TRUE_VALUES.has(String(process.env[name] || '').trim().toLowerCase()));
-  const dataDir = opt('--dir') || envVal('SELF_MEM_DIR', 'CORTICO_SELF_MEM_DIR') || join(homedir(), '.cortico-self-mem');
-  const authorityDir = opt('--authority-dir') || envVal('SELF_MEM_AUTHORITY_DIR', 'CORTICO_SELF_MEM_AUTHORITY_DIR');
-  const deviceDir = opt('--device-dir') || envVal('SELF_MEM_DEVICE_DIR', 'CORTICO_SELF_MEM_DEVICE_DIR');
-  const token = opt('--token') || envVal('SELF_MEM_TOKEN', 'CORTICO_SELF_MEM_TOKEN');
-  const port = Number(opt('--port') || envVal('SELF_MEM_PORT', 'CORTICO_SELF_MEM_PORT') || 4310);
-  const host = opt('--host') || envVal('SELF_MEM_HOST', 'CORTICO_SELF_MEM_HOST') || '127.0.0.1';
-  const allowInsecureRemote = hasFlag('--allow-insecure-remote') || envBool('SELF_MEM_ALLOW_INSECURE_REMOTE', 'CORTICO_SELF_MEM_ALLOW_INSECURE_REMOTE');
-  const allowRollback = !(hasFlag('--disable-rollback') || envBool('SELF_MEM_DISABLE_ROLLBACK', 'CORTICO_SELF_MEM_DISABLE_ROLLBACK'));
-  const sharedSourcesDb = hasFlag('--shared-sources') || envBool('SELF_MEM_SHARED_SOURCES', 'CORTICO_SELF_MEM_SHARED_SOURCES');
-  const ledgerMode = opt('--ledger-mode') || envVal('SELF_MEM_LEDGER_MODE', 'CORTICO_SELF_MEM_LEDGER_MODE') || undefined;
-  assertSafeBindHost(host, token, allowInsecureRemote);
-  createSelfMemHttpServer({
-    ...(authorityDir && deviceDir ? { authorityDir, deviceDir } : { dataDir }),
-    sharedSourcesDb,
-    ...(ledgerMode !== undefined ? { ledgerMode } : {}),
-    token,
-    allowInsecureRemote,
-    allowRollback,
-  }).listen(port, host).then((info) => {
-    console.log(`[cortico-self-mem] HTTP server listening on ${info.url} (dir=${resolve(authorityDir || dataDir)})`);
-  });
-}
+if (isMain) await serveHttp(parseFlags(process.argv.slice(2)).flags, createSelfMemHttpServer);

@@ -4,9 +4,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.media.AudioDeviceCallback;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -27,6 +24,7 @@ public final class MobileRuntime {
         default void onVisibilityChanged(boolean visible) {}
         default void onWorldEvents(org.json.JSONArray events) {}
         default void onDemoHint() {}
+        default void onVoiceMuteChanged() {}
     }
     public interface SourceListener { void result(String text); }
     interface MediaListener { void result(MediaStore.Item item, String error); }
@@ -47,89 +45,82 @@ public final class MobileRuntime {
     private final ConnectivityManager connectivity;
     private SyncClient client;
     private long generation;
-    private boolean serviceActive, networkRegistered, petVisible, screenRegistered, audioWatchRegistered;
-    private volatile boolean screenInteractive = true;
-    private volatile boolean bluetoothAudioActive;
+    private boolean serviceActive, petVisible, screenRegistered;
     private String status = "尚未连接";
-    private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) { refreshVoiceAlertState(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) { refreshVoiceAlertState(); }
-    };
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context receiverContext, Intent intent) {
-            boolean interactive = queryScreenInteractive();
-            boolean woke = !screenInteractive && interactive;
-            screenInteractive = interactive;
             synchronized (MobileRuntime.this) {
-                if (client != null) {
-                    client.setScreenInteractive(interactive);
-                    if (woke) client.refresh();
-                }
+                if (client != null) client.setScreenInteractive(queryScreenInteractive());
             }
         }
     };
-    private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
-        @Override public void onAvailable(Network network) { checkWifiLanAndRefresh(network); }
-        @Override public void onLost(Network network) { Settings.setLanReachable(false); CooDockLanDirect.clearAll(); refresh(); }
-        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
-            if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                checkWifiLanAndRefresh(network);
-            } else {
-                Settings.setLanReachable(false);
-                CooDockLanDirect.clearAll();
-                refresh();
-            }
-        }
-    };
-    private void checkWifiLanAndRefresh(Network network) {
-        new Thread(() -> {
-            try {
-                NetworkCapabilities caps = connectivity != null && network != null ? connectivity.getNetworkCapabilities(network) : null;
-                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    CooHttp.probeLan(settings, store);
-                    CooDockLanDirect.reprobeAll();
-                } else {
-                    Settings.setLanReachable(false);
-                    CooDockLanDirect.clearAll();
-                }
-            } catch (Exception ignored) {
-                Settings.setLanReachable(false);
-                CooDockLanDirect.clearAll();
-            }
+    private volatile ConnectivityManager.NetworkCallback networkCallback;
+
+    // One callback per configured client. Capabilities already describe the
+    // default route, so don't probe again from onAvailable or signal changes.
+    private final class RouteObserver extends ConnectivityManager.NetworkCallback {
+        private Network current;
+        private boolean wifi, validated;
+        private long revision;
+
+        @Override public void onLost(Network network) {
+            if (networkCallback != this || !network.equals(current)) return;
+            current = null;
+            revision++;
+            Settings.setLanReachable(false);
+            CooDockLanDirect.clearAll();
             refresh();
-        }, "coodock-wifi-lan-probe").start();
+        }
+
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            if (networkCallback != this) return;
+            boolean nextWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+            boolean nextValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (network.equals(current) && wifi == nextWifi && validated == nextValidated) return;
+            boolean initial = revision == 0;
+            boolean wasLan = Settings.isLanReachable();
+            if (!network.equals(current) && !initial) Settings.setLanReachable(false);
+            current = network;
+            wifi = nextWifi;
+            validated = nextValidated;
+            long probe = ++revision;
+            if (!wifi) {
+                Settings.setLanReachable(false);
+                CooDockLanDirect.clearAll();
+                if (!initial || wasLan) refresh();
+                return;
+            }
+            CooDockLanDirect.reprobeAll();
+            if (settings.lanEndpoint().isEmpty()) {
+                Settings.setLanReachable(false);
+                if (!initial || wasLan) refresh();
+                return;
+            }
+            new Thread(() -> {
+                boolean reachable = CooHttp.probeLan(settings, store);
+                main.post(() -> {
+                    if (networkCallback != this || probe != revision) return;
+                    Settings.setLanReachable(reachable);
+                    if (!initial || wasLan != reachable) refresh();
+                });
+            }, "coodock-wifi-lan-probe").start();
+        }
     }
     private MobileRuntime(Context context) {
         this.context = context;
         settings = new Settings(context);
         store = LocalStore.get(context);
         connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        screenInteractive = queryScreenInteractive();
-        bluetoothAudioActive = queryBluetoothAudioActive();
         registerScreenReceiver();
-        registerAudioWatch();
-    }
-    private boolean queryBluetoothAudioActive() {
-        return !settings.voiceAlertMuted();
-    }
-    private void registerAudioWatch() {
-        if (audioWatchRegistered) return;
-        try {
-            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-            if (am != null) {
-                am.registerAudioDeviceCallback(audioDeviceCallback, main);
-                audioWatchRegistered = true;
-            }
-        } catch (RuntimeException ignored) { }
     }
     public synchronized void refreshVoiceAlertState() {
-        boolean btActive = queryBluetoothAudioActive();
-        bluetoothAudioActive = btActive;
         if (client != null) {
-            client.setBluetoothAudioActive(btActive);
-            client.syncNativeCapabilitiesNow();
+            client.setVoiceAlertsEnabled(!settings.voiceAlertMuted());
             client.refresh();
         }
+        // The service already observes this runtime. Updating its notification
+        // must not start a second service command, including during shutdown.
+        for (Observer observer : observers) observer.onVoiceMuteChanged();
     }
     public synchronized void syncNativeCapabilitiesNow() {
         if (client != null) {
@@ -202,7 +193,7 @@ public final class MobileRuntime {
     void demoHint() { for (Observer observer : observers) observer.onDemoHint(); }
     synchronized void setPetVisible(boolean visible) {
         petVisible = visible;
-        if (client != null) { client.setPetVisible(visible); if (visible) client.refresh(); }
+        if (client != null) client.setPetVisible(visible);
     }
     public synchronized void readSource(String id, SourceListener listener) {
         if (client == null) { listener.result("同步尚未运行；手机已存原文仍可阅读。"); return; }
@@ -275,12 +266,10 @@ public final class MobileRuntime {
                     });
                 }
             });
-            screenInteractive = queryScreenInteractive();
-            bluetoothAudioActive = queryBluetoothAudioActive();
             client.setForeground(!visible.isEmpty());
             client.setPetVisible(petVisible);
-            client.setScreenInteractive(screenInteractive);
-            client.setBluetoothAudioActive(bluetoothAudioActive);
+            client.setScreenInteractive(queryScreenInteractive());
+            client.setVoiceAlertsEnabled(!settings.voiceAlertMuted());
             registerNetwork();
             client.start();
         } else client.setForeground(!visible.isEmpty());
@@ -288,15 +277,16 @@ public final class MobileRuntime {
     private void stopClient() {
         generation++;
         if (client != null) { client.stop(); client = null; }
-        if (networkRegistered) {
+        if (networkCallback != null) {
             try { connectivity.unregisterNetworkCallback(networkCallback); } catch (RuntimeException ignored) {}
-            networkRegistered = false;
+            networkCallback = null;
         }
     }
     private void registerNetwork() {
-        if (connectivity == null || networkRegistered) return;
-        try { connectivity.registerDefaultNetworkCallback(networkCallback, main); networkRegistered = true; }
-        catch (RuntimeException ignored) { /* Periodic IO still retries; no model heartbeat. */ }
+        if (connectivity == null || networkCallback != null) return;
+        networkCallback = new RouteObserver();
+        try { connectivity.registerDefaultNetworkCallback(networkCallback, main); }
+        catch (RuntimeException ignored) { networkCallback = null; /* Periodic IO still retries. */ }
     }
     private void publishStatus(String text, boolean changed) {
         status = text;

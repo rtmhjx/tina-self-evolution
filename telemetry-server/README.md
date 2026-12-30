@@ -1,21 +1,31 @@
-# Coopanion telemetry server (`server.mjs`, `stats.mjs`)
+# Daily usage collector (`server.mjs`, `stats.mjs` and `../core/usage-protocol.ts`)
 
-Receives the app's anonymous usage statistics. The client is `core/telemetry.ts`; every field is listed in [docs/TELEMETRY.md](../docs/TELEMETRY.md). Two files (`server.mjs`, and `stats.mjs` for the summary, run in a worker thread), Node's built-in SQLite, no dependencies. Client IP addresses are used only for rate limiting in memory and are never stored.
+The collector accepts the desktop app's opt-in daily counters. It uses Node's built-in SQLite and the same field decoder as the client. See [the consent flow and exact fields](../docs/TELEMETRY.md).
 
-## Run
+## Run locally
 
-```bash
-mkdir -p data && chown 1000:1000 data
-echo "STATS_TOKEN=$(openssl rand -hex 24)" > .env && chmod 600 .env
-docker compose --env-file .env up -d --build
+Run from this directory with Node 24. Set `STATS_TOKEN` in the process environment to a private operator token before starting the server. If it is unset, the summary stays closed. The desktop client never receives this token.
+
+```sh
+mkdir -p data
+DB_FILE="$PWD/data/usage-v2.sqlite" node server.mjs
 ```
 
-It listens on `127.0.0.1:8790`; put an HTTPS reverse proxy in front (the production one is Caddy on `survey.palailab.org`). The rate limit counts per address, an IPv6 address per /64, and takes the address from the last `X-Forwarded-For` entry, the one the proxy writes; behind a CDN that entry is the CDN's, and the server has to read the CDN's client header instead. Reports must be sent as `application/json`.
+The default listener is `127.0.0.1:8790`. `HOST` and `PORT` override it. The default database is `usage-v2.sqlite` in the working directory. Use a new file for this protocol. No legacy client IDs, events, models or extension lists are imported or deleted.
 
-## Summary
+Docker Compose uses the repository root as its build context and copies only the server and the shared decoder. Give the container's `node` user (UID 1000) write access to the dedicated `data/` directory. Supply `STATS_TOKEN` through your deployment's secret management. Run `docker compose up -d --build` from this directory. The host port binds to loopback.
 
-```bash
-curl -s -H "Authorization: Bearer $STATS_TOKEN" https://survey.palailab.org/v1/stats
+## Client and operator access
+
+Use one of `tina-self-evolution`, `tina-learning` or `tina-personal` for `<slug>`. Routes under `/v3/<slug>` share a server and keep separate counts. Existing `/v2` clients and statistics belong to the original Tina Self Evolution distribution.
+
+For local use, launch the desktop with `TINA_TELEMETRY_ORIGIN=http://127.0.0.1:8790` and enable usage sharing in General settings. For remote clients, use a dedicated HTTPS origin with `POST /v3/<slug>/report` behind a reverse proxy. Keep `GET /v3/<slug>/stats` private. Turn off body logging and review access-log retention. Set a per-client request limit at the proxy. The collector limits each direct peer to 600 requests per minute and ignores forwarded IP headers.
+
+- `POST /v3/<slug>/report` accepts up to 32 KiB of `application/json`. A successful transaction returns `204`. Invalid fields, dates and counts reject the whole batch. An install's cumulative counters for the same date merge by maximum, so replayed or reordered batches never double-count.
+- `GET /v3/<slug>/stats` requires `Authorization: Bearer <STATS_TOKEN>`. It returns `totals` and `days` with all counters and the number of distinct reporting IDs. No ID, hash or address is included in the response.
+
+```sh
+curl --fail -H "Authorization: Bearer $STATS_TOKEN" http://127.0.0.1:8790/v3/tina-self-evolution/stats
 ```
 
-Installs, installs active (with something done with Coo) in the last 1/7/30 days, new installs and daily actives per day, retention on day 1/7/30 by first date (both "did something" and "opened"), sources, versions, platforms, models, model failures by HTTP status (`failures`), crashes grouped by source, error, code, top frame and exit code (`crashes`) and extensions. In `models`, an endpoint that is not one of the built-in services shows as `custom-remote via <module>` or `custom-local via <module>` (e.g. `custom-remote via coo`: the Coo provider module pointed at an address outside its vendor list), with model `custom`. For anything else, query `data/telemetry.sqlite` directly: `installs`, `events` (one row per event, the raw event in `data`) and `days` (one row per install and local date, the raw record in `data`), and `day_models` / `day_extensions` (each day record's `models` and `extensions` entries, one row apiece, rewritten with the record).
+The database holds a SHA-256 digest of each random installation ID and its UTC daily counters. Rows older than 30 UTC dates are removed on startup, hourly and before reading a summary. Manage backup retention separately. A consenting client may reset its identifier, and the public reporting route accepts unauthenticated submissions. These numbers describe reported use. They cannot establish a license count or support billing.

@@ -94,7 +94,7 @@ function clip(text, max) {
 }
 
 /** Old rows carry no call pairing; memory-tool results are recognisable by their envelope. */
-const MEMORY_OUTPUT_HEAD_RE = /^(?:\{"(?:query":"(?:[^"\\]|\\.)*","totalReturned":|notebook":"(?:all|daily|ops|watchlist)"|scanned":\d|applied":(?:true|false)|noteId":|bookmarkId":|ok":true,"agentId":|type":"(?:source|note|self|bot|guide|seed)"|agentId":"[^"]*","channel":"[^"]*","content":)|刚收拢的上一窗口)/;
+const MEMORY_OUTPUT_HEAD_RE = /^(?:\{"(?:query":"(?:[^"\\]|\\.)*","totalReturned":|notebook":"(?:all|daily|ops|watchlist)"|scanned":\d|applied":(?:true|false)|noteId":|bookmarkId":|ok":true,"agentId":|type":"(?:source|note|self|bot|guide|seed)"|agentId":"[^"]*","channel":"[^"]*","content":)|刚收拢的上一窗口|Self-Mem handoff)/;
 const MEMORY_OUTPUT_TAIL_RE = /\[truncated: \d+ more chars; call mem_read with the same ref and offset=\d+\]\s*$/;
 
 export function looksLikeMemoryToolOutput(content) {

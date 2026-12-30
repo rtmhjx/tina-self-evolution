@@ -6,6 +6,7 @@
 Var updateDir
 Var cleanupDir
 Var installLog
+Var failureNotice
 Var moveFrom
 Var moveTo
 Var failedFile
@@ -19,6 +20,7 @@ Var ownsPreviousFiles
   StrCpy $updateDir "$INSTDIR\.coopanion-update"
   StrCpy $cleanupDir "$INSTDIR\.coopanion-update-cleanup"
   StrCpy $installLog "$INSTDIR\data\logs\installer.log"
+  StrCpy $failureNotice "$INSTDIR\data\logs\last-update-error.txt"
 !macroend
 
 !macro waitForApp
@@ -52,17 +54,7 @@ Var ownsPreviousFiles
   ${EndIf}
 !macroend
 
-Function IdentifyInstallation
-  StrCpy $ownsPreviousFiles 0
-  ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-  ${If} $0 == $INSTDIR
-  ${OrIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-  ${OrIf} ${FileExists} "$INSTDIR\${UNINSTALL_FILENAME}"
-  ${OrIf} ${FileExists} "$INSTDIR\resources\app\core\companion.ts"
-  ${OrIf} ${FileExists} "$INSTDIR\data\home\companion\deployment.json"
-    StrCpy $ownsPreviousFiles 1
-  ${EndIf}
-FunctionEnd
+!include "ownership.nsh"
 
 Function WriteFailure
   ClearErrors
@@ -76,22 +68,59 @@ Function WriteFailure
   ${EndIf}
 FunctionEnd
 
+; A copied installation can carry another directory's pending notice. Only
+; replace or remove a notice issued for this directory and this product.
+Function CheckFailureNotice
+  ClearErrors
+  ${IfNot} ${FileExists} "$failureNotice"
+    Return
+  ${EndIf}
+  FileOpen $0 "$failureNotice" r
+  IfErrors foreign
+  FileReadUTF16LE $0 $1
+  FileReadUTF16LE $0 $2
+  FileReadUTF16LE $0 $3
+  FileSeek $0 0 CUR $4
+  FileSeek $0 0 END $5
+  FileClose $0
+  ${If} $1 != "$INSTDIR$\r$\n"
+  ${OrIf} $2 == ""
+  ${OrIf} $4 <> $5
+    Goto foreign
+  ${EndIf}
+  ${If} $3 S!= "${APP_ID}$\r$\n"
+    !if "${APP_ID}" == "io.github.rtmhjx.tina-self-evolution"
+      ; Before multiple products shipped only D wrote a two-line notice.
+      ${IfThen} $3 != "" ${|} Goto foreign ${|}
+    !else
+      Goto foreign
+    !endif
+  ${EndIf}
+  ClearErrors
+  Return
+foreign:
+  SetErrors
+FunctionEnd
+
 Function RememberUpdateFailure
   ${If} ${Silent}
   ${AndIf} ${isUpdated}
   ${AndIfNot} ${isForceRun}
-    ${StdUtils.GetParentPath} $1 "$installLog"
-    ClearErrors
-    FileOpen $0 "$1\last-update-error.txt" w
+    Call CheckFailureNotice
+    ${IfThen} ${Errors} ${|} Return ${|}
+    FileOpen $0 "$failureNotice" w
     ${IfNot} ${Errors}
-      FileWriteUTF16LE /BOM $0 "$INSTDIR$\r$\n${VERSION}$\r$\n"
+      FileWriteUTF16LE /BOM $0 "$INSTDIR$\r$\n${VERSION}$\r$\n${APP_ID}$\r$\n"
       FileClose $0
     ${EndIf}
   ${EndIf}
 FunctionEnd
 
 Function ClearUpdateFailure
-  Delete "$INSTDIR\data\logs\last-update-error.txt"
+  Call CheckFailureNotice
+  ${IfNot} ${Errors}
+    Delete "$failureNotice"
+  ${EndIf}
 FunctionEnd
 
 ; MOVEFILE_WRITE_THROUGH without a cross-volume copy fallback. A failed move adds its source,
@@ -123,7 +152,7 @@ FunctionEnd
 !macroend
 
 !macro moveProgramFile NAME
-  !if "${NAME}" != "Tina Self Evolution.exe"
+  !if "${NAME}" != "${APP_EXECUTABLE_FILENAME}"
     !insertmacro moveEntry "${NAME}"
   !endif
 !macroend
@@ -132,11 +161,11 @@ Function MoveProgramFiles
   ClearErrors
   ; Hide the launch entry before moving dependencies and publish it last.
   ${If} $moveFrom == $INSTDIR
-    !insertmacro moveEntry "Tina Self Evolution.exe"
+    !insertmacro moveEntry "${APP_EXECUTABLE_FILENAME}"
   ${EndIf}
   !insertmacro forProgramFiles moveProgramFile
   ${If} $moveTo == $INSTDIR
-    !insertmacro moveEntry "Tina Self Evolution.exe"
+    !insertmacro moveEntry "${APP_EXECUTABLE_FILENAME}"
   ${EndIf}
   StrCpy $failedFile ""
 FunctionEnd
@@ -298,40 +327,48 @@ Function VerifyPayload
     ${IfThen} $3 != $2 ${|} Goto bad_payload ${|}
   ${Loop}
   FileClose $0
+  StrCpy $failedFile "resources\app\tina-product"
+  !insertmacro readOwner "$updateDir\new\resources\app\tina-product" $0
+  ${IfThen} $0 != "current" ${|} Goto unsafeDirectory ${|}
   StrCpy $failedFile ""
+  ClearErrors
   Return
 
 bad_payload:
   FileClose $0
+unsafeDirectory:
   SetErrors
 FunctionEnd
 
 Function InstallPayload
-  !insertmacro setInstallPaths
+  ; IdentifyInstallation has validated the active and retired transactions.
+  ; Leave a data marker even when the application has not yet been launched.
   StrCpy $result "previous files untouched"
   StrCpy $failure "staging"
+  ${If} $dataOwner == "missing"
+    ClearErrors
+    CreateDirectory "$INSTDIR\data"
+    IfErrors failed
+    !insertmacro writeOwner "$INSTDIR\data\.tina-product"
+  ${EndIf}
   Call CleanRetired
   IfErrors failed
-  ${If} ${FileExists} "$updateDir\owned"
+  ${If} $activeTransaction == 1
     StrCpy $failure "recover interrupted installation"
     !insertmacro waitForApp
     ${IfThen} $0 != 0 ${|} Goto incomplete ${|}
     Call RecoverInstallation
     IfErrors incomplete
-  ${ElseIf} ${FileExists} "$updateDir"
-    ; not ours: reused only when it is an empty directory
-    ClearErrors
-    RMDir "$updateDir"
-    IfErrors failed
+    ; Recovery can complete either version or restore a fresh directory.
+    Call IdentifyInstallation
+    IfErrors incomplete
   ${EndIf}
 
   StrCpy $failure "staging"
   ClearErrors
-  CreateDirectory "$updateDir"
-  IfErrors failed
-  FileOpen $0 "$updateDir\owned" w
-  IfErrors failed
-  FileClose $0
+  System::Call 'kernel32::CreateDirectoryW(w "$updateDir", p 0) i .r0'
+  ${IfThen} $0 == 0 ${|} Goto failed ${|}
+  !insertmacro writeOwner "$updateDir\owned"
   CreateDirectory "$updateDir\new"
   IfErrors rollback
   CreateDirectory "$updateDir\old"
@@ -363,7 +400,7 @@ Function InstallPayload
   Call SaveRegistration
   IfErrors rollback
 
-  StrCpy $failure "close Tina Self Evolution"
+  StrCpy $failure "close ${PRODUCT_NAME}"
 wait_for_app:
   !insertmacro waitForApp
   ${If} $0 != 0
@@ -372,7 +409,6 @@ wait_for_app:
   ${EndIf}
   SetOutPath $TEMP
   StrCpy $failure "back up previous files"
-  Call IdentifyInstallation
   StrCpy $moveFrom "$INSTDIR"
   StrCpy $moveTo "$updateDir\old"
   Call MoveProgramFiles

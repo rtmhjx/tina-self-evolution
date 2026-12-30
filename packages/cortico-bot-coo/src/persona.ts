@@ -1,31 +1,15 @@
 /**
- * Coo's Persona: Cortico's Cormini with five changes for the desktop pet.
- *
- * - `PARTNER.md` in the workspace goes into the system prefix whole (Cormini's partner segment), after a
- *   standing line asking Coo to keep it short and put details under `partner/`, and cannot be deleted with
- *   `delete_file`, as `CONSTITUTION.md` cannot.
- * - The prefix says how Coo keeps its workspace (`MEMORY_NOTE`, Cormini's memory segment, before the workspace
- *   listing): files named for what they hold, duplicates merged when found, promises and unfinished things in
- *   `todo.md`, dated when tied to a time, older parts moved into `archive/`, which the listing shows as one line.
- * - Every write Coo makes to its workspace is committed to the workspace's Git repository, one commit
- *   per tool call, so the workspace has a history to look back on and go back to. `blobs/` is left out
- *   of the repository. Without Git (`gitInstalled`) the files are written all the same.
- * - Each delivered batch opens with a line counting its events and giving their date and time span, so the date
- *   is in the context after a handoff too.
- * - The lines the Persona itself puts into the context (a session opening, new events, a World
- *   switched, context pressure, the handoff, the round cap, stalls) and its workspace listing are in
- *   English whatever the app language; Coo is told which language to talk in by the desktop-pet World.
- *
- * The bots are not part of Cortico's module paths, so the base class is passed in: the package loads it from
- * the Cortico that runs it (`cormini.ts`), the tests from vendor/cortico.
+ * Coo adds a Git workspace, a deployment-local notebook and optional tool review to Cormini.
+ * Tool definitions are rebuilt when a World changes. User prompts remain deployment files.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { EventEnvelope, PrefixSegment, SessionDecl, SessionOpeningReason, SystemPrefixContext, ToolDef, WorldLifecycleEvent } from 'cortico/core/types.ts';
+import type { EventEnvelope, PrefixSegment, SessionDecl, SystemPrefixContext, ToolDef, WorldLifecycleEvent } from 'cortico/core/types.ts';
 import { readTextFile } from 'cortico/core/util.ts';
 import type { Cormini, GitAuthor, WorkspaceGit } from './cormini.ts';
+import { workspaceDescription } from './model-text.ts';
 import type { deploymentMemory } from './tina-memory.ts';
 import type { deploymentEvolution } from './tina-evolution.ts';
 
@@ -34,29 +18,13 @@ export const PARTNER_FILE = 'PARTNER.md';
 /** The workspace directory for details about the person that PARTNER.md leaves out; Coo reads them when needed. */
 export const PARTNER_DIR = 'partner';
 /** Heads the partner segment: the segment is the whole file on every request, so its length is paid each time. */
-export const PARTNER_NOTE = `${PARTNER_FILE} in your workspace, below, is read in full on every request. Keep it a short, distilled portrait `
-  + `of the person: merge or drop what is outdated. Put stories, logs and longer notes in files under ${PARTNER_DIR}/ and read them `
-  + 'when needed.';
+export const PARTNER_NOTE = `${PARTNER_FILE} appears in full in the prefix. Longer files in ${PARTNER_DIR}/ are available on demand.`;
 /** The workspace file for what Coo promised and what it left unfinished. */
 export const TODO_FILE = 'todo.md';
 /** The workspace directory for what Coo has set aside; the prefix listing shows it as one line. */
 export const ARCHIVE_DIR = 'archive';
 /** Goes into the prefix right before the workspace listing, where the file names are all Coo sees of its files. */
-export const MEMORY_NOTE = [
-  'How you keep your workspace:',
-  '- One subject per file, named for what it holds, specific enough that the name alone tells you whether to open it '
-    + '(partner/food-likes-and-dislikes.md, not partner/notes2.md).',
-  '- Before starting a file, look for one on the same subject with glob_files or grep_files and change that one. '
-    + 'When a fact changes, rewrite it where it stands; delete what is no longer true.',
-  '- When two files turn out to hold the same thing, merge them into one there and then and delete the other.',
-  `- What you promised the person and what you left unfinished go in ${TODO_FILE}, each with the date it came up; `
-    + 'for one due at a set time, also set an alarm. Take an entry out once it is done.',
-  '- Anything tied to a time has its date in the name: a running log one file per month (log/2026-10.md), one day\'s events by the day. '
-    + 'Inside files, write dates as dates (2026-11-09), not "today" or "tomorrow": you will read them on another day. '
-    + 'Each batch of new events comes with its date.',
-  `- When a file grows long, move its older lines into ${ARCHIVE_DIR}/ with move_file (offset and limit); move finished files `
-    + `and folders there whole. ${ARCHIVE_DIR}/ shows below as one line, and grep_files still searches it.`,
-].join('\n');
+export const MEMORY_NOTE = `Bot workspace files persist. ${TODO_FILE} can hold commitments. ${ARCHIVE_DIR}/ is folded in the listing and remains searchable.`;
 /** Commits of Coo's own writes. */
 export const AUTHOR_COO: GitAuthor = { name: 'coo', email: 'coo@persona.local' };
 /** Commits the app makes on its own: the snapshot at start. */
@@ -185,15 +153,29 @@ export function coopanionPersona(Base: typeof Cormini) {
     private notes?: ReturnType<typeof deploymentMemory>;
     private evolution?: ReturnType<typeof deploymentEvolution>;
 
-    configureTina(notes: ReturnType<typeof deploymentMemory>, evolution: ReturnType<typeof deploymentEvolution>) {
+    private instructions?: string;
+
+    configureTina(notes: ReturnType<typeof deploymentMemory>, evolution: ReturnType<typeof deploymentEvolution>, instructions?: string) {
+      this.instructions = instructions;
       this.notes = notes;
       this.evolution = evolution;
     }
 
     override async systemSegments(ctx: SystemPrefixContext): Promise<PrefixSegment[]> {
-      const prefix = await super.systemSegments(ctx);
+      const prefix = this.instructions === undefined ? await super.systemSegments(ctx)
+        : [{ title: 'Tina', text: this.instructions }];
       if (this.notes) prefix.push(...await this.notes.prefix());
       return prefix;
+    }
+
+    override onDelivery(ctx: { events: EventEnvelope[] }): void {
+      this.evolution?.delivered(ctx.events);
+      super.onDelivery(ctx);
+    }
+
+    override onBatchEnd(): void {
+      this.evolution?.end();
+      super.onBatchEnd();
     }
 
     override declareSessions(): SessionDecl[] {
@@ -235,8 +217,17 @@ export function coopanionPersona(Base: typeof Cormini) {
 ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
     }
 
+    // A missing PARTNER.md renders as an empty optional segment. The constitution is needed at boot.
+    protected override prefixResidentFiles(): string[] {
+      return super.prefixResidentFiles().filter(file => file !== this.partnerDocFile());
+    }
+
     protected override memoryNote(): string {
-      return MEMORY_NOTE;
+      const lines = [MEMORY_NOTE];
+      if (this.notes?.enabled) lines.push('mem_note saves versioned notes. mem_ledger stores task state.');
+      if (this.notes?.tools.some(t => t.name === 'self_memory_patch')) lines.push('self_memory_patch changes the next SELF.md prefix.');
+      if (this.evolution?.tools.length) lines.push('tina_review reports local tool evidence for this model.');
+      return lines.join('\n');
     }
 
     /**
@@ -306,8 +297,12 @@ ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
     }
 
     protected override tools(): ToolDef[] {
-      const tools = super.tools().map((t) => (WRITES[t.name] ? this.committed(t, WRITES[t.name]!) : t));
-      return this.notes ? [...tools, ...this.notes.tools] : tools;
+      const tools = super.tools().map(workspaceDescription).map((t) => (WRITES[t.name] ? this.committed(t, WRITES[t.name]!) : t));
+      return [...tools, ...(this.notes?.tools ?? []), ...(this.evolution?.tools ?? [])];
+    }
+
+    protected override mainTailTools(): ToolDef[] {
+      return super.mainTailTools().map(workspaceDescription);
     }
 
     /** The tool, committing the workspace after each call that succeeded. */
@@ -330,9 +325,9 @@ ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
       };
     }
 
-    protected override openingNotice(reason: SessionOpeningReason): string {
-      return reason === 'restarted' ? '[system] The app restarted; the session carries on.' : '[system] The session has started.';
-    }
+    // Loading a session, including after an upgrade, is not a user task.
+    // Pending events and configured timers wake the Core through its normal bus.
+    override onOpening(): void {}
 
     protected override worldLifecycleNotice(event: WorldLifecycleEvent): string {
       if (event.kind === 'start-failed') return `[system] The World "${event.label}" failed to start and is not running this time: ${event.reason}`;
@@ -348,8 +343,7 @@ ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
     }
 
     protected override pressureNote(): string {
-      return '[system] A handoff is coming. It clears everything above; the latest stretch is written into a handoff note for the new session. '
-        + 'Whatever from long before you are still following or still mean to do, write it into a file now; soon the context will be gone.';
+      return '[system] A context handoff is near. It keeps a note about the latest part of this session.';
     }
 
     override onStallsRecovered({ count, quietMs }: { count: number; quietMs: number }): string | null {
@@ -360,19 +354,13 @@ ${super.partnerDoc() || `(${PARTNER_FILE} is empty.)`}`;
 
     protected override handoffNoteLines(): string[] {
       return [
-        '[system] The handoff is done. The context before it is cleared; the files in your workspace are all still there. ',
-        `The stretch before the clear is written up as a handoff note, delivered with this batch and saved in ${this.lastHandoffFile ?? 'handoffs/'}: `,
-        'it comes in parts by time, only parts with content are sent; "the latest stretch" leads into now, "the earlier stretch" is only for reference. ',
-        'Only the latest stretch keeps what your speaking tools were called with and their receipts. ',
-        'What a call was given is what you meant to say; whether the person saw it is in the receipt and the events after it. ',
-        'Carry on with the current topic or action naturally, with no need to remark on the pause, the clear or the handoff. Old lines and folded fragments are not models for wording or length. ',
-        'Never call a speaking tool with empty content; nothing would show. ',
-        'To say something, put it straight into the call. If you have nothing to say this turn, call end_turn.',
+        `[system] Context handed off. The latest session note is in ${this.lastHandoffFile ?? 'handoffs/'}. `,
+        'Only the latest section retains calls and receipts. A speaking call alone does not show whether it was received.',
       ];
     }
 
     protected override softCapHint(): string | null {
-      return '[system] You have taken many steps in a row this turn. Finish what is in hand, then call end_turn.';
+      return Number.isFinite(this.caps.soft) ? '[system] This batch reached the configured request reminder.' : null;
     }
 
     protected override prefixFolds(): Array<{ prefix: string; line: (n: number) => string }> {

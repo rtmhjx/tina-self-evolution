@@ -147,13 +147,13 @@ export const ALARM_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'alarm_set',
     tags: ['write'],
-    description: 'Set an alarm for yourself: when it is due you are woken by an event carrying the note as you wrote it. The person sees them in the settings window and can cancel one there; you are told when they do. Use one to remind the person on time, to do something at a set time, or to come back and check after a while. One that falls due while the app is closed arrives at the next start, with the time it was meant for.',
+    description: 'Schedule a wake event carrying a note. The person can view and cancel it in settings. An alarm due while the app is closed arrives on restart with its original due time.',
     parameters: {
       type: 'object',
       properties: {
         at: { type: 'string', description: 'The person\'s local time: HH:MM (tomorrow if today\'s has passed), or YYYY-MM-DD HH:MM. A clock time skipped by daylight saving moves forward by the gap. Give this or in_minutes.' },
         in_minutes: { type: 'number', minimum: 1, description: 'Minutes from now.' },
-        note: { type: 'string', description: 'What to do when it is due and why you set it, written for yourself at that time.' },
+        note: { type: 'string', description: 'Note shown in settings and delivered with the wake event.' },
         daily: { type: 'boolean', description: 'true wakes you at this local clock time every day until alarm_cancel, including after daylight-saving changes.' },
       },
       required: ['note'],

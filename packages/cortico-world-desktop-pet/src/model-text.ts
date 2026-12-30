@@ -84,7 +84,7 @@ const zh = {
   /** The `[holiday]` events, by the holidays of `HOLIDAYS` in world.ts. */
   holiday: {
     christmas: '[holiday] 今天是圣诞节。',
-    newYear2027: `[holiday] 今天是 2027 年元旦。想庆祝的话,可以用你们熟悉的方式说声新年快乐,也可以继续眼前的事。这一轮可以让身后升起写着「2027」的烟花,动作词是 ${FIREWORKS_WORD},只能放一次。`,
+    newYear2027: `[holiday] 今天是 2027 年元旦。本轮 pet_act 可用一次桌宠烟花动作 ${FIREWORKS_WORD}。`,
   },
 
   /** Follows the across share in `at` for a body that stands off the floor: how far down it is (0% the top). */
@@ -121,15 +121,15 @@ const zh = {
     exited: (code: number | null) => `窗口进程退出(退出码 ${code})`,
   },
 
-  sayEmpty: '[pet_say 没执行] 脚本是空的,也没带图片。不想说话就不调用。',
-  sayReceipt: (r: SayReceipt) => `${r.waitSec > .5 ? `已排队,前面还有约 ${Math.round(r.waitSec)} 秒` : '已开始显示'},这段约 ${Math.round(r.selfSec)} 秒。`
-    + (r.chatOpen ? '对话页开着,这段也显示在那里。' : '')
+  sayEmpty: '[pet_say 没执行] 脚本为空，也没有图片。',
+  sayReceipt: (r: SayReceipt) => `[sent] ${r.waitSec > .5 ? `已排队,前面还有约 ${Math.round(r.waitSec)} 秒` : '已发往桌宠窗口'},这段约 ${Math.round(r.selfSec)} 秒。`
+    + (r.chatOpen ? '对话页已连接。' : '')
     + (r.images ? `附带的 ${r.images} 张图片只显示在对话页。` : '')
     + (r.replaced !== null ? `替换了还没回答的提问「${r.replaced}」。` : '')
     + (r.dropped.length ? `\n[执行参数] 当前形象的词表里没有这些标记,已略过:${r.dropped.join('、')}。` : ''),
 
   /** `pet_say` with images and an empty script. */
-  imagesShown: (n: number, chatOpen: boolean) => `${n} 张图片已显示在对话页${chatOpen ? '' : ',对话页现在没有打开'}。`,
+  imagesShown: (n: number, chatOpen: boolean) => `${n} 张图片已提交给对话页${chatOpen ? '' : ',对话页现在没有打开'}。`,
   /** fallbackText of an image `pet_say` showed; that event is stored, never delivered. */
   shownImage: (i: number, total: number) => `[对话页上展示的图片 ${i}/${total}]`,
   imagesNotHandles: '[pet_say 没执行] images 要填附件句柄组成的数组。',
@@ -139,10 +139,10 @@ const zh = {
 
   askEmpty: '[pet_ask 没执行] question 是空的。',
   askNoWay: '[pet_ask 没执行] 没有选项,又不允许自己写,没法作答。',
-  askReceipt: (r: AskReceipt) => '已问出。'
+  askReceipt: (r: AskReceipt) => '[sent] 提问已发往桌宠窗口。'
     + (r.replaced !== null ? `替换了还没回答的上一个提问「${r.replaced}」。` : '')
     + (r.cut ? '只显示了前 3 个选项。' : '')
-    + (r.chatOpen ? '对话页开着,问题也显示在那里,两边都能回答。' : '')
+    + (r.chatOpen ? '对话页已连接，也可在那里回答。' : '')
     + '回答到了会以 [answer] 事件送达。',
 
   selfAdjustOff: (tool: string, user: string) => `[${tool} 没执行] ${user}在「习惯」页把「自主配置权限」设成了「禁止」。`,
@@ -192,14 +192,15 @@ const zh = {
   /** `{{pet.self}}` while the person allows no change. */
   selfNone: (user: string) => `${user}在「习惯」页把「自主配置权限」设成了「禁止」,现在这些你都改不了,\`pet_quiet\` 也用不了。`,
   /** `{{pet.chat}}`, when the app has a chat page. */
-  chatPage: (_user: string) => '应用的「对话」页按时间列出这些气泡、对方的话,以及你两句话之间调用过的工具名;对方也能在那里打字、发图片(同样是 `[typed]` 事件,图片接在正文后),回答 `pet_ask`。`pet_say` 带的 `images` 只显示在对话页,头顶气泡不显示。',
+  chatPage: (_user: string) => '桌宠对话页也显示气泡、对话图片和工具名，支持输入文字、发图和回答提问。',
   /** `{{pet.cua}}` while computer use is off on a system that runs it. */
-  cuaOff: (user: string, canOpen: boolean) => `## 电脑操作\n\n电脑操作现在关着:你看不到屏幕,也动不了鼠标和键盘。${user}想让你看屏幕或帮忙操作电脑时,可以提出打开它:在设置窗口「习惯」页的「电脑操作」一节,打开前那里会讲清风险。` +
+  cuaOff: (user: string, canOpen: boolean) => `## 桌宠电脑操作\n\n桌宠的电脑操作通道已关闭。此开关只影响桌宠。${user}可在设置窗口的「习惯」页查看「电脑操作」说明并选择是否开启。` +
     (canOpen ? `${user}同意去打开的话,\`pet_cua_open_settings\` 把设置窗口直接打开到那里。` : ''),
   /** The receipt of `pet_cua_open_settings`. */
-  cuaSettingsOpened: (user: string) => `设置窗口已打开到「电脑操作」,正弹着风险说明;${user}点「打开」之后,下一条消息起你就能用电脑操作的工具。`,
+  cuaSettingsUnavailable: '本次没有打开桌宠电脑操作设置。',
+  cuaSettingsOpened: (user: string) => `已请求打开桌宠电脑操作设置，是否开启由${user}决定。以当前可用的 pet_cua_* 工具为准。`,
   /** `{{pet.reply}}`: the language to talk to the person in, named by the app. */
-  reply: (user: string, language: string) => `对${user}说的话,气泡、提问和选项,都用${language}。`,
+  reply: (_user: string, language: string) => `桌宠气泡、提问和选项的语言偏好为${language}。`,
 };
 
 const en: typeof zh = {
@@ -235,7 +236,7 @@ const en: typeof zh = {
 
   holiday: {
     christmas: '[holiday] Today is Christmas Day.',
-    newYear2027: `[holiday] Today is New Year's Day 2027. If you feel like celebrating together, say happy New Year in the way you two know, or carry on with what you were doing. During this turn you can have fireworks rise behind you that spell out 2027, with the action word ${FIREWORKS_WORD}; they play once.`,
+    newYear2027: `[holiday] Today is New Year's Day 2027. The pet_act fireworks action ${FIREWORKS_WORD} is available once this turn.`,
   },
 
   downAt: (y) => ` (${y} down)`,
@@ -266,18 +267,18 @@ const en: typeof zh = {
     exited: (code) => `The window process exited (exit code ${code})`,
   },
 
-  sayEmpty: '[pet_say not run] The script is empty and there are no images. Do not call it when you have nothing to say.',
+  sayEmpty: '[pet_say not run] The script is empty and there are no images.',
   sayReceipt: (r) => [
     r.waitSec > .5
-      ? `Queued behind about ${Math.round(r.waitSec)} s of earlier lines; this one takes about ${Math.round(r.selfSec)} s.`
-      : `Showing now; this one takes about ${Math.round(r.selfSec)} s.`,
-    r.chatOpen ? 'The chat page is open and shows it too.' : '',
+      ? `[sent] Queued behind about ${Math.round(r.waitSec)} s of earlier lines. This one takes about ${Math.round(r.selfSec)} s.`
+      : `[sent] Sent to the pet window for about ${Math.round(r.selfSec)} s.`,
+    r.chatOpen ? 'The chat page is connected.' : '',
     r.images ? `The ${r.images} image${r.images > 1 ? 's' : ''} with it show only on the chat page.` : '',
     r.replaced !== null ? `Replaced the unanswered question "${r.replaced}".` : '',
   ].filter(Boolean).join(' ')
     + (r.dropped.length ? `\n[arguments] These markers are not in the current figure's vocabulary and were skipped: ${r.dropped.join(', ')}.` : ''),
 
-  imagesShown: (n, chatOpen) => `${n} image${n > 1 ? 's' : ''} shown on the chat page${chatOpen ? '' : ', which is not open right now'}.`,
+  imagesShown: (n, chatOpen) => `${n} image${n > 1 ? 's' : ''} submitted to the chat page${chatOpen ? '' : ', which is not open right now'}.`,
   shownImage: (i, total) => `[image ${i}/${total} shown on the chat page]`,
   imagesNotHandles: '[pet_say not run] images takes an array of attachment handles.',
   tooManyImages: (max) => `[pet_say not run] images takes at most ${max} handles.`,
@@ -287,10 +288,10 @@ const en: typeof zh = {
   askEmpty: '[pet_ask not run] question is empty.',
   askNoWay: '[pet_ask not run] No options and no own answer allowed, so there is no way to answer.',
   askReceipt: (r) => [
-    'Asked.',
+    '[sent] Question sent to the pet window.',
     r.replaced !== null ? `Replaced the previous unanswered question "${r.replaced}".` : '',
     r.cut ? 'Only the first 3 options are shown.' : '',
-    r.chatOpen ? 'The chat page is open and shows the question too; it can be answered in either place.' : '',
+    r.chatOpen ? 'The connected chat page also accepts answers.' : '',
     'The answer will arrive as an [answer] event.',
   ].filter(Boolean).join(' '),
 
@@ -335,11 +336,12 @@ const en: typeof zh = {
     : `Right now these take effect at once: ${direct.join(', ')}; these are first asked of ${user} in a bubble: ${asked.join(', ')}.`),
   selfNone: (user) => `${user} set "Self-adjustment" to "Off" on the Habits page, so right now you can change none of these, and \`pet_quiet\` does not work either.`,
   // the English template puts these right after a sentence, so they start with a space
-  chatPage: (user) => ` The app's Chat page lists these bubbles in time order, with what ${user} said and the names of the tools you called between two lines; ${user} can also type and send images there (they arrive as \`[typed]\` events too, images after the text) and answer \`pet_ask\`. The \`images\` of \`pet_say\` show only on the Chat page, not in the bubble.`,
-  cuaOff: (user, canOpen) => `## Computer use\n\nComputer use is off: you cannot see the screen or use the mouse and keyboard. When ${user} wants you to look at the screen or help operate the computer, you can suggest turning it on: the Computer use section of the Habits page in the settings window, which explains the risks before it turns on.` +
+  chatPage: (_user) => ' The pet chat page also shows bubbles, chat images and tool names. It accepts text, images and answers.',
+  cuaOff: (user, canOpen) => `## Desktop pet computer use\n\nThe pet’s computer access is off. This switch only affects the pet. ${user} can review Computer use on the Habits page of the settings window.` +
     (canOpen ? ` If ${user} agrees to turn it on, \`pet_cua_open_settings\` opens the settings window right there.` : ''),
-  cuaSettingsOpened: (user) => `The settings window is open at Computer use, showing what it risks; once ${user} clicks to turn it on, the computer-use tools are yours from the next message.`,
-  reply: (user, language) => ` Talk to ${user} in ${language}: bubbles, questions and options alike.`,
+  cuaSettingsUnavailable: 'The desktop pet settings were not opened.',
+  cuaSettingsOpened: (user) => `Requested the desktop pet’s computer-use settings. ${user} decides whether to enable access. Check the available pet_cua_* tools.`,
+  reply: (_user, language) => ` Preferred language for pet bubbles, questions and options is ${language}.`,
 };
 
 export type ModelText = typeof zh;

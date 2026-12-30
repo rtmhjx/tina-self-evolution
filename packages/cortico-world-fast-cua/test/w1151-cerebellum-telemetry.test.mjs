@@ -80,6 +80,7 @@ test('W-1151: stuck_repeat_action emits lastTransitionUnchanged=true on H0 -> H1
   const { fetchImpl, requests } = makeMockFetch(['«click!200,200»', '«click!200,200»', '«click!200,200»']);
   const driver = makeHashDriver(['H0-initial-frame', 'H1-stalled-frame', 'H1-stalled-frame']);
   const res = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'idempotent stall after first transition',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('h0h1h1'),
@@ -102,7 +103,7 @@ test('W-1151: stuck_repeat_action emits lastTransitionUnchanged=true on H0 -> H1
 
   // Step 3 prompt should contain BOTH repeatWarning and unchangedFrameNote without blank lines.
   const step3UserText = requests[2].body.messages[1].content[0].text;
-  assert.match(step3UserText, /WARNING: The previous action did not complete the goal\. Do NOT repeat/);
+  assert.match(step3UserText, /Recent actions repeated near/);
   assert.match(step3UserText, /NOTE: Frame did not change after the last action/);
   assert.equal(step3UserText.includes('\n\n'), false);
 });
@@ -111,6 +112,7 @@ test('W-1151: stuck_repeat_action emits sameFrame=true and lastTransitionUnchang
   const { fetchImpl } = makeMockFetch(['«click!200,200»', '«click!200,200»', '«click!200,200»']);
   const driver = makeHashDriver(['H0-static-frame', 'H0-static-frame', 'H0-static-frame']);
   const res = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'fully static stall',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('h0h0h0'),
@@ -132,6 +134,7 @@ test('W-1151: stuck_repeat_action emits sameFrame=false and lastTransitionUnchan
   const distinctMock = makeMockFetch(['«click!200,200»', '«click!200,200»', '«click!200,200»']);
   const distinctDriver = makeHashDriver(['H0-frame', 'H1-frame', 'H2-frame']);
   const distinctRes = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'distinct frame hashes',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('h0h1h2'),
@@ -150,7 +153,7 @@ test('W-1151: stuck_repeat_action emits sameFrame=false and lastTransitionUnchan
 
   // Step 3 changed (H1 -> H2), so unchangedFrameNote must NOT appear while repeatWarning does.
   const step3DistinctText = distinctMock.requests[2].body.messages[1].content[0].text;
-  assert.match(step3DistinctText, /WARNING: The previous action did not complete the goal\. Do NOT repeat/);
+  assert.match(step3DistinctText, /Recent actions repeated near/);
   assert.equal(step3DistinctText.includes('NOTE: Frame did not change'), false);
   assert.equal(step3DistinctText.includes('\n\n'), false);
 
@@ -158,6 +161,7 @@ test('W-1151: stuck_repeat_action emits sameFrame=false and lastTransitionUnchan
   const flipMock = makeMockFetch(['«click!200,200»', '«click!200,200»', '«click!200,200»']);
   const flipDriver = makeHashDriver(['H0-frame', 'H1-frame', 'H0-frame']);
   const flipRes = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'oscillating frame hashes',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('h0h1h0'),
@@ -176,6 +180,7 @@ test('W-1151: missing frame hashes keep sameFrame=true backward-compatible and r
   const { fetchImpl } = makeMockFetch(['«click!200,200»', '«click!200,200»', '«click!200,200»']);
   const driver = makeHashDriver(['', '', '']);
   const res = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'missing sha256 hashes',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('nohash'),
@@ -199,7 +204,7 @@ test('W-1151: buildUserText renders both repeatWarning and unchangedFrameNote cl
     maxSteps: 6,
     recent: ['step1: click!200,200', 'step2: click!200,200'],
   };
-  const repeatWarning = 'WARNING: Do NOT repeat click!200,200.';
+  const repeatWarning = 'Recent actions repeated near click!200,200.';
   const unchangedFrameNote = 'NOTE: Frame did not change after the last action.';
 
   const bothText = buildUserText({ ...baseArgs, repeatWarning, unchangedFrameNote });
@@ -220,11 +225,11 @@ test('W-1151: buildUserText renders both repeatWarning and unchangedFrameNote cl
   assert.equal(unchangedOnlyText.split('\n').some(line => line === ''), false);
 });
 
-test('W-1151: stuck-guard thresholds and visual overlay defaults remain unchanged', () => {
+test('Optional repeat diagnostics have thresholds and fresh configurations have no step budget', () => {
   assert.equal(DEFAULT_REPEAT_CLICK_LIMIT, 3);
   assert.equal(DEFAULT_REPEAT_COORD_TOLERANCE_PX, 12);
   assert.equal(DEFAULT_OSCILLATION_WINDOW, 6);
-  assert.equal(DEFAULT_MAX_STEPS, 6);
+  assert.equal(DEFAULT_MAX_STEPS, 0);
   assert.equal(DEFAULT_GRID_OVERLAY, false);
   assert.equal(DEFAULT_MARK_LAST_ACTION, false);
   assert.equal(DEFAULT_AUTO_ROI_ZOOM, false);

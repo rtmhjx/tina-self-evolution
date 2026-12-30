@@ -1,7 +1,7 @@
 {
   "name": "cortico-self-mem",
-  "version": "3.5.2-tina.0",
-  "description": "面向 AI Agent 的 Git 持久声明式记忆引擎：基于 Node.js 24 内置 SQLite WAL + FTS5、ref_edges 引用图谱、分节 CAS 小账本与常驻 SELF.md 画布演进。",
+  "version": "4.0.0",
+  "description": "Step 4 · 面向 AI Agent 的 Git 持久声明式记忆引擎：基于 Node.js 24 内置 SQLite WAL + FTS5、ref_edges 引用图谱、分节 CAS 小账本与常驻 SELF.md 画布演进。",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "type": "module",
   "main": "./src/index.mjs",
@@ -25,7 +25,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "self-mem": "./bin/self-mem.mjs"
+    "self-mem": "bin/self-mem.mjs"
   },
   "files": [
     "bin",
@@ -33,6 +33,8 @@
     "presets",
     "LICENSE",
     "README.md",
+    "README_zh.md",
+    "CHANGELOG.md",
     "LICENSES"
   ],
   "engines": {
@@ -51,7 +53,9 @@
     "wal",
     "git-backed-memory",
     "mcp",
-    "cortico"
+    "cortico",
+    "step4",
+    "self-evolution"
   ],
   "dependencies": {},
   "scripts": {
@@ -64,11 +68,11 @@
   "author": "rtmhjx (https://github.com/rtmhjx)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
     "directory": "packages/cortico-self-mem"
   },
-  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-self-mem#readme",
   "bugs": {
-    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

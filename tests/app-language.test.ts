@@ -10,6 +10,10 @@ const { LANGUAGES, systemLanguage } = require('../app/i18n/index.cjs') as {
 const system = (preferred: string[], locale = '') => systemLanguage({ getPreferredSystemLanguages: () => preferred, getLocale: () => locale });
 
 describe('the language a new install starts in', () => {
+  it('identifies the CooLink settings entry in every tray language', () => {
+    for (const language of LANGUAGES) expect(require(`../app/i18n/${language}.cjs`).trayCooLink).toContain('CooLink');
+  });
+
   it('lists the languages Cortico lists', () => {
     expect(LANGUAGES).toEqual([...CORTICO_LANGUAGES]);
   });

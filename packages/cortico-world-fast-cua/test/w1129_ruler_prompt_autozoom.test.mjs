@@ -388,12 +388,12 @@ test('W-1129: qualityToFfmpegQscale matches across x11_driver and win_http_drive
 
 test('W-1129: SYSTEM_PROMPT stays exported and buildSystemPrompt dynamically slims while preserving guillemets', () => {
   assert.equal(typeof SYSTEM_PROMPT, 'string');
-  assert.equal(SYSTEM_PROMPT.length, 1172);
+  assert.equal(SYSTEM_PROMPT, buildSystemPrompt());
 
   const pBase = buildSystemPrompt({});
   assert.ok(pBase.includes('«click!x,y»'), 'guillemets must remain in example');
   assert.ok(pBase.length < 400, `expected compact base prompt < 400 chars, got ${pBase.length}`);
-  assert.equal(pBase.includes('path!'), false);
+  assert.equal(pBase.includes('path!'), true);
   assert.equal(pBase.includes('magenta'), false);
   assert.equal(pBase.includes('green->red'), false);
   assert.equal(pBase.includes('ROI zoom:'), false);
@@ -402,25 +402,24 @@ test('W-1129: SYSTEM_PROMPT stays exported and buildSystemPrompt dynamically sli
   const pGrid = buildSystemPrompt({ gridOverlay: true });
   assert.equal(pGrid.split('\n').length, pBase.split('\n').length + 1);
   assert.match(pGrid, /top X.*left Y/i);
-  assert.match(pGrid, /do not snap upward/i);
+  assert.match(pGrid, /frame pixels/i);
   assert.equal(pGrid.includes('ROI zoom:'), false);
 
   const pRoi = buildSystemPrompt({ roiActive: true });
   assert.equal(pRoi.split('\n').length, pBase.split('\n').length + 1);
-  assert.match(pRoi, /never default to frame center/i);
+  assert.match(pRoi, /local to this frame/i);
 
   const pMark = buildSystemPrompt({ markLastAction: true });
   assert.equal(pMark.split('\n').length, pBase.split('\n').length + 1);
   assert.match(pMark, /magenta=click\/move, green->red=drag/);
 
-  const pPath = buildSystemPrompt({ allowPath: true });
-  assert.equal(pPath.split('\n').length, pBase.split('\n').length + 1);
+  const pPath = buildSystemPrompt({ segmentedPath: true });
+  assert.match(pPath, /separate drags/);
   assert.match(pPath, /«path!x1,y1,\.\.\.»/);
-  assert.match(pPath, /2-40 pts/);
 
-  const pAll = buildSystemPrompt({ gridOverlay: true, markLastAction: true, roiActive: true, allowPath: true });
+  const pAll = buildSystemPrompt({ gridOverlay: true, markLastAction: true, roiActive: true, segmentedPath: true });
   assert.ok(pAll.includes('«click!x,y»'));
-  assert.ok(pAll.length < SYSTEM_PROMPT.length);
+  assert.ok(pAll.length < 600);
 
   const uRoiGrid = buildUserText({
     goal: 'click item',
@@ -433,8 +432,8 @@ test('W-1129: SYSTEM_PROMPT stays exported and buildSystemPrompt dynamically sli
     gridOverlay: true,
     gridStepPx: 100,
   });
-  assert.match(uRoiGrid, /Zoomed ROI view.*do not default to frame center/i);
-  assert.match(uRoiGrid, /Coordinate grid overlay is active.*do not snap y upward/i);
+  assert.match(uRoiGrid, /Zoomed ROI view.*local to this zoomed/i);
+  assert.match(uRoiGrid, /Coordinate grid overlay is active.*top\/left/i);
 });
 
 test('W-1129: TOOL_SPECS and describe.json expose autoRoiZoom default false and computeAutoRoiRect clamps to bounds', () => {
@@ -544,8 +543,8 @@ test('W-1129: autoRoiZoom triggers on unchangedFrame, zooms clamped 640x360 with
 
   // Step 2 prompt receives ROI + grid anti-drift instructions
   const step2User = requests[1].body.messages[1].content[0].text;
-  assert.match(step2User, /Zoomed ROI view.*do not default to frame center/i);
-  assert.match(step2User, /Coordinate grid overlay is active.*do not snap y upward/i);
+  assert.match(step2User, /Zoomed ROI view.*local to this zoomed/i);
+  assert.match(step2User, /Coordinate grid overlay is active.*top\/left/i);
   assert.match(step2User, /NOTE: Frame did not change after the last action/);
   const step3User = requests[2].body.messages[1].content[0].text;
   assert.equal(step3User.includes('Zoomed ROI view'), false);

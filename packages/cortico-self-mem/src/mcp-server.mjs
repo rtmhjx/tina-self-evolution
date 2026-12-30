@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { mcpOptions, parseFlags } from './cli-options.mjs';
+import { describeMemoryTools } from './model-text.mjs';
 import { fileURLToPath } from 'node:url';
 import { SelfMem } from './core.mjs';
 import { RemoteSelfMemClient } from './http-server.mjs';
@@ -9,9 +10,9 @@ import { createSelfMemToolkit } from './tools.mjs';
 
 const SERVER_VERSION = (() => {
   try {
-    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '3.5.2-tina.0';
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '4.0.0';
   } catch {
-    return '3.5.2-tina.0';
+    return '4.0.0';
   }
 })();
 
@@ -19,43 +20,27 @@ const SERVER_VERSION = (() => {
 // default; starter context stays opt-in (session_start accepts includeSeed).
 const MCP_SYSTEM_OPTIONS = Object.freeze({ includeLedger: true, includeGuide: true });
 
-function parseArgs(argv) {
-  const envVal = (...names) => names.map((n) => process.env[n]).find((v) => v !== undefined && v !== '') || '';
-  const opts = {
-    dir: envVal('SELF_MEM_DIR', 'CORTICO_SELF_MEM_DIR') || join(homedir(), '.cortico-self-mem'),
-    authorityDir: envVal('SELF_MEM_AUTHORITY_DIR', 'CORTICO_SELF_MEM_AUTHORITY_DIR'),
-    deviceDir: envVal('SELF_MEM_DEVICE_DIR', 'CORTICO_SELF_MEM_DEVICE_DIR'),
-    remoteUrl: envVal('SELF_MEM_URL', 'CORTICO_SELF_MEM_URL'),
-    remoteToken: envVal('SELF_MEM_TOKEN', 'CORTICO_SELF_MEM_TOKEN'),
-    agent: envVal('SELF_MEM_AGENT_ID', 'CORTICO_SELF_MEM_AGENT_ID') || 'mcp-agent',
-    maxChars: Number(envVal('SELF_MEM_MAX_CHARS', 'CORTICO_SELF_MEM_MAX_CHARS') || 16000),
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--dir' && argv[i + 1]) opts.dir = argv[++i];
-    else if (a === '--authority-dir' && argv[i + 1]) opts.authorityDir = argv[++i];
-    else if (a === '--device-dir' && argv[i + 1]) opts.deviceDir = argv[++i];
-    else if (a === '--remote-url' && argv[i + 1]) opts.remoteUrl = argv[++i];
-    else if (a === '--remote-token' && argv[i + 1]) opts.remoteToken = argv[++i];
-    else if (a === '--agent' && argv[i + 1]) opts.agent = argv[++i];
-    else if (a === '--max-chars' && argv[i + 1]) opts.maxChars = Number(argv[++i]);
-  }
-  return opts;
-}
-
-export function startMcpStdioServer(options = {}) {
-  const opts = { ...parseArgs(process.argv.slice(2)), ...options };
+export function startMcpStdioServer(options = {}, flags = new Map()) {
+  const opts = mcpOptions(flags, options);
+  const { agent, dataDir, authorityDir, deviceDir, maxChars, canvasFilename, sharedSourcesDb, ledgerMode } = opts;
   const mem = opts.remoteUrl
     ? new RemoteSelfMemClient({ baseUrl: opts.remoteUrl, token: opts.remoteToken })
     : new SelfMem({
-        ...(opts.authorityDir && opts.deviceDir
-          ? { authorityDir: resolve(opts.authorityDir), deviceDir: resolve(opts.deviceDir) }
-          : { dataDir: resolve(opts.dir) }),
-        defaultBotId: opts.agent,
-        maxSelfChars: opts.maxChars,
+        dataDir, authorityDir, deviceDir, defaultBotId: agent, maxSelfChars: maxChars,
+        canvasFilename, sharedSourcesDb, ledgerMode,
       });
-
-  const toolkit = createSelfMemToolkit(mem, { agentId: opts.agent });
+  const bind = (allowSelfPatch) => createSelfMemToolkit(mem, {
+    agentId: agent, toolSurface: opts.toolSurface, allowSelfPatch, allowCrossLedgerWrite: opts.allowCrossLedgerWrite,
+  });
+  let toolkit = bind(opts.allowSelfPatch);
+  let pendingRemoteProfile = Boolean(opts.remoteUrl);
+  // Keep role-specific text out of the shared store and its per-session snapshot.
+  const systemBlock = async (args) => {
+    const snap = await mem.getSystemBlock(args);
+    if (!args.includeGuide) return snap;
+    const guide = describeMemoryTools(toolkit.declarations, mem.canvasFilename, agent);
+    return { ...snap, text: [guide, snap.text].filter(Boolean).join('\n\n') };
+  };
   let useContentLength = null;
 
   function send(msg) {
@@ -72,9 +57,14 @@ export function startMcpStdioServer(options = {}) {
     const { id, method, params = {} } = req;
 
     try {
+      if (pendingRemoteProfile) {
+        const { capabilities } = await mem.health({ includeCapabilities: true });
+        if (capabilities?.allowSelfPatch === false) toolkit = bind(false);
+        pendingRemoteProfile = false;
+      }
       switch (method) {
         case 'initialize': {
-          const snap = await mem.getSystemBlock({
+          const snap = await systemBlock({
             sessionId: `mcp-${opts.agent}`,
             agentId: opts.agent,
             ...MCP_SYSTEM_OPTIONS,
@@ -94,7 +84,7 @@ export function startMcpStdioServer(options = {}) {
         }
         case 'session_start': {
           const agentId = params.agentId || opts.agent;
-          const snap = await mem.getSystemBlock({
+          const snap = await systemBlock({
             sessionId: params.sessionId || `mcp-${agentId}`,
             sourceSessionId: params.sourceSessionId ?? params.sessionId ?? null,
             channel: params.channel || null,
@@ -126,6 +116,11 @@ export function startMcpStdioServer(options = {}) {
           return;
         case 'tools/call': {
           try {
+            // Compatibility aliases belong to the library API. MCP exposes the
+            // selected declarations exactly, including an explicitly read-only mount.
+            if (!toolkit.declarations.some(({ name }) => name === params.name)) {
+              throw Object.assign(new Error('Tool is not mounted'), { code: 'UNKNOWN_TOOL' });
+            }
             const output = await toolkit.call(params.name, params.arguments || {});
             send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output, null, 2) }], isError: false } });
           } catch (toolErr) {
@@ -133,7 +128,9 @@ export function startMcpStdioServer(options = {}) {
               jsonrpc: '2.0',
               id,
               result: {
-                content: [{ type: 'text', text: JSON.stringify({ error: toolErr.code || 'TOOL_ERROR', message: toolErr.message }, null, 2) }],
+                content: [{ type: 'text', text: JSON.stringify({
+                  error: toolErr.code || 'TOOL_ERROR', message: toolErr.message, currentRevision: toolErr.currentRevision,
+                }, null, 2) }],
                 isError: true,
               },
             });
@@ -148,14 +145,14 @@ export function startMcpStdioServer(options = {}) {
               resources: [{
                 uri: 'selfmem://self/canvas',
                 name: `Declarative Memory Canvas (${mem.canvasFilename || 'SELF.md'})`,
-                description: '跨窗口连续自我画布与近期记忆余光',
+                description: 'Shared memory canvas and recent excerpts',
                 mimeType: 'text/markdown',
               }],
             },
           });
           return;
         case 'resources/read': {
-          const snap = await mem.getSystemBlock({
+          const snap = await systemBlock({
             agentId: opts.agent,
             forceRefresh: true,
             ...MCP_SYSTEM_OPTIONS,
@@ -165,10 +162,10 @@ export function startMcpStdioServer(options = {}) {
           return;
         }
         case 'prompts/list':
-          send({ jsonrpc: '2.0', id, result: { prompts: [{ name: 'self-mem', description: '装入当前《自我与记忆画布》、共用指南与本窗口任务小账本，以及跨窗口近期余光' }] } });
+          send({ jsonrpc: '2.0', id, result: { prompts: [{ name: 'self-mem', description: 'Memory canvas, selected tools, ledger and recent excerpts' }] } });
           return;
         case 'prompts/get': {
-          const snap = await mem.getSystemBlock({
+          const snap = await systemBlock({
             agentId: opts.agent,
             forceRefresh: true,
             ...MCP_SYSTEM_OPTIONS,
@@ -231,7 +228,7 @@ export function startMcpStdioServer(options = {}) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  return { mem, toolkit };
+  return { mem, get toolkit() { return toolkit; } };
 }
 
 const isMain = (() => {
@@ -242,4 +239,4 @@ const isMain = (() => {
     return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
   }
 })();
-if (isMain) startMcpStdioServer();
+if (isMain) startMcpStdioServer({}, parseFlags(process.argv.slice(2)).flags);

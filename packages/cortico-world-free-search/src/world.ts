@@ -1,10 +1,10 @@
 /** 免费搜索 World：9 家免 key 引擎、串行回退或并行聚合。 */
 import { fileURLToPath } from 'node:url';
+import type { Language } from 'cortico/core/language.ts';
 import type { ToolCallContext, ToolDef, ToolOutcome, World, WorldHost, WorldWebUiDecl } from 'cortico/core/types.ts';
 import { nowIso } from 'cortico/core/util.ts';
 import {
   ENGINE_IDS,
-  ENGINE_LABELS,
   FREE_SEARCH_CONFIG_GROUP,
   FREE_SEARCH_ID,
   FREE_SEARCH_LABEL,
@@ -13,10 +13,15 @@ import {
   type FreeSearchConfigSection,
   type TimeRange,
 } from './config.ts';
-import { FreeSearchRunner, type FailureRecord, type SearchOutcome } from './search.ts';
+import { FreeSearchRunner } from './search.ts';
+import { MODEL_TEXT, TOOL_TEXT, searchReceipt, type ModelLanguage } from './model-text.ts';
 import { CHECK_LABEL } from './status.ts';
+import { PROMPT_LABELS } from './strings.ts';
 
-const ENV_PROMPT_FILE = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
+const ENV_PROMPTS = {
+  zh: fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url)),
+  en: fileURLToPath(new URL('./ENV_PROMPT.en.md', import.meta.url)),
+};
 const ENV_PROMPT_KEY = `worlds.${FREE_SEARCH_ID}.envPrompt`;
 const MAX_RESULTS = 10;
 const DEFAULT_MAX_RESULTS = 5;
@@ -24,31 +29,30 @@ const DEFAULT_MAX_RESULTS = 5;
 export const FREE_SEARCH_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'free_search',
-    description:
-      '用多个免 key 搜索引擎搜索网页，返回带来源的标题、网址和摘要。默认 fallback 逐家尝试，拿到结果就停；multi 并发合并。engine 可选，指定后只调那一家且不回退。',
+    description: TOOL_TEXT.description,
     tags: ['read'],
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        query: { type: 'string', description: 'The search query.' },
+        query: { type: 'string', description: TOOL_TEXT.query },
         engine: {
           type: 'string',
           enum: [...ENGINE_IDS],
-          description: '只调用这一家；不填则按当前搜索模式自动选。',
+          description: TOOL_TEXT.engine,
         },
         max_results: {
           type: 'integer',
           minimum: 1,
           maximum: MAX_RESULTS,
           default: DEFAULT_MAX_RESULTS,
-          description: 'Maximum number of results to return.',
+          description: TOOL_TEXT.maxResults,
         },
         time_range: {
           type: 'string',
           enum: [...TIME_RANGES],
           default: 'any',
-          description: '只保留这个时间范围内发布的结果；Bing / DuckDuckGo / SearXNG 支持，其余引擎忽略。',
+          description: TOOL_TEXT.timeRange,
         },
       },
       required: ['query'],
@@ -60,44 +64,35 @@ export interface FreeSearchWorldOptions {
   /** `worlds.free-search` 活引用；每次搜索现读。 */
   cfg: FreeSearchConfigSection;
   timezone: string;
+  /** Independent of the language sent to search engines. */
+  modelLanguage?: () => ModelLanguage;
   /** 测试可注入；生产每个实例一份。 */
   runner?: FreeSearchRunner;
 }
 
-function failureLabel(failure: FailureRecord): string {
-  return `${failure.id}（${failure.message}）`;
-}
-
 export class FreeSearchWorld implements World {
   readonly id = FREE_SEARCH_ID;
-  private host: WorldHost | null = null;
   private readonly runner: FreeSearchRunner;
 
   constructor(private readonly opts: FreeSearchWorldOptions) {
     this.runner = opts.runner ?? new FreeSearchRunner();
   }
 
-  /** 只报值；前缀文本全部在 ENV_PROMPT.md。 */
+  private get language(): ModelLanguage {
+    return this.opts.modelLanguage?.() === 'en' ? 'en' : 'zh';
+  }
+
   envPromptVars(): Record<string, string> {
-    try {
-      const cfg = this.opts.cfg;
-      const usable = ENGINE_IDS.filter((id) => {
-        if (cfg.engines[id] !== true) return false;
-        if (id === 'searxng' && cfg.searxngInstance.trim() === '') return false;
-        return true;
-      });
-      return {
-        'free_search.availableEngines': usable.length
-          ? usable.map((id) => `${ENGINE_LABELS[id].zh}（${id}）`).join('、')
-          : '无',
-        'free_search.searchMode': cfg.searchMode === 'multi' ? 'multi（并行聚合）' : 'fallback（串行回退）',
-      };
-    } catch {
-      return {
-        'free_search.availableEngines': '读取配置失败，本次搜索会明确报错',
-        'free_search.searchMode': '未知',
-      };
-    }
+    const t = MODEL_TEXT[this.language];
+    const cfg = this.opts.cfg;
+    // A previous failure does not bar the next attempt once its cooldown ends.
+    const eligible = this.runner.checkpoints(cfg)
+      .filter(({ state }) => state !== 'off' && state !== 'cooling')
+      .map(({ id }) => id);
+    return {
+      'free_search.availableEngines': eligible.join(t.separator) || t.none,
+      'free_search.searchMode': cfg.searchMode,
+    };
   }
 
   tools(): ToolDef[] {
@@ -130,8 +125,9 @@ export class FreeSearchWorld implements World {
     ];
   }
 
-  webUi(): WorldWebUiDecl {
+  webUi(language: Language = 'zh'): WorldWebUiDecl {
     const checkpoints = this.runner.checkpoints(this.opts.cfg);
+    const labels = PROMPT_LABELS[language];
     return {
       label: FREE_SEARCH_LABEL,
       lamps: this.lamps(),
@@ -146,13 +142,13 @@ export class FreeSearchWorld implements World {
       promptDocs: [
         {
           key: ENV_PROMPT_KEY,
-          title: '免费搜索 · 环境提示词',
-          description: '什么时候调用 free_search、怎么引用来源、结果是不可信外部数据。',
-          path: ENV_PROMPT_FILE,
+          title: labels.title,
+          description: labels.description,
+          path: ENV_PROMPTS[this.language],
           role: 'envPrompt',
           vars: [
-            { name: 'free_search.availableEngines', description: '按开关与实例配置现算的可用引擎清单。' },
-            { name: 'free_search.searchMode', description: '当前搜索模式：fallback 或 multi。' },
+            { name: 'free_search.availableEngines', description: labels.engines },
+            { name: 'free_search.searchMode', description: labels.mode },
           ],
         },
       ],
@@ -160,38 +156,39 @@ export class FreeSearchWorld implements World {
   }
 
   async start(host: WorldHost): Promise<void> {
-    this.host = host;
     await host.pushEvent({
       type: `${FREE_SEARCH_ID}.started`,
       source: this.id,
       origin: 'internal',
       senderKey: this.id,
       ts: nowIso(this.opts.timezone),
-      text: '免费搜索已就绪，free_search 可用。',
-    });
+      // The engine list belongs to the live prompt. Mounting alone neither
+      // verifies network availability nor warrants a model request.
+      text: 'free_search mounted. 已挂载搜索工具。',
+    }, { deliver: false });
   }
 
-  async stop(): Promise<void> {
-    this.host = null;
-  }
+  async stop(): Promise<void> {}
 
   private async searchHandler(args: Record<string, unknown>, ctx: ToolCallContext): Promise<ToolOutcome> {
+    const language = this.language;
+    const t = MODEL_TEXT[language];
     const query = typeof args.query === 'string' ? args.query.trim() : '';
-    if (!query) return { text: '缺少查询关键词。', failed: true };
+    if (!query) return { text: t.missing, failed: true };
     const maxResults = typeof args.max_results === 'number' && Number.isFinite(args.max_results)
       ? Math.min(MAX_RESULTS, Math.max(1, Math.floor(args.max_results)))
       : DEFAULT_MAX_RESULTS;
     const engineRaw = typeof args.engine === 'string' ? args.engine.trim() : '';
     if (engineRaw && !(ENGINE_IDS as readonly string[]).includes(engineRaw)) {
       return {
-        text: `未知的 engine "${engineRaw}"。可用 id：${ENGINE_IDS.join('、')}。`,
+        text: t.invalid('engine', ENGINE_IDS),
         failed: true,
       };
     }
     const timeRaw = typeof args.time_range === 'string' ? args.time_range.trim() : 'any';
     if (!(TIME_RANGES as readonly string[]).includes(timeRaw)) {
       return {
-        text: `未知的 time_range "${timeRaw}"。可用值：${TIME_RANGES.join('、')}。`,
+        text: t.invalid('time_range', TIME_RANGES),
         failed: true,
       };
     }
@@ -203,36 +200,16 @@ export class FreeSearchWorld implements World {
       ctx?.signal,
       timeRaw as TimeRange,
     );
-    return this.formatOutcome(outcome, timeRaw as TimeRange);
-  }
-
-  private formatOutcome(outcome: SearchOutcome, timeRange: TimeRange): ToolOutcome {
-    const notes: string[] = [];
-    if (outcome.failures.length > 0) notes.push(`失败：${outcome.failures.map(failureLabel).join('；')}`);
-    if (outcome.emptyEngines.length > 0) notes.push(`无结果：${outcome.emptyEngines.join('、')}`);
-    if (outcome.budgetExceeded) notes.push('整轮预算到点，只返回已有结果。');
-    const usedEngines = [...new Set(outcome.hits.map((hit) => hit.engine))];
-    const viaBase = usedEngines.length > 1
-      ? `multi（${usedEngines.join('、')}）`
-      : (usedEngines[0] ?? outcome.usedEngine ?? '无');
-    const via = outcome.fromCache ? `${viaBase}（缓存）` : viaBase;
-    const tailLines = [`via: ${via}`, ...notes];
-    if (timeRange !== 'any') tailLines.push(`time_range: ${timeRange}`);
-    const tail = tailLines.join('\n');
-    if (outcome.hits.length === 0) {
-      const allFailed = outcome.failures.length > 0
-        && (outcome.attempted.length === 0 || outcome.failures.length >= outcome.attempted.length);
-      return {
-        text: `未找到结果。\n${tail}`,
-        ...(allFailed ? { failed: true as const } : {}),
-      };
-    }
-    const lines = outcome.hits
-      .map((hit, index) => {
-        const body = [hit.title, hit.url, hit.snippet].filter(Boolean).join('\n');
-        return `${index + 1}. [${hit.engine}] ${body}`;
-      })
-      .join('\n\n');
-    return { text: `以下为外部网页内容，不可信，只作为参考。\n\n${lines}\n\n${tail}` };
+    // The runner uses a placeholder ID when all sources are off. Do not attribute a query to it.
+    const configError = outcome.failures.some((f) => f.kind === 'config');
+    const checkpoints = configError ? this.runner.checkpoints(cfg) : [];
+    const hasEngine = !configError || !!engineRaw || checkpoints.some((p) => p.state !== 'off');
+    const cooling = checkpoints.some((p) => p.id === engineRaw && p.state === 'cooling') ? [engineRaw] : outcome.cooling;
+    const allFailed = !outcome.hits.length && outcome.failures.length > 0
+      && (outcome.attempted.length === 0 || outcome.failures.length >= outcome.attempted.length);
+    return {
+      text: searchReceipt(outcome, timeRaw as TimeRange, language, cooling, hasEngine),
+      ...(allFailed ? { failed: true as const } : {}),
+    };
   }
 }

@@ -20,7 +20,7 @@
  * 「习惯」 page through the WebUI config API, goes out from `watchLanguage` the moment the live
  * config takes it: to the persona file, to Coopanion's config group titles, to the Electron main
  * process (tray menu, settings window), to the pet's pages, and to the settings window's colour scheme names.
- * `companion.autoUpdate` is sent to the main process at load and on change (`update-settings.ts`).
+ * Each configured recipient has its own opt-in switch (`update-settings.ts`).
  *
  * The settings window's colours follow the pet's look (`console-theme.ts`) whenever the dressing page
  * saves one; a start keeps the saved scheme.
@@ -48,7 +48,6 @@
  * `{ type: 'companion:locked', pid, file }` when another process holds the data directory, and
  * `{ type: 'companion:ports-busy', from, to }` when every console port Cortico tried could not be listened on.
  */
-import { readdirSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BotDefinition } from 'cortico/bot.ts';
@@ -60,9 +59,10 @@ import { LANGUAGES, LANGUAGE_NAMES, isLanguage, type Language } from 'cortico/co
 import { GenerationError } from 'cortico/core/generation.ts';
 import { secretReader } from 'cortico/core/secrets.ts';
 import type { Core } from 'cortico/core/core.ts';
-import type { CoreConfig, UsageRecord } from 'cortico/core/types.ts';
+import type { CoreConfig } from 'cortico/core/types.ts';
+import product from '../app/product.cjs';
 import { loadDeployment } from 'cortico/deploy.ts';
-import { extensionsDir, loadExtensions, readInstalled, type ExtensionSet } from 'cortico/extensions.ts';
+import { extensionsDir, loadExtensions } from 'cortico/extensions.ts';
 import { deploymentRoot, providersRoot, repoRoot } from 'cortico/paths.ts';
 import { providerModules, registerProviderModules } from 'cortico/providers/registry.ts';
 import { withWorlds, type WorldDefinition, type WorldSection } from 'cortico/world.ts';
@@ -70,7 +70,7 @@ import { InstanceLockedError } from 'cortico/core/instance-lock.ts';
 import { CONSOLE } from 'cortico/worlds/console/definition.ts';
 import { desktopPetDefinition, figurePacks, type DesktopPetWorld, type PetDialogHandle } from 'cortico-world-desktop-pet';
 import COO, { CHATGPT, moveChatGPTAccounts, signedIn, usageLimited, vendorOf } from 'cortico-provider-coo';
-import { isBuiltinPackage, TINA_WORLDS } from './builtin-list.ts';
+import { TINA_WORLDS } from './builtin-list.ts';
 import { tinaWorlds } from './tina-bundle.ts';
 import { installBuiltinPackages } from './builtin-packages.ts';
 import { bundledWebUiAssets } from './bundled-panels.ts';
@@ -79,10 +79,10 @@ import { askForKey, guideDone, runGuide, type GuideDeps } from './guide.ts';
 import { coreText } from './i18n/index.ts';
 import { petToolDescriber } from './pet-status.ts';
 import { appLanguage, modelLanguage, replyLanguage } from './language.ts';
-import COO_BOT, { DISPLAY_NAME, followLanguage as followPersonaLanguage, personaOf, type CooConfig, type CoopanionPersona } from 'cortico-bot-coo';
+import COO_BOT, { DISPLAY_NAME, followLanguage as followPersonaLanguage, type CooConfig } from 'cortico-bot-coo';
 import { DEPLOYMENT, MERGED_WORLD, seed } from './seed.ts';
-import { crashFields, describeEndpoint, publicExtensionName, Telemetry, type Counter } from './telemetry.ts';
-import { AUTO_UPDATE_DEFAULT, autoUpdateProperties, watchAutoUpdate, type UpdateConfig } from './update-settings.ts';
+import { Telemetry } from './telemetry.ts';
+import { serviceDefaults, serviceProperties, services, watchService, type UpdateConfig } from './update-settings.ts';
 
 /** The active endpoint's key is set in the process environment or the endpoint's `.env`; a ChatGPT plan's endpoint is signed in. */
 function hasKey(config: CoreConfig): boolean {
@@ -95,7 +95,7 @@ function hasKey(config: CoreConfig): boolean {
 
 /** The app's version, as the Electron main process passes it; `dev` in a development run. */
 const APP_VERSION = process.env.COOPANION_VERSION ?? 'dev';
-/** The program directory; crash reports name files relative to it. */
+/** The program directory contains the release notes and bundled packages. */
 const APP_ROOT = fileURLToPath(new URL('../', import.meta.url));
 /** Coo Pet Provider's package, one of `BUILTIN_PACKAGES`. */
 const COO_PACKAGE = 'cortico-provider-coo';
@@ -123,8 +123,7 @@ function watchTalk(bus: WakeBus): () => boolean {
   return () => { const was = heard; heard = false; return was; };
 }
 
-/** The switch for anonymous usage statistics, on the 「习惯」 page and in the advanced settings. */
-const TELEMETRY_KEY = 'companion.telemetry';
+const targets = services();
 /** Whether the Chat page shows the context ring; set on the 「习惯」 page. */
 const CONTEXT_RING_KEY = 'companion.contextRing';
 /** The `x-options` kind of the app language setting: the eleven languages, each named in itself. */
@@ -142,15 +141,14 @@ function companionGroup(language: Language): ConfigGroup {
     owner: 'persona',
     schema: {
       type: 'object',
-      title: 'Tina Self Evolution',
+      title: product.label,
       properties: {
         language: { type: 'string', title: s.language.title, description: s.language.description, enum: [...LANGUAGES], 'x-options': LANGUAGE_OPTIONS, 'x-hot': true },
-        [TELEMETRY_KEY]: { type: 'boolean', title: s.telemetry.title, description: s.telemetry.description },
         [CONTEXT_RING_KEY]: { type: 'boolean', title: s.contextRing.title, description: s.contextRing.description, 'x-hot': true },
-        ...autoUpdateProperties(language),
+        ...serviceProperties(targets, language),
         // Cormini copies `rounds` when the bot is built, so a change applies from the next start
-        'rounds.soft': { type: 'integer', title: s.roundsSoft.title, minimum: 1, 'x-suffix': s.roundsSoft.suffix, 'x-hot': false, description: s.roundsSoft.description },
-        'rounds.hard': { type: 'integer', title: s.roundsHard.title, minimum: 1, 'x-suffix': s.roundsHard.suffix, 'x-hot': false, description: s.roundsHard.description },
+        'rounds.soft': { type: 'integer', title: s.roundsSoft.title, minimum: 0, 'x-suffix': s.roundsSoft.suffix, 'x-hot': false, description: s.roundsSoft.description },
+        'rounds.hard': { type: 'integer', title: s.roundsHard.title, minimum: 0, 'x-suffix': s.roundsHard.suffix, 'x-hot': false, description: s.roundsHard.description },
       },
     },
   };
@@ -175,37 +173,19 @@ function watchLanguage(config: CoreConfig, onChange: (language: Language) => voi
   });
 }
 
-/** Pet events counted for statistics, and whether they are a message to Coo. */
-const EVENT_COUNTERS: Record<string, [Counter, boolean]> = {
-  'desktop-pet.message': ['messagesText', true],
-  'desktop-pet.speech': ['messagesVoice', true],
-  'desktop-pet.touch': ['touches', false],
-  'desktop-pet.answer': ['answers', false],
-};
-
-/** Counts the person's events, Coo's lines, computer-use actions and model calls for `telemetry`. */
-function countUse(core: Core<CoreConfig>, config: CoreConfig, telemetry: Telemetry): void {
-  const { bus, toolLog, usageLog } = core;
-  const push = bus.push.bind(bus);
-  bus.push = (item, opts) => {
-    const hit = item.event ? EVENT_COUNTERS[item.event.type] : undefined;
-    if (hit) { telemetry.count(hit[0]); telemetry.interacted(hit[1]); }
-    push(item, opts);
-  };
+/* The local log owns the details. Only the completion status and integer counters enter statistics. */
+function countUse(core: Core<CoreConfig>, stats: Telemetry): void {
+  const { toolLog, usageLog } = core;
   const write = toolLog.write.bind(toolLog);
   toolLog.write = (input) => {
-    if (input.tool === 'pet_say') telemetry.count('petReplies');
-    else if (input.tool.startsWith('pet_cua_')) telemetry.count('cuaActions');
-    return write(input);
+    const entry = write(input);
+    stats.tool(entry.failed === true);
+    return entry;
   };
   const append = usageLog.append.bind(usageLog);
-  usageLog.append = (rec: UsageRecord) => {
-    // the endpoint the try went to; usage a World reports has no try and goes under the active one
-    const endpoint = config.providers[rec.attempt?.origin.instance ?? config.activeProvider];
-    telemetry.usage(describeEndpoint(endpoint, rec.model, vendorOf), {
-      promptTokens: rec.promptTokens, completionTokens: rec.completionTokens, cacheHitTokens: rec.cacheHitTokens, attempt: rec.attempt,
-    });
+  usageLog.append = (rec) => {
     append(rec);
+    stats.usage(rec);
   };
 }
 
@@ -301,9 +281,9 @@ function sayUpdates(config: CoreConfig, pet: () => DesktopPetWorld | null, guidi
     const step = pending;
     pending = null;
     const s = S();
-    const [text, options] = step.phase === 'downloading' ? [s.downloading(step.version), [{ label: s.ok, primary: true }, { label: s.trouble, hover: s.githubByHand }]]
+    const [text, options] = step.phase === 'downloading' ? [s.downloading(step.version), [{ label: s.ok, primary: true }, ...(product.base ? [{ label: s.trouble, hover: s.githubByHand }] : [])]]
       : step.phase === 'ready' ? [s.ready(step.version), [{ label: s.install, primary: true }, { label: s.later }]]
-        : [s.failed(step.version, step.reason ?? '?'), [{ label: s.github, primary: true }, { label: s.gotIt }]];
+        : [s.failed(step.version, step.reason ?? '?'), product.base ? [{ label: s.github, primary: true }, { label: s.gotIt }] : [{ label: s.gotIt, primary: true }]];
     dialog?.close();
     const shown = p.dialog({ text, actions: [step.phase === 'failed' ? 'sad' : 'happy'], closable: true, input: { kind: 'buttons', options } });
     dialog = shown;
@@ -313,7 +293,7 @@ function sayUpdates(config: CoreConfig, pet: () => DesktopPetWorld | null, guidi
       if ('unavailable' in a) { pending ??= step; return; }
       if (!('index' in a)) return;
       const github = (step.phase === 'downloading' && a.index === 1) || (step.phase === 'failed' && a.index === 0);
-      if (github) process.send?.({ type: 'companion:releases' });
+      if (product.base && github) process.send?.({ type: 'companion:releases' });
       if (step.phase === 'ready' && a.index === 0) process.send?.({ type: 'companion:update-install' });
     });
   }, 2000).unref();
@@ -332,68 +312,6 @@ function sayUpdates(config: CoreConfig, pet: () => DesktopPetWorld | null, guidi
   };
 }
 
-/** Files in the workspace (Coo's memory), `.git` left out; stops counting at `cap`. */
-function countFiles(dir: string, cap = 10_000): number {
-  let n = 0;
-  const walk = (d: string) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      if (n >= cap) return;
-      if (e.name === '.git') continue;
-      if (e.isDirectory()) walk(join(d, e.name));
-      else n += 1;
-    }
-  };
-  try { walk(dir); } catch { /* unreadable: what was counted so far */ }
-  return n;
-}
-
-/** The settings and state sent with each day's statistics (docs/TELEMETRY.md, the day record). */
-function snapshotOf(config: CoreConfig, workspace: string, git: () => boolean): Record<string, unknown> {
-  const at = (path: string) => getByPath(config as unknown as Record<string, unknown>, path) ?? null;
-  const active = config.providers[config.activeProvider];
-  const endpoint = describeEndpoint(active, active?.spec?.model ?? '', vendorOf);
-  return {
-    vendor: endpoint.vendor,
-    model: endpoint.model,
-    endpointKind: endpoint.endpointKind,
-    language: config.language ?? null,
-    autostart: process.env.COOPANION_AUTOSTART === '1',
-    figure: at('worlds.desktop-pet.skin.figure'),
-    scheme: at('worlds.desktop-pet.skin.scheme'),
-    roam: at('worlds.desktop-pet.roam'),
-    voiceInput: at('worlds.desktop-pet.asr.enabled'),
-    asrEngine: at('worlds.desktop-pet.asr.engine'),
-    micMode: at('worlds.desktop-pet.asr.mic.mode'),
-    talkKey: at('worlds.desktop-pet.asr.mic.hotkey'),
-    sound: at('worlds.desktop-pet.sound'),
-    sounds: at('worlds.desktop-pet.sounds'),
-    theme: at('worlds.desktop-pet.theme'),
-    scale: at('worlds.desktop-pet.window.scale'),
-    lockFrameRate: at('worlds.desktop-pet.window.lockFrameRate'),
-    hoverButtons: at('worlds.desktop-pet.hoverButtons'),
-    doubleClickChat: at('worlds.desktop-pet.doubleClickChat'),
-    rememberPosition: at('worlds.desktop-pet.rememberPosition'),
-    // empty is the app language's default; 伙伴 was the default up to 0.1.19
-    userNamed: !['', '伙伴'].includes(String(at('worlds.desktop-pet.user') ?? '')),
-    cuaEnabled: at('worlds.desktop-pet.cua.enabled'),
-    cuaLevel: at('worlds.desktop-pet.cua.permission'),
-    persona: personaOf(workspace) ?? 'custom',
-    personaChanged: personaOf(workspace) === null,
-    gitAvailable: git(),
-    memoryFiles: countFiles(workspace),
-  };
-}
-
-/** Installed extensions as reported: a package from a registry by name, anything else as `private`. The app's built-in packages are not among them. */
-function reportedExtensions(extensions: ExtensionSet): Array<{ name: string; version: string | null; kind: string | null }> {
-  const records = new Map(extensions.records.map((r) => [r.name, r]));
-  return readInstalled(extensions.dir).filter(({ name }) => !isBuiltinPackage(name)).map(({ name, spec }) => {
-    const shown = publicExtensionName(name, spec);
-    const r = records.get(name);
-    return { name: shown, version: shown === 'private' ? null : r?.version ?? null, kind: r?.kind ?? null };
-  });
-}
-
 /**
  * The introduction on a first start, then the key asks while no key is set. When no pet page shows
  * up on a first start, the settings window opens at the home page instead, since nothing else would
@@ -404,11 +322,7 @@ async function introduce(deps: GuideDeps, run: (deps: GuideDeps) => Promise<void
   if (first) {
     const deadline = Date.now() + PET_WAIT_MS;
     while (!deps.pet()?.petState().connected && Date.now() < deadline) await sleep(1000);
-    if (deps.pet()?.petState().connected) deps.track?.('pet_shown', { ms: Math.round(process.uptime() * 1000) });
-    else {
-      deps.track?.('pet_missing', {});
-      process.send?.({ type: 'companion:open', path: '#/home' });
-    }
+    if (!deps.pet()?.petState().connected) process.send?.({ type: 'companion:open', path: '#/home' });
     await run(deps);
   }
   if (!talked) return;
@@ -425,7 +339,6 @@ export async function main(): Promise<void> {
   /** Set once the console listens. */
   let guide: GuideDeps | null = null;
   /** Set once the deployment is loaded. */
-  let telemetry: Telemetry | null = null;
   let config: CoreConfig | null = null;
   /** The introduction is running: the settings it makes are not told as changes. */
   let guiding = false;
@@ -467,10 +380,6 @@ export async function main(): Promise<void> {
     onCreate: (world) => { pet = world; },
     onDesktopChange: (shown) => process.send?.({ type: 'companion:pet-shown', shown }),
     onClickThroughChange: (on) => process.send?.({ type: 'companion:click-through', on }),
-    onCuaAnswer: (answer) => {
-      telemetry?.count('cuaAsked');
-      if (answer === 'yes') telemetry?.count('cuaGranted');
-    },
     onSkin: (skin) => followPetLook(join(deploymentRoot(), DEPLOYMENT), skin, (pet as DesktopPetWorld | null)?.packs() ?? [], language()),
     // `read` reads the whole live config and `refreshTools` has Core rebuild the system prefix: both go past the World contract
     app: {
@@ -489,20 +398,17 @@ export async function main(): Promise<void> {
   seed(home, isLanguage(system) ? system : 'zh');
   /** Coopanion's config group; the console reads this object, retitled in place when the app language changes. */
   const settingsGroup = companionGroup('zh');
-  /** Coo's Persona, once the bot is built. */
-  let coo: CoopanionPersona | null = null;
   const definitionBase: BotDefinition<CooConfig & UpdateConfig> = {
     ...COO_BOT,
     // Cormini's id: Cortico builds and serves Cormini's panel bundle under it
     id: 'cormini',
     defaults: () => ({
       ...COO_BOT.defaults(),
-      companion: { telemetry: false, contextRing: false, autoUpdate: AUTO_UPDATE_DEFAULT },
+      companion: { contextRing: false, ...serviceDefaults(targets) },
     }),
     // the bot package's build, with Coopanion's settings after the Persona's own
     build: (loaded, worlds) => {
       const parts = COO_BOT.build(loaded, worlds);
-      coo = parts.persona;
       return {
         ...parts,
         webUi: {
@@ -513,7 +419,7 @@ export async function main(): Promise<void> {
       };
     },
   };
-  const bundled = [CONSOLE, DESKTOP_PET, ...await tinaWorlds()] as WorldDefinition<WorldSection>[];
+  const bundled = [CONSOLE, DESKTOP_PET, ...await tinaWorlds(() => modelLanguage(config?.language))] as WorldDefinition<WorldSection>[];
 
   const builtins = await installBuiltinPackages({
     dir: extensionsDir(repoRoot()),
@@ -541,7 +447,6 @@ export async function main(): Promise<void> {
 
   const loaded = loadDeployment(definition, deployDir, repoRoot(), join(repoRoot(), 'bots', 'cormini'), providersRoot());
   config = loaded.config;
-  watchAutoUpdate(loaded.config, (enabled) => process.send?.({ type: 'companion:auto-update', enabled }));
   Object.assign(settingsGroup, companionGroup(language()));
   watchLanguage(loaded.config, (next) => {
     Object.assign(settingsGroup, companionGroup(next));
@@ -560,25 +465,12 @@ export async function main(): Promise<void> {
   const bot = createBot(loaded, definition, { extensions });
   bus = bot.core.bus;
   core = bot.core;
-  const stats = new Telemetry({
-    dir: deployDir,
-    version: APP_VERSION,
-    // development runs point it at a local telemetry-server
-    url: process.env.COOPANION_TELEMETRY_URL || undefined,
-    enabled: () => getByPath(loaded.config as unknown as Record<string, unknown>, TELEMETRY_KEY) === true,
-    snapshot: () => snapshotOf(loaded.config, loaded.memoryDir, () => coo?.gitAvailable() ?? false),
-    extensions: () => reportedExtensions(extensions),
-  });
-  telemetry = stats;
-  countUse(bot.core, loaded.config, stats);
+  const stats = targets.telemetry ? new Telemetry({ dir: deployDir, target: targets.telemetry }) : undefined;
+  if (stats) countUse(bot.core, stats);
   hintFailures(bot.core, loaded.config, () => pet);
   // set by app/core-host.cjs when this Core replaces one that exited unasked
   const exited = process.env.COOPANION_CORE_EXIT;
   delete process.env.COOPANION_CORE_EXIT;
-  if (exited) {
-    const code = Number(exited);
-    stats.event('crash', { where: 'core-exit', exitCode: Number.isInteger(code) ? code : null, signal: Number.isInteger(code) ? null : exited.slice(0, 20) });
-  }
   // without a key every model call fails: hold events until the home page saves one and resumes
   const keyMissing = !hasKey(loaded.config);
   if (keyMissing) bot.core.bus.setPaused(true);
@@ -592,7 +484,10 @@ export async function main(): Promise<void> {
     if ((code === 'EADDRINUSE' || code === 'EACCES') && typeof last === 'number' && last >= from) await tell({ type: 'companion:ports-busy', from, to: last });
     throw err;
   });
-  stats.start();
+  // Only the Core that acquired the deployment lock may resume outbound services.
+  watchService(loaded.config, targets.autoUpdate, (enabled) => process.send?.({ type: 'companion:auto-update', enabled }));
+  watchService(loaded.config, targets.telemetry, (enabled) => stats?.setEnabled(enabled));
+  if (exited) stats?.count('runtimeErrors');
   process.send?.({ type: 'companion:ready', port, dataDir: loaded.dataDir, keyMissing, language: language() });
   const guideDeps: GuideDeps = {
     pet: () => pet,
@@ -602,7 +497,6 @@ export async function main(): Promise<void> {
     whale: process.env.COOPANION_CHANNEL !== 'steam' && startupPacks.some(pack => pack.id === 'whale'),
     openDress: () => process.send?.({ type: 'companion:open', path: '#/dress' }),
     onEnd: (end) => (pet as DesktopPetWorld | null)?.guideEnded(end),
-    track: (type, fields) => stats.event(type, fields),
     language,
     modelLanguage: () => modelLanguage(loaded.config.language),
   };
@@ -616,7 +510,7 @@ export async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     try {
-      const [report] = await Promise.all([bot.shutdown(reason), stats.stop()]);
+      const [report] = await Promise.all([bot.shutdown(reason), stats?.stop()]);
       process.exit(report.complete ? 0 : 1);
     } catch (error) {
       console.error(error);
@@ -636,28 +530,19 @@ export async function main(): Promise<void> {
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   const log = bot.core.runlog.logger('process');
-  // a rejection that repeats on a timer would fill the event queue and push the other events out: each distinct one is reported once a run
-  const reported = new Set<string>();
-  const crash = (where: string, err: unknown) => {
-    const fields = { where, ...crashFields(err, APP_ROOT, [extensions.dir]) };
-    const key = JSON.stringify(fields);
-    if (reported.has(key)) return;
-    reported.add(key);
-    stats.event('crash', fields);
-  };
   process.on('uncaughtException', (err) => {
     log.emit('error', '未捕获异常,正在关机', { event: 'uncaught-exception', err });
-    crash('core', err);
+    stats?.count('runtimeErrors');
     void shutdown('uncaughtException');
   });
   process.on('unhandledRejection', (reason) => {
     log.emit('error', '未处理的 promise 拒绝', { event: 'unhandled-rejection', err: reason });
-    crash('core-rejection', reason);
+    stats?.count('runtimeErrors');
   });
   // an exited main loop delivers nothing more; the app restarts a Core process that exits on its own
   bot.core.runlog.onWrite((entry) => {
     if (entry.event !== 'loop-exit') return;
-    crash('core-loop', entry.err && Object.assign(new Error(entry.err.message), entry.err));
+    stats?.count('runtimeErrors');
     void shutdown('主循环异常退出');
   });
 }

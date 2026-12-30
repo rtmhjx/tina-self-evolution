@@ -1352,6 +1352,30 @@ describe('MainLoop user事件协议', () => {
   });
 
 
+  it('补投超限只通知被丢弃的旧事件，已排队的项仍阻止水位推进', async () => {
+    const settled: Array<{ outcome: string; cursors: number[] }> = [];
+    const probe = makeFakeIO('probe');
+    probe.onEventsSettled = (events, outcome) => {
+      settled.push({ outcome, cursors: events.map(event => event.cursor) });
+    };
+    rig = makeRig({ silent: true, worlds: [probe] });
+    const event = { type: 'probe.message', source: probe.id, ts: '2026-07-17T10:00:00Z', origin: 'external' } as const;
+    const queued = rig.store.append({ ...event, text: '已入队' });
+    rig.bus.push({ event: queued }, { trigger: 'piggyback' });
+    rig.store.append({ ...event, text: '只归档', contextDelivery: 'archive-only', finalArchive: true });
+    const raw = rig.store.append({ ...event, text: '已生成投影', contextDelivery: 'archive-only' });
+    const projected = rig.store.append({ ...event, text: '投影', contextDelivery: 'deliver', meta: { sourceCursors: [raw.cursor] } });
+    const older = rig.store.append({ ...event, text: '较早' });
+    const kept = Array.from({ length: 200 }, (_, i) => rig.store.append({ ...event, text: String(i) }).cursor);
+
+    rig.start();
+    await until(() => rig.bus.queuedCursors('all').size > 1);
+    expect(settled).toEqual([{ outcome: 'discarded', cursors: [projected.cursor, older.cursor] }]);
+    expect(rig.state.data.lastDeliveredCursor).toBeLessThan(queued.cursor);
+    expect(rig.bus.queuedCursors('piggyback')).toEqual(new Set([queued.cursor, ...kept]));
+    expect(rig.llm.calls).toHaveLength(0);
+  });
+
   it('没等到投影的原始归档按原文补投,被引用过的那条不重复', async () => {
     let referenced = 0;
     rig = makeRig({
@@ -3725,30 +3749,155 @@ describe("deliver:false 与隐藏 World 的事件归档后推进水位", () => {
   let core: Core<BotConfig>;
   let host: WorldHost;
 
-  async function build(): Promise<void> {
-    tmp = makeTmpDir();
+  async function build(restart = false, options: {
+    onStart?: () => Promise<void>;
+    onDelivery?: Persona['onDelivery'];
+  } = {}): Promise<void> {
+    if (!restart) tmp = makeTmpDir();
     const cfg = makeCfg();
     cfg.worlds.qq.enabled = false;
     const probe = makeFakeIO('probe');
-    let captured: WorldHost | null = null;
-    probe.start = async (h) => { captured = h; };
+    probe.start = async (h) => {
+      host = h;
+      await options.onStart?.();
+    };
+    const persona = makeFakePersona([], { cfg, worlds: [probe], silent: true });
+    if (options.onDelivery) persona.onDelivery = options.onDelivery;
     core = new Core(makeLoaded({
       config: cfg,
       rootDir: tmp.dir,
       memoryDir: join(tmp.dir, 'persona'),
       dataDir: join(tmp.dir, 'data'),
     }), {
-      persona: makeFakePersona([], { cfg, worlds: [probe], silent: true }),
-      worlds: [probe],
-      llm: new FakeLLM(),
+      persona, worlds: [probe], llm: new FakeLLM(),
     });
     await core.start();
-    host = captured!;
   }
 
   afterEach(async () => {
     await core.stop();
     tmp.cleanup();
+  });
+
+  const message = (text: string) => ({ type: 'probe.msg', ts: new Date().toISOString(), source: 'probe', text });
+  const candidate = (text: string) => host.pushCandidate!({
+    sourceEvents: [{ type: 'probe.raw', ts: new Date().toISOString(), text }],
+    gateText: text, value: {}, project: () => [],
+  }, { trigger: 'piggyback' });
+
+  async function reopen() {
+    await core.stop();
+    await build(true);
+    const last = await host.pushEvent(message('wake-recovered-batch'), { trigger: 'flush' });
+    await until(() => core.state.data.lastDeliveredCursor >= last.cursor);
+    return core.session.records.flatMap(({ context }) => context.frame?.events.map(event => event.cursor) ?? []);
+  }
+
+  it('启动时已入队的正文只投一次，候选继续交给投影，旧消息在前', async () => {
+    await build();
+    core.bus.setPaused(true);
+    const old = await host.pushEvent(message('old'));
+    await core.stop();
+    let live = 0;
+    let delayed = 0;
+    let filtered = 0;
+    await build(true, { onStart: async () => {
+      core.bus.setPaused(true);
+      live = (await host.pushEvent(message('new'), { trigger: 'interrupt' })).cursor;
+      delayed = (await host.pushEvent(message('later'), { trigger: 'piggyback' })).cursor;
+      filtered = (await candidate('omit'))[0].cursor;
+    } });
+    expect(core.state.data.lastDeliveredCursor).toBeLessThan(old.cursor);
+    core.bus.setPaused(false);
+    const last = await host.pushEvent(message('wake'), { trigger: 'flush' });
+    await until(() => core.state.data.lastDeliveredCursor >= last.cursor);
+    const cursors = core.session.records.flatMap(({ context }) => context.frame?.events.map(e => e.cursor) ?? []);
+    expect(cursors).not.toContain(filtered);
+    expect(cursors).toEqual([old.cursor, live, delayed, last.cursor]);
+  });
+
+  it('等待投递钩子时停止，已完成筛除的原文跨重启仍只归档', async () => {
+    let entered = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await build(false, { onDelivery: async ({ events }) => {
+      if (events.some(e => e.text === 'pause-here')) {
+        entered = true;
+        await gate;
+      }
+    } });
+    const earlier = core.store.append({ ...message('older-undelivered'), origin: 'external' });
+    const [filtered] = await candidate('already-filtered');
+    const visible = await host.pushEvent(message('pause-here'), { trigger: 'flush' });
+    await until(() => entered);
+    const stopping = core.stop();
+    release();
+    await stopping;
+    await build(true);
+    const last = await host.pushEvent(message('after-stop'), { trigger: 'flush' });
+    await until(() => core.state.data.lastDeliveredCursor >= last.cursor);
+    const cursors = core.session.records.flatMap(({ context }) => context.frame?.events.map(e => e.cursor) ?? []);
+    expect(cursors).not.toContain(filtered.cursor);
+    expect(cursors).toEqual([earlier.cursor, visible.cursor, last.cursor]);
+  });
+
+  it('水位空隙后重启，只补投未处理的正文和候选，不投隐藏或仅归档事件', async () => {
+    await build();
+    core.bus.setPaused(true);
+    const waiting = await host.pushEvent(message('waiting'));
+    const echo = await host.pushEvent(message('record-only'), { deliver: false });
+    core.setWorldVisible('probe', false);
+    const hidden = await host.pushEvent(message('hidden'));
+    const [secret] = await candidate('hidden-original');
+    core.setWorldVisible('probe', true);
+    const [raw] = await candidate('pending-original');
+    // 每个来源仍然只占一条事件。隐藏或仅存储不生成额外撤回行。
+    expect(raw.cursor - waiting.cursor).toBe(4);
+    expect(core.state.data.lastDeliveredCursor).toBeLessThan(waiting.cursor);
+
+    const delivered = await reopen();
+    expect(delivered.filter(c => c === waiting.cursor)).toHaveLength(1);
+    expect(delivered.filter(c => c === raw.cursor)).toHaveLength(1);
+    for (const event of [echo, hidden, secret]) {
+      expect(core.store.get(event.cursor)?.text).toBe(event.text);
+      expect(delivered).not.toContain(event.cursor);
+    }
+    expect(JSON.stringify(core.session.records)).not.toMatch(/hidden-original|record-only/);
+  });
+
+  it('水位空隙不让已取走和清空的原文在重启后回来', async () => {
+    await build();
+    core.bus.setPaused(true);
+    const earlier = core.store.append({ ...message('earlier'), origin: 'external' });
+    const consumed = await host.pushEvent(message('consumed'));
+    const removed = await host.pushEvent(message('removed'));
+    const [raw] = await candidate('dropped-original');
+    expect(await host.drainPendingEvents(e => e.cursor === consumed.cursor)).toHaveLength(1);
+    const before = core.store.latestCursor();
+    expect(core.discardPendingEvents()).toBe(2);
+    const added = core.store.range({ fromCursor: before + 1 });
+    expect(added).toHaveLength(1);
+    expect(added[0].meta).toEqual({ cursors: [removed.cursor, raw.cursor] });
+    expect(JSON.stringify(added)).not.toMatch(/removed|dropped-original/);
+    expect(core.state.data.lastDeliveredCursor).toBeLessThan(earlier.cursor);
+    const delivered = await reopen();
+    expect(delivered).toContain(earlier.cursor);
+    for (const event of [consumed, removed, raw]) expect(delivered).not.toContain(event.cursor);
+  });
+
+  it('水位空隙后重启，不把候选处理已筛掉的原文送回上下文', async () => {
+    await build();
+    const earlier = core.store.append({ ...message('earlier'), origin: 'external' });
+    const [filtered] = await candidate('filtered-original');
+    const visible = await host.pushEvent(message('visible'), { trigger: 'flush' });
+    await until(() => core.session.records.some(({ context }) =>
+      context.frame?.events.some(event => event.cursor === visible.cursor)));
+    expect(core.state.data.lastDeliveredCursor).toBeLessThan(earlier.cursor);
+
+    const delivered = await reopen();
+    expect(delivered).toContain(earlier.cursor);
+    expect(delivered.filter(c => c === visible.cursor)).toHaveLength(1);
+    expect(delivered).not.toContain(filtered.cursor);
   });
 
   it('World pushEvent({deliver:false}) 归档后推进水位', async () => {

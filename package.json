@@ -1,7 +1,7 @@
 {
   "name": "tina-self-evolution",
   "productName": "Tina Self Evolution",
-  "version": "0.3.0-beta.2",
+  "version": "4.0.0",
   "private": true,
   "description": "Tina desktop companion with local memory, procedural learning, multi-worker dispatch, mobile clients and community Worlds",
   "license": "AGPL-3.0-only",
@@ -45,7 +45,9 @@
     "state": "node scripts/tina-state.mjs",
     "check:mobile": "node mobile/android/scripts/check-contract.mjs",
     "stage:app": "tsx scripts/pack.ts --stage-only",
-    "build:windows-portable": "tsx scripts/stage.ts && tsx scripts/pack.ts --win-portable",
+    "build:windows-portable": "tsx scripts/stage.ts --win-portable && tsx scripts/pack.ts --win-portable",
+    "build:windows-installer": "tsx scripts/stage.ts --win-installer && tsx scripts/pack.ts --win-installer",
+    "build:appimage": "tsx scripts/stage.ts && tsx scripts/pack.ts --appimage",
     "setup:electron": "node scripts/ensure-electron.mjs"
   },
   "dependencies": {

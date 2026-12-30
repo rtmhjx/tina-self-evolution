@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 /**
  * 简体中文:Core 进程给人看的文字,包括桌宠气泡里的启动引导、请求失败与更新提示、Tina Self Evolution 的设置项、
  * 状态气泡的说法。键与 en.ts 相同;繁体中文缺的顶层键读这里。
@@ -7,19 +9,19 @@ const MAC = process.platform === 'darwin';
 export default {
   /** 「习惯」页与高级设置里 Tina Self Evolution 自己的设置项 */
   settings: {
-    autoUpdate: { title: "自动更新", description: "自动下载并在退出时安装更新。关闭后立即停止检查和下载，已下载的更新也不会自动安装。" },
+    autoUpdate: { title: "自动更新", description: "从下方地址下载已签名的更新，退出时安装。关闭后停止检查、下载和安装。" },
     language: { title: '语言', description: '界面和 Coo 说话都使用这种语言，修改后立即生效。' },
-    telemetry: { title: '匿名使用统计', description: '发送不含对话内容的使用次数与设置，帮助改进 Coopanion (survey.palailab.org)。字段见 docs/TELEMETRY.md。' },
+    telemetry: { title: "使用统计", description: "发送随机安装标识和每日启动、Token、调用及错误计数，不含对话、密钥或文件。" },
     contextRing: { title: '上下文圆环', description: '在对话页输入框显示一个圆环，表示离整理之前的对话还有多远。' },
-    roundsSoft: { title: '收尾提醒', suffix: '次', description: '单次唤醒请求模型达到此次数时，提醒 Coo 完成当前任务后结束本轮。' },
-    roundsHard: { title: '单次唤醒上限', suffix: '次', description: '单次唤醒最多请求模型的次数，达到后结束本轮。' },
+    roundsSoft: { title: '请求提醒', suffix: '次', description: '单次唤醒达到这个请求次数时提醒 Coo。填 0 关闭提醒。' },
+    roundsHard: { title: '单次唤醒上限', suffix: '次', description: '达到上限后结束本轮。填 0 不限次数，可能增加模型费用。' },
   },
 
   /** 连续几次请求模型失败后,桌宠气泡里的说明 */
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `我连着 ${n} 次没能从模型那里拿到回复。错误${status ? ` ${status}` : ''}：${reason}。${advice}`,
     /** 服务商预设关掉了 `sendSyntheticReasoning`,端点却要它而回 400 时的说明 */
-    reasoningReplay: (n: number) => `我连着 ${n} 次没能从模型那里拿到回复：这家服务商要求每次调用工具前都回传思考内容，Tina Self Evolution 对它关掉了这一项。请把这件事反馈给开发者：https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `我连着 ${n} 次没能从模型那里拿到回复：这家服务商要求每次调用工具前都回传思考内容，${productLabel} 对它关掉了这一项。请把这件事反馈给开发者：https://github.com/rtmhjx/tina-self-evolution/issues`,
     /** 按状态码选一句接在原因后面;没有对应建议的状态码只说原因 */
     advice: {
       key: '请在设置的「开始」页检查 API Key，那里可以测试连接。',
@@ -44,6 +46,7 @@ export default {
 
   /** 状态气泡:Coo 正在用的工具 */
   status: {
+    computer: '在使用电脑工具', mobile: '在使用手机工具', controls: '在打开控制设置', notes: '在整理记忆', review: '在复盘工具结果',
     read: '在查看', browse: '在翻阅', memory: '记忆', find: '在查找', search: '在搜索', write: '在写入', edit: '在修改', append: '在追加',
     delete: '在删除', moveFile: '在移动', save: '在保存', screen: '在查看屏幕', windows: '在查看打开的窗口', rightClick: '在右击', doubleClick: '在双击', click: '在点击',
     move: '在移动鼠标', drag: '在拖动', mouseDown: '在按下鼠标', mouseUp: '在松开鼠标', scroll: '在滚动', focus: '在切换窗口', type: '在打字', key: '在按键', wait: '在等待',

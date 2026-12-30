@@ -1,4 +1,6 @@
-import { browseMarketCatalog, loadMarketCatalog } from './market.mjs';
+import { promptStrings } from './strings.mjs';
+import { BRIDGE_SPEC } from './bridge.mjs';
+import { modelLanguage, promptPath } from './model-text.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +11,6 @@ import {
   loadExperienceCardsFromDir,
   normalizeExperienceCard,
   renderPromptTemplate,
-  truncateText,
 } from './experience-cards.mjs';
 import {
   DEFAULT_PROTECTED_WORLDS,
@@ -31,68 +32,30 @@ import { createSubprocessWorldFactory } from './subprocess-host.mjs';
 export const ID = 'hot-change';
 export const LABEL = 'Hot World Change';
 
-const ENV_PROMPT_PATH = fileURLToPath(new URL('../ENV_PROMPT.md', import.meta.url));
 const BUNDLED_EXPERIENCE_CARDS_DIR = fileURLToPath(new URL('../experience-cards', import.meta.url));
-const ENV_PROMPT_TEMPLATE = readFileSync(ENV_PROMPT_PATH, 'utf8');
+const templates = Object.fromEntries(['zh', 'en'].map(language =>
+  [language, readFileSync(promptPath({ modelLanguage: language }), 'utf8')],
+));
 export const MAX_ENV_PROMPT_TOKENS = 260;
+const CATALOG_BUDGET = MAX_ENV_PROMPT_TOKENS - Math.max(...Object.values(templates).map(estimateTokens));
 
-export const TOOL_SPECS = Object.freeze([
-  {
-    name: 'world_hot_change',
-    description: 'On-demand Cortico World hot-loading bridge: discover (catalog), mount, call, one-shot exec, unmount, or inspect status without mutating top-level tools.',
-    tags: ['read', 'act'],
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['action'],
-      properties: {
-        action: {
-          type: 'string',
-          enum: ['catalog', 'market', 'mount', 'call', 'exec', 'unmount', 'status'],
-          description: 'Operation to run.',
-        },
-        id: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 120,
-          description: 'Target World ID.',
-        },
-        tool: {
-          type: 'string',
-          minLength: 1,
-          maxLength: 120,
-          description: 'Sub-tool name.',
-        },
-        args: {
-          type: 'object',
-          description: 'Sub-tool arguments.',
-        },
-        ttlMs: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Idle TTL override (ms).',
-        },
-        hold: {
-          type: 'boolean',
-          description: 'Suspend idle TTL reclamation until hold:false or holdMaxMs expires.',
-        },
-        holdMaxMs: {
-          type: 'integer',
-          minimum: 1,
-          description: 'Safety cap (ms) for a hold lease; after it the normal idle TTL resumes.',
-        },
-        force: {
-          type: 'boolean',
-          description: 'Force abort on unmount.',
-        },
-        config: {
-          type: 'object',
-          description: 'Per-mount config overrides.',
-        },
-      },
-    },
-  },
-]);
+// Bundled cards are package assets like ENV_PROMPT.md. Parse them once per
+// loaded package. User-provided experienceCardsDir remains instance-local.
+let bundled;
+function bundledGuides() {
+  if (!bundled) {
+    const cards = existsSync(BUNDLED_EXPERIENCE_CARDS_DIR)
+      ? loadExperienceCardsFromDir(BUNDLED_EXPERIENCE_CARDS_DIR) : new Map();
+    const index = Array.from(cards, ([id, card]) => ({
+      id, title: card.title, summary: card.whenToUse,
+      path: resolve(BUNDLED_EXPERIENCE_CARDS_DIR, `${id}.md`),
+    }));
+    bundled = { cards, index };
+  }
+  return bundled;
+}
+
+export const TOOL_SPECS = Object.freeze([BRIDGE_SPEC]);
 
 export const TOOL_SUMMARIES = Object.freeze({
   world_hot_change: {
@@ -117,6 +80,7 @@ export function defaults() {
     protectedIds: [...DEFAULT_PROTECTED_WORLDS],
     reservedToolNames: [...DEFAULT_RESERVED_TOOL_NAMES],
     registryPath: '',
+    marketCatalogFile: '',
     rulesPath: '',
     experienceCardsDir: '',
     registry: [],
@@ -158,6 +122,9 @@ export function resolveSettings(ctx = {}) {
   assertStringArray(raw.protectedIds, 'protectedIds');
   assertStringArray(raw.reservedToolNames, 'reservedToolNames');
 
+  if (typeof raw.marketCatalogFile !== 'string') {
+    throw new DynamicWorldError(ERR.INVALID_CONFIG, 'Config "marketCatalogFile" must be a string');
+  }
   if (!Array.isArray(raw.registry)) {
     throw new DynamicWorldError(ERR.INVALID_CONFIG, 'Config "registry" must be an array');
   }
@@ -190,6 +157,7 @@ export function resolveSettings(ctx = {}) {
     transport: raw.transport,
     protectedIds,
     reservedToolNames,
+    marketCatalogFile: raw.marketCatalogFile.trim(),
     registryPath: typeof raw.registryPath === 'string' ? raw.registryPath.trim() : '',
     rulesPath: typeof raw.rulesPath === 'string' ? raw.rulesPath.trim() : '',
     experienceCardsDir: typeof raw.experienceCardsDir === 'string' ? raw.experienceCardsDir.trim() : '',
@@ -294,7 +262,7 @@ function buildWorldUiConfigGroups(zh) {
 }
 
 export class HotWorldChangeWorld {
-  #bundledExperienceCards = [];
+  #bridge;
   #inlineIds = new Set();
   #managedIds = new Set();
   #rulesStore = null;
@@ -309,10 +277,23 @@ export class HotWorldChangeWorld {
     this.defaultHost = options.defaultHost ?? null;
     this.host = null;
     this.started = false;
+    this.#initialize();
+  }
+
+  #initialize() {
     this.manager = this.#createManager();
     this.#initRulesStore(this.settings);
     this.#loadConfiguredCatalog(this.settings, this.manager);
     this.#applyActiveRulesSync(this.manager);
+    this.#bridge = this.manager.createOperatorBridgeTool(BRIDGE_SPEC, bundledGuides().index, {
+      marketCatalogFile: this.settings.marketCatalogFile
+        ? resolveFromBase(this.#baseDir(), this.settings.marketCatalogFile) : '',
+      beforeAction: async action => {
+        if (action === 'catalog' || action === 'mount' || action === 'exec' || action === 'status') {
+          await this.reloadRules();
+        }
+      },
+    });
   }
 
   #initRulesStore(settings) {
@@ -431,17 +412,7 @@ export class HotWorldChangeWorld {
     this.#inlineIds.clear();
     this.#managedIds.clear();
 
-    if (existsSync(BUNDLED_EXPERIENCE_CARDS_DIR)) {
-      const bundledCards = loadExperienceCardsFromDir(BUNDLED_EXPERIENCE_CARDS_DIR);
-      manager.setExperienceCards(bundledCards);
-      this.#bundledExperienceCards = Array.from(bundledCards, ([id, card]) => ({
-        id,
-        title: card.title,
-        summary: card.whenToUse,
-        path: resolve(BUNDLED_EXPERIENCE_CARDS_DIR, `${id}.md`),
-      }));
-    }
-
+    manager.setExperienceCards(bundledGuides().cards);
     if (settings.experienceCardsDir) {
       const cardsDir = resolveFromBase(baseDir, settings.experienceCardsDir);
       const cards = loadExperienceCardsFromDir(cardsDir);
@@ -598,7 +569,7 @@ export class HotWorldChangeWorld {
         reloaded: true,
         defaultTtlMs: this.manager.getDefaultTtlMs(),
         protectedIds: this.manager.getProtectedIds(),
-        catalogCount: this.manager.listCatalog().length,
+        catalogCount: this.manager.catalogSize,
       };
     };
 
@@ -907,55 +878,39 @@ export class HotWorldChangeWorld {
   }
 
   envPromptVars() {
-    const catalog = this.manager.listCatalog();
-    if (catalog.length === 0) {
-      const ids = this.#bundledExperienceCards.map((card) => card.id).join(', ');
-      const guides = ids ? `用 catalog 查看内置经验卡（仅供参考） ${ids}` : '';
-      return { 'hotChange.catalog': `热加载桥已就绪，尚未注册动态 World。${guides}` };
+    // API 6 renders this variable directly. Budget it here, not just in the
+    // local preview. Descriptions and guide paths stay in catalog on demand.
+    const size = this.manager.catalogSize;
+    const budget = Math.min(this.settings.maxCatalogTokens, CATALOG_BUDGET);
+    let line = size ? `+${size} more` : (modelLanguage(this.ctx) === 'en' ? 'none' : '未注册 World');
+    let prefix = '';
+    let count = 0;
+    for (const id of this.manager.catalogIds()) {
+      if (!/^[a-z0-9._-]{1,120}$/i.test(id)) continue;
+      const shown = prefix ? `${prefix}, ${id}` : id;
+      count += 1;
+      const remaining = size - count;
+      const candidate = remaining ? `${shown}, +${remaining} more` : shown;
+      if (estimateTokens(candidate) > budget) break;
+      line = candidate;
+      prefix = shown;
     }
-    const maxBudget = this.settings.maxCatalogTokens;
-    const parts = [];
-    let usedTokens = 0;
-    for (let i = 0; i < catalog.length; i += 1) {
-      const item = catalog[i];
-      const summary = item.summary ? `:${truncateText(item.summary, 36, '…')}` : '';
-      const entryText = `${item.id}${summary}`;
-      const cost = estimateTokens(entryText) + 2;
-      if (parts.length > 0 && usedTokens + cost > maxBudget) {
-        parts.push(`+${catalog.length - i} more`);
-        break;
-      }
-      parts.push(entryText);
-      usedTokens += cost;
-    }
-    return { 'hotChange.catalog': parts.join('; ') };
+    return { 'hotChange.catalog': estimateTokens(line) <= budget ? line : '…' };
   }
 
   environmentPrompt() {
-    const rendered = renderPromptTemplate(ENV_PROMPT_TEMPLATE, this.envPromptVars());
-    if (estimateTokens(rendered) <= MAX_ENV_PROMPT_TOKENS) return rendered;
-    let trimmed = rendered;
-    while (trimmed.length > 32 && estimateTokens(trimmed) > MAX_ENV_PROMPT_TOKENS) {
-      trimmed = truncateText(trimmed, Math.floor(trimmed.length * 0.9), '…');
-    }
-    return trimmed;
+    return renderPromptTemplate(templates[modelLanguage(this.ctx)], this.envPromptVars());
   }
 
   tools() {
-    return [
-      this.manager.createOperatorBridgeTool(TOOL_SPECS[0], this.#bundledExperienceCards, {
-        beforeAction: async (action) => {
-          if (action === 'catalog' || action === 'mount' || action === 'exec' || action === 'status') {
-            await this.reloadRules();
-          }
-        },
-      }),
-    ];
+    // Hosts may retain a handler across stop/start. Resolve it against the
+    // current manager, not the previous manager whose leases were revoked.
+    return [{ ...BRIDGE_SPEC, handler: (args, ctx) => this.#bridge.handler(args, ctx) }];
   }
 
   webUi(language = 'zh') {
     const zh = language === 'zh' || language === 'zh-Hant';
-    const catalogCount = this.manager.listCatalog().length;
+    const catalogCount = this.manager.catalogSize;
     const mountedCount = this.manager.listMounted().length;
     const metrics = this.manager.getMetrics();
     return {
@@ -998,10 +953,8 @@ export class HotWorldChangeWorld {
         {
           key: `worlds.${ID}.envPrompt`,
           title: zh ? 'World扩展自由热加载 · 环境提示词' : 'Hot World Change · Environment Prompt',
-          description: zh
-            ? '注入 <=260 tokens 超薄热加载桥操作规范与紧凑目录索引。'
-            : 'Injects ultra-thin <=260 token hot-loading bridge rules and compact catalog index.',
-          path: ENV_PROMPT_PATH,
+          description: promptStrings(language),
+          path: promptPath(this.ctx),
           role: 'envPrompt',
           vars: [
             {
@@ -1019,10 +972,7 @@ export class HotWorldChangeWorld {
     this.host = host ?? this.defaultHost ?? null;
     if (this.started) return;
     if (this.#wasStopped) {
-      this.manager = this.#createManager();
-      this.#initRulesStore(this.settings);
-      this.#loadConfiguredCatalog(this.settings, this.manager);
-      this.#applyActiveRulesSync(this.manager);
+      this.#initialize();
       this.#wasStopped = false;
     } else {
       await this.reloadRules();

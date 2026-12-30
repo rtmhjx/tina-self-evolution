@@ -1,3 +1,4 @@
+import { HANDOFF } from '../src/model-text.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -573,7 +574,7 @@ test('Phase1A (3): window_ledgers WAL mode CAS, concurrency, restart recovery, s
   const expectedContent = (await memRestarted.readLedger({ agentId: AGENT })).content;
   assert.equal(onDiskLedger, expectedContent, 'handoff must flush exact WAL ledger Markdown to bots/<agentId>/LEDGER.md');
   assert.equal((await memRestarted.readLedger({ agentId: AGENT })).dirty, false, 'dirty flag cleared after handoff flush');
-  assert.ok(persona.handoff?.content.includes(`【本窗任务小账本（bot:${AGENT}）】`), 'handoff navigation must inline ledger');
+  assert.ok(persona.handoff?.content.includes(HANDOFF.ledger(AGENT)), 'handoff navigation must inline ledger');
   assert.ok(persona.handoff?.content.includes('## 并发A'), 'handoff navigation must reflect latest WAL sections');
 
   const v2Kit = createSelfMemToolkitV2(memRestarted, { agentId: AGENT });

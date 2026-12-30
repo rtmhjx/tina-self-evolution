@@ -38,7 +38,7 @@ function attachPrototypeMethods(proto, ...methodGroups) {
 }
 
 export class SelfMemPersona {
-  constructor(loaded, worlds = [], { mem = null, extraTools = [], extraSessions = [], promptPanelFactory = null, coreSegment = defaultCoreSegment, roundSoftHint = defaultRoundSoftHint, allowSelfPatch = true } = {}) {
+  constructor(loaded, worlds = [], { mem = null, extraTools = [], extraSessions = [], promptPanelFactory = null, coreSegment = defaultCoreSegment, roundSoftHint = defaultRoundSoftHint, allowSelfPatch = true, toolSurface = 'v1', allowCrossLedgerWrite } = {}) {
     if (!Array.isArray(extraSessions)) throw new TypeError('extraSessions must be an array');
     const sessionIds = new Set([MAIN]);
     for (const session of extraSessions) {
@@ -61,7 +61,7 @@ export class SelfMemPersona {
     this.agentId = cfg.agentId || cfg.botId || 'default-agent';
     this.allowSelfPatch = allowSelfPatch !== false && cfg.allowSelfPatch !== false;
     this.memoryDir = resolve(loaded.memoryDir || join(loaded.dataDir, 'self-mem'));
-    roundCaps(cfg.rounds, { soft: 4, hard: 8 });
+    this.effectiveRounds();
 
     this.seed = '';
     if (cfg.seedFile) {
@@ -83,16 +83,17 @@ export class SelfMemPersona {
       ...(cfg.canvasFilename ? { canvasFilename: cfg.canvasFilename } : {}),
       maxSelfChars: cfg.maxSelfChars || 16000,
       pulseLimit: cfg.pulseLimit ?? 6,
-      captureReasoning: cfg.captureReasoning !== false,
+      captureReasoning: () => this.config.captureReasoning !== false,
       sharedSourcesDb: cfg.sharedSourcesDb,
       ...(cfg.ledgerMode !== undefined ? { ledgerMode: cfg.ledgerMode } : {}),
-      toolSurface: cfg.toolSurface === 'v2' ? 'v2' : 'v1',
+      toolSurface: cfg.toolSurface ?? toolSurface,
+      allowCrossLedgerWrite: allowCrossLedgerWrite === false ? false : (cfg.allowCrossLedgerWrite ?? allowCrossLedgerWrite),
       allowSelfPatch: this.allowSelfPatch,
     });
     this.memory = this.facet.mem;
 
     this.journal = new CaptureJournal(join(loaded.dataDir, 'self-mem', 'capture.sqlite'), {
-      reasoningExtractor: cfg.captureReasoning !== false ? extractReasoning : undefined,
+      reasoningExtractor: (item) => this.config.captureReasoning !== false ? extractReasoning(item) : '',
     });
     initHandoffTable(this.journal);
     this.blobs = this.journal;
@@ -133,6 +134,10 @@ export class SelfMemPersona {
 
   async start({ core } = {}) {
     this.runtime = core;
+    if (this.allowSelfPatch && this.memory instanceof RemoteSelfMemClient) {
+      const { capabilities } = await this.memory.health({ includeCapabilities: true });
+      if (capabilities?.allowSelfPatch === false) this.useReadOnlyCanvas();
+    }
     if (core?.session) {
       const actual = core.session.sourceSessionId;
       const migrated = this.config.resumeNativeSessionId;
@@ -157,7 +162,9 @@ export class SelfMemPersona {
     if (this.config.memoryIngress?.enabled && !this.memoryIngress) {
       const cfg = this.config.memoryIngress;
       this.memoryIngress = createMemoryBaseCompat({ mem: this.facet.mem, instance: cfg.instance ?? 'main-agent',
-        ownerId: cfg.ownerId ?? 'local-owner', onRefresh: () => {
+        ownerId: cfg.ownerId ?? 'local-owner', tools: this.facet.tools, agentId: this.agentId,
+        captureReasoning: () => this.config.captureReasoning !== false,
+        allowCrossLedgerWrite: this.facet.allowCrossLedgerWrite, onRefresh: () => {
           this.bumpPrefixRevision(); return { state: 'scheduled', applies: 'next-turn' };
         } });
       await this.memoryIngress.listen(cfg.port ?? 4311, cfg.host ?? '127.0.0.1');
@@ -230,7 +237,9 @@ export class SelfMemPersona {
 
   async systemSegments(context = {}) {
     const windowKey = this.prefixWindowKey();
+    const profile = this.prefixProfile();
     let cached = this.journal.prefix(windowKey);
+    if (cached?.profile !== profile.key) cached = null;
     if (!cached) {
       await this.flush();
       if (this.config.seedFile) {
@@ -249,10 +258,10 @@ export class SelfMemPersona {
         includeLedger: false,
         forceRefresh: false,
       });
-      const baseSegments = [this._coreSegment({ rounds: this.effectiveRounds() })];
-      if (this.seed) baseSegments.push({ title: '部署种子', text: this.seed, sourceKey: 'selfMem.seed' });
-      baseSegments.push({ title: '自我与记忆画布', text: snap.text, sourceKey: 'selfMem.canvas' });
-      cached = { sessionId: windowKey, headCommit: snap.headCommit,
+      const baseSegments = [profile.core, profile.guidance];
+      if (this.seed) baseSegments.push({ title: 'Deployment seed', text: this.seed, sourceKey: 'selfMem.seed' });
+      baseSegments.push({ title: 'Memory canvas', text: snap.text, sourceKey: 'selfMem.canvas' });
+      cached = { sessionId: windowKey, profile: profile.key, headCommit: snap.headCommit,
         bodyRevision: snap.bodyRevision ?? null, segments: baseSegments };
       this.journal.prefix(windowKey, cached);
     }
@@ -272,9 +281,11 @@ export class SelfMemPersona {
     return `${this.sourceSessionId}:${this.window}${rev ? `:r${rev}` : ''}`;
   }
 
-  previewSystemSegments(context) {
+  previewSystemSegments(context = {}) {
     const cached = this.journal.prefix(this.prefixWindowKey());
-    return cached ? this.composeSystemSegments(cached.segments, context) : null;
+    const active = this.memoryGuidanceForSession({ select: false });
+    return active && cached?.profile === this.prefixProfile(active).key
+      ? this.composeSystemSegments(cached.segments, context) : null;
   }
 
   composeSystemSegments(base, context) {
@@ -303,10 +314,7 @@ export class SelfMemPersona {
   }
 
   tools() {
-    const allowed = this.allowSelfPatch
-      ? this.facet.tools
-      : this.facet.tools.filter((decl) => decl.name !== 'self_memory_patch');
-    return allowed.map((decl) => ({
+    return this.facet.tools.map((decl) => ({
       ...decl,
       handler: async (args, ctx) => {
         ctx?.signal?.throwIfAborted?.();
@@ -364,10 +372,7 @@ export class SelfMemPersona {
         persistent: true,
         receivesEvents: true,
         get outputTap() { return self.outputTap(); },
-        rounds: () => {
-          const { soft, hard } = this.effectiveRounds();
-          return { soft, hard, softHint: () => this.roundSoftHint() };
-        },
+        rounds: () => this.runtimeRounds(),
         tools: () => [...this.tools(), ...this.extraTools, ...this.contributions.tools(), ...this.worlds.flatMap((w) => w.tools()), endTurn],
       },
       ...this.extraSessions,
@@ -376,7 +381,7 @@ export class SelfMemPersona {
 
   async status() {
     const activeGuidance = this.memoryGuidanceForSession({ select: false });
-    const windowKey = `${this.sourceSessionId}:${this.window}${this.prefixRevision ? `:r${this.prefixRevision}` : ''}`;
+    const cached = this.journal.prefix(this.prefixWindowKey());
     return {
       ...(await this.facet.status()),
       pulseLimit: this.config.pulseLimit ?? this.facet.mem.pulseLimit ?? 6,
@@ -388,8 +393,7 @@ export class SelfMemPersona {
       memoryGuidance: {
         configured: normalizeMemoryGuidance(this.config.memoryGuidance),
         active: activeGuidance ? { version: activeGuidance.version, mode: activeGuidance.mode, rules: activeGuidance.rules } : null,
-        applied: Boolean(activeGuidance && this.journal.prefix(windowKey)?.segments
-          .some(segment => segment.sourceKey === 'selfMem.memoryGuidance' && segment.text === this.guidanceText(activeGuidance))),
+        applied: Boolean(activeGuidance && cached?.profile === this.prefixProfile(activeGuidance).key),
         applies: 'next-session',
       },
       lastError: this.lastError,
@@ -423,7 +427,7 @@ attachPrototypeMethods(
   personaConfigMethods,
 );
 
-export function createSelfMemBot({ extraTools = [], extraSessions = [], mem = null, getCoreDefaults = loadCoreDefaults, promptPanelFactory = null, coreSegment = defaultCoreSegment, roundSoftHint = defaultRoundSoftHint, allowSelfPatch = true } = {}) {
+export function createSelfMemBot({ extraTools = [], extraSessions = [], mem = null, getCoreDefaults = loadCoreDefaults, promptPanelFactory = null, coreSegment = defaultCoreSegment, roundSoftHint = defaultRoundSoftHint, allowSelfPatch = true, toolSurface = 'v1', allowCrossLedgerWrite } = {}) {
   return {
     id: 'cortico-self-mem',
     memoryName: 'SelfMem',
@@ -450,17 +454,19 @@ export function createSelfMemBot({ extraTools = [], extraSessions = [], mem = nu
           remoteToken: '',
           tokenEnv: '',
           allowSelfPatch,
+          toolSurface,
+          ...(allowCrossLedgerWrite === undefined ? {} : { allowCrossLedgerWrite }),
           seedFile: '',
           maxSelfChars: 16000,
           captureReasoning: true,
           memoryGuidance: normalizeMemoryGuidance(),
           memoryIngress: { enabled: false, host: '127.0.0.1', port: 4311, instance: 'main-agent', ownerId: 'local-owner' },
-          rounds: { soft: 4, hard: 8 },
+          rounds: roundCaps(),
         },
       };
     },
     build(loaded, worlds = []) {
-      const persona = new SelfMemPersona(loaded, worlds, { mem, extraTools, extraSessions, promptPanelFactory, coreSegment, roundSoftHint, allowSelfPatch });
+      const persona = new SelfMemPersona(loaded, worlds, { mem, extraTools, extraSessions, promptPanelFactory, coreSegment, roundSoftHint, allowSelfPatch, toolSurface, allowCrossLedgerWrite });
       return {
         persona,
         onStart: (context) => persona.start(context),
@@ -477,9 +483,9 @@ export function createSelfMemBot({ extraTools = [], extraSessions = [], mem = nu
       };
     },
     describe: {
-      tools: buildSelfMemBotToolDecls(allowSelfPatch, extraTools),
+      tools: buildSelfMemBotToolDecls(allowSelfPatch, extraTools, { mem, toolSurface, allowCrossLedgerWrite }),
       memory: {
-        form: 'SELF.md 连续自我画布 + 跨窗口近期余光 + SharedGitMem 全生命周期原文按需调阅。',
+        form: '共享画布、窗口任务账本、带有来源引用与 Git 历史的备忘。',
       },
     },
   };

@@ -179,7 +179,7 @@ export type EngineNote<State> =
 export type HostRequest =
   | {
       kind: 'push';
-      evt: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'blobs'> & { origin?: EventOrigin; blobs?: IpcBlob[] };
+      evt: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'finalArchive' | 'blobs'> & { origin?: EventOrigin; blobs?: IpcBlob[] };
       opts?: PushOptions;
     }
   /** `projector` 是子进程给投影函数的登记号,同一个函数始终同一个号。 */

@@ -65,7 +65,7 @@ const zh = {
   zoomBad: 'x、y 要在截图范围内,width、height 要是正数',
   zoomNoShot: '还没有截图:先用 pet_cua_screenshot 截一张,放大的区域用那张截图的坐标',
   listSep: '、',
-  viewOnly: '这台电脑的设置只允许看,不允许操作鼠标键盘(worlds.desktop-pet.cua.control 关着)。',
+  viewOnly: '桌宠通道的设置只允许看,不允许操作鼠标键盘(worlds.desktop-pet.cua.control 关着)。',
   yielded: (seconds: number) => `等了 ${seconds} 秒,输入信号仍未满静止时长,本次操作未执行。`,
   yieldDetails: (activity: YieldDiagnostics, foreground: string | null, app: string | null) => {
     const signals = activity.blockedBy.map((s) => s === 'systemInput' ? '系统最后输入时间' : '指针位移').join('、');
@@ -124,6 +124,8 @@ const zh = {
   displays: (n: number, list: string) => `这台电脑接了 ${n} 块显示器:${list}。截图一次截一块:\`pet_cua_screenshot\` 不带 display 时截上次看的那块,第一次截前台窗口所在的那块;要看别的显示器就带上编号。新打开的窗口可能出现在另一块显示器上,\`pet_cua_windows\` 会写明每个窗口在哪块。`,
   keysMac: '这是 Mac:复制粘贴、全选、保存用 cmd(cmd+c、cmd+v、cmd+a、cmd+s),切换应用用 cmd+tab。',
   keysOther: '复制粘贴、全选、保存用 ctrl(ctrl+c、ctrl+v、ctrl+a、ctrl+s),切换窗口用 alt+tab。',
+  input: (shot: boolean, idle: number) => `输入后默认${shot ? '附' : '不附'}截图，可用 screenshot 覆盖。accepted 表示输入已派发，目标效果另行观察。使用者操作后输入会等待静止 ${idle} 秒，使用者接手时打字可能部分完成。`,
+  readPermission: (ask: boolean): string => ask ? '每轮首次查看前会询问使用者。' : '查看屏幕无需另行询问。',
   control: (allowed: boolean): string => (allowed ? '允许操作鼠标和键盘' : '只允许截图和列窗口,不能操作鼠标键盘'),
   permission: (level: PermissionLevel, grantMinutes: number) => ({
     'ask-each-turn': '每一轮第一次截图或操作之前,使用者会被问一次能不能用电脑。使用者没同意,这一轮的电脑操作工具都不执行;不要换别的工具绕过去,等使用者开口。',
@@ -182,7 +184,7 @@ const en: typeof zh = {
   zoomBad: 'x and y must be inside the screenshot, width and height positive',
   zoomNoShot: 'No screenshot yet: take one with pet_cua_screenshot and give the region in its coordinates',
   listSep: ', ',
-  viewOnly: 'This computer\'s settings allow looking only, no mouse or keyboard input (worlds.desktop-pet.cua.control is off).',
+  viewOnly: 'The desktop pet allows looking only, no mouse or keyboard input (worlds.desktop-pet.cua.control is off).',
   yielded: (seconds) => `Waited ${seconds} seconds; input signals were still within the idle period, so the action was not performed. `,
   yieldDetails: (activity, foreground, app) => {
     const signals = activity.blockedBy.map((s) => s === 'systemInput' ? 'system last-input time' : 'pointer displacement').join(' and ');
@@ -240,6 +242,8 @@ const en: typeof zh = {
   displays: (n, list) => ` This computer has ${n} displays: ${list}. A screenshot shows one display: \`pet_cua_screenshot\` without display shows the one looked at last, at first the one holding the foreground window; give its number to see another. A newly opened window may appear on another display; \`pet_cua_windows\` says which display each window is on.`,
   keysMac: 'This is a Mac: copy, paste, select all and save use cmd (cmd+c, cmd+v, cmd+a, cmd+s), and cmd+tab switches apps.',
   keysOther: 'Copy, paste, select all and save use ctrl (ctrl+c, ctrl+v, ctrl+a, ctrl+s), and alt+tab switches windows.',
+  input: (shot, idle) => `Input tools default to screenshot=${shot}. An accepted receipt acknowledges input. Verify the effect separately. Input waits for ${idle} seconds of inactivity. Typing may stop partway if the person takes over.`,
+  readPermission: (ask) => ask ? 'The first look each turn asks the person.' : 'Viewing the screen requires no further prompt.',
   control: (allowed) => (allowed ? 'mouse and keyboard input is allowed' : 'only screenshots and window lists are allowed, no mouse or keyboard input'),
   permission: (level, grantMinutes) => ({
     'ask-each-turn': 'Before the first screenshot or action of each turn, the person is asked once whether you may use the computer. If they do not agree, none of the computer-use tools run this turn; do not route around it with other tools, wait for the person to speak.',

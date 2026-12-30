@@ -1,3 +1,4 @@
+import { productLabel } from '../../../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
@@ -38,7 +39,7 @@ export const S: Partial<typeof en> = {
   removeInUseProvider: 'Une connexion de modèle utilise encore ce fournisseur. Supprimez d’abord cette connexion.',
   removeBody: "Retire ce paquet du répertoire d'extensions partagé ; prend effet après le redémarrage du processus. Les autres bots qui l'utilisent sont concernés. Memory, la configuration enregistrée et les répertoires sources locaux sont conservés.",
   builtin: 'Intégrée',
-  builtinNote: 'Fournie avec Tina Self Evolution et maintenue à sa version ; ne peut pas être supprimée ni changée de version séparément.',
+  builtinNote: `Fournie avec ${productLabel} et maintenue à sa version ; ne peut pas être supprimée ni changée de version séparément.`,
 
   installedAction: 'Installation',
   updatedAction: 'Mise à jour',

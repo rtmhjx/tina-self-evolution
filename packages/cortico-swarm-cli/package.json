@@ -1,9 +1,9 @@
 {
   "name": "cortico-swarm-cli",
-  "version": "3.5.2-tina.0",
+  "version": "4.0.0",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "type": "module",
-  "description": "零依赖跨平台 Cortico 多流蜂群脚手架与编排 CLI：支持主脑+双副流+Self-Mem+Self-Evo 一键拉起、进程树管理、worktree 隔离与本地只读舰队看板。",
+  "description": "Step 4 · 零依赖跨平台 Cortico 多流蜂群脚手架与编排 CLI：支持主脑+双副流+Self-Mem+Self-Evo 一键拉起、进程树管理、worktree 隔离与本地只读舰队看板。",
   "main": "./src/index.mjs",
   "exports": {
     ".": "./src/index.mjs",
@@ -16,7 +16,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "cortico-swarm": "./bin/cortico-swarm.mjs"
+    "cortico-swarm": "bin/cortico-swarm.mjs"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -32,7 +32,8 @@
     "multi-stream",
     "peer-stream",
     "self-evolution",
-    "worktree"
+    "worktree",
+    "step4"
   ],
   "files": [
     "bin",
@@ -52,11 +53,11 @@
   "author": "rtmhjx (https://github.com/rtmhjx)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-self-evolution.git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
     "directory": "packages/cortico-swarm-cli"
   },
-  "homepage": "https://github.com/rtmhjx/cortico-world-self-evolution#readme",
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-swarm-cli#readme",
   "bugs": {
-    "url": "https://github.com/rtmhjx/cortico-world-self-evolution/issues"
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

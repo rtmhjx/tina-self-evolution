@@ -34,9 +34,8 @@ final class PetVoiceToggleHelper {
                 NativeBridgeOwner.stopSpeakingIfRunning();
             }
             applyStyle(toggle, context, palette, outcome.nextMuted);
-            MobileService.refreshVoiceMuteUiIfRunning(context);
-            if (outcome.shouldSyncCapabilities && runtime != null) {
-                runtime.refreshVoiceAlertState();
+            if (outcome.shouldSyncCapabilities) {
+                (runtime != null ? runtime : MobileRuntime.get(context)).refreshVoiceAlertState();
             }
             Toast.makeText(context, outcome.toastMessage, Toast.LENGTH_SHORT).show();
         });
@@ -60,7 +59,6 @@ final class PetVoiceToggleHelper {
             String next = VoiceAlertPolicy.nextVoiceProfile(settings.voiceProfile());
             settings.setVoiceProfile(next);
             applyVoiceProfileStyle(toggle, context, palette, next);
-            MobileService.refreshVoiceMuteUiIfRunning(context);
             if (runtime != null) {
                 runtime.syncNativeCapabilitiesNow();
             }

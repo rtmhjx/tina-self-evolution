@@ -46,6 +46,14 @@ export function petToolDescriber(language: () => Language): DescribeTool {
       case 'delete_file': return show('delete', s.delete, leaf(stringArg(args, 'path')));
       case 'move_file': return show('write', s.moveFile, leaf(stringArg(args, 'from')));
       case 'save_blob': return show('save', s.save, leaf(stringArg(args, 'path')));
+      case 'cua_status': case 'cua_act': case 'cua_qq_send_sticker':
+      case 'cua_locate_text': case 'cua_observe_change': return show('look', s.computer);
+      case 'coodock_use': return show('look', s.mobile);
+      case 'mem_search': case 'mem_read': case 'mem_note': case 'mem_ledger':
+      case 'self_memory_patch': return show('read', s.notes);
+      case 'tina_review': return show('read', s.review);
+      case 'pet_cua_open_settings': return show('look', s.controls);
+      case 'pet_cua_zoom':
       case 'pet_cua_screenshot': return show('look', s.screen);
       case 'pet_cua_windows': return show('look', s.windows);
       case 'pet_cua_click': {

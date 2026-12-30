@@ -1,3 +1,4 @@
+import { HANDOFF, RUNTIME } from './model-text.mjs';
 import { canonical, digest } from './vendor/capture/journal.mjs';
 import {
   handoffError,
@@ -14,12 +15,15 @@ const clampNumber = (value, fallback, min, max) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
-const roundCaps = (value, defaults) => {
-  const caps = { ...defaults, ...value };
-  if (!Number.isSafeInteger(caps.soft) || !Number.isSafeInteger(caps.hard) || caps.soft < 1 || caps.hard < caps.soft) {
+const unlimited = Object.freeze({ soft: 0, hard: 0 });
+const roundCaps = (value = {}, defaults = unlimited) => {
+  if (value === 0) return { ...unlimited };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_MEM_ROUNDS');
+  const { soft = defaults.soft, hard = defaults.hard } = value;
+  if (!Number.isSafeInteger(soft) || soft < 0 || !Number.isSafeInteger(hard) || hard < 0 || (hard > 0 && soft > hard)) {
     throw new Error('INVALID_MEM_ROUNDS');
   }
-  return caps;
+  return { soft, hard };
 };
 
 export function initHandoffTable(journal) {
@@ -107,33 +111,37 @@ export const handoffMethods = {
   },
 
   effectiveRounds() {
-    const src = this.loaded?.config?.selfMem?.rounds ?? this.config.rounds;
-    const raw = { soft: 4, hard: 8, ...(src && typeof src === 'object' ? src : {}) };
-    const hard = Number.isSafeInteger(raw.hard) && raw.hard >= 1 ? raw.hard : 8;
-    const soft = Number.isSafeInteger(raw.soft) && raw.soft >= 1 ? Math.min(raw.soft, hard) : Math.min(4, hard);
-    return { soft, hard };
+    const loaded = this.loaded?.config;
+    const self = loaded?.selfMem ?? this.config;
+    if (self?.rounds !== undefined) return roundCaps(self.rounds);
+    if (loaded?.rounds !== undefined) return roundCaps(loaded.rounds);
+    return roundCaps({ soft: loaded?.loop?.softCap, hard: loaded?.loop?.hardCap });
   },
 
-  roundSoftHint() {
-    return this._roundSoftHint(this.effectiveRounds());
+  roundSoftHint(rounds = this.effectiveRounds()) {
+    return rounds.soft && rounds.hard !== 1 ? this._roundSoftHint(rounds) : null;
+  },
+
+  // Core compares numeric caps once per wake. Keep zeros in JSON and capture this wake's settings.
+  runtimeRounds() {
+    const rounds = this.effectiveRounds();
+    return {
+      soft: rounds.soft || Infinity,
+      hard: rounds.hard || Infinity,
+      softHint: () => this.roundSoftHint(rounds),
+    };
   },
 
   pressureNote(estTokens, softTokens, hardTokens) {
     const curK = Math.round(estTokens / 1000);
     const softK = Math.round(softTokens / 1000);
     const hardK = Math.round(hardTokens / 1000);
-    if (this.facet?.toolSurface === 'v2') {
-      return `[system] 上下文即将触发 Self-Mem 窗口交接（当前约 ${curK}k tok，软阈值 ${softK}k / 硬阈值 ${hardK}k）。先把未完事项写进小账本（mem_ledger action:"set"），再把值得长期留的结论写成备忘（mem_note）；日常小事用 mem_search(unreferenced:true) 扫一遍，下一批仍超软阈值时将执行窗口交接。`;
-    }
-    return `[system] 上下文即将触发 Self-Mem 窗口交接（当前约 ${curK}k tok，软阈值 ${softK}k / 硬阈值 ${hardK}k）。请先用 mem_ledger(action:"set") 把本窗未完事项与结论落进小账本，再把值得长期留存的总结写成 mem_note；日常随口细节可用 mem_recall_unpromoted 扫一遍。下一批仍超软阈值时将执行交接。`;
+    return RUNTIME.pressure(curK, softK, hardK);
   },
 
   onStallsRecovered({ count, quietMs } = {}) {
     if (!Number.isFinite(count) || count < 2) return null;
-    const span = quietMs >= 60_000
-      ? `约 ${Math.round(quietMs / 60_000)} 分钟`
-      : `约 ${Math.round(quietMs / 1000)} 秒`;
-    return `[系统] 你刚才卡住了 ${count} 次，${span}没能说出话——不是你选择不说。现在恢复了。`;
+    return RUNTIME.recovered(count, Math.round((quietMs ?? 0) / 1000));
   },
 
   onBatchEnd() {
@@ -277,7 +285,7 @@ export const handoffMethods = {
     const { keepBudget } = this.effectiveThresholds(ctx?.hardTokens ?? null);
     const cleanTailCandidates = sanitizeHandoffTailCandidates(candidateRecords, 48);
     const retainedTail = rebuildTail(cleanTailCandidates, keepBudget, estimateMessagesTokens);
-    const navigation = { ref: navRef, content: `${content}\n交接索引：${navRef}` };
+    const navigation = { ref: navRef, content: `${content}\n${HANDOFF.index(navRef)}` };
     const committedAt = this.sourceCreatedAt(navRef.slice(4), null);
     const payload = {
       method: 'cortico-handoff',

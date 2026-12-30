@@ -17,15 +17,28 @@ import {
 } from './src/config.mjs';
 import { observeFrameChanges } from './src/montage.mjs';
 import { locateTextInImage } from './src/ocr_locate.mjs';
-import { TOOL_SPECS, TOOL_SUMMARIES } from './src/tool-specs.mjs';
+import { desktopReceipt } from './src/receipt.mjs';
+import { toolSpecs, TOOL_SPECS, TOOL_SUMMARIES } from './src/tool-specs.mjs';
 import { createWinHttpDriver, resolveWinBridgeToken } from './src/win_http_driver.mjs';
 import { createX11Driver } from './src/x11_driver.mjs';
 
+// These values bind a particular driver to a device at construction time.
+// A settings refresh must never redirect the old driver under a new name.
+const DRIVER_FIELDS = ['driver', 'winBridgeUrl', 'uiaBridgeUrl', 'winBridgeToken', 'winBridgeTokenFile',
+  'uiaBridgeToken', 'uiaBridgeTokenFile', 'display', 'ocrBackend', 'ppocrEnabled'];
+
 const MAX_TOOL_RETURN_CHARS = 15800;
+
+function publicEndpoint(value) {
+  const url = new URL(value);
+  url.username = url.password = url.search = url.hash = '';
+  return url.toString().replace(/\/$/, '');
+}
 const envPromptPath = fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url));
 const ENV_PROMPT_TEMPLATE = readFileSync(envPromptPath, 'utf8');
 
 function formatStatusSummary(settings, runtimeProbe) {
+  const mode = `dryRun=${settings.dryRunDefault} by default`;
   const keyState = runtimeProbe?.apiKeyConfigured === true
     ? 'key configured'
     : (runtimeProbe?.apiKeyConfigured === false ? 'key absent' : 'key unchecked');
@@ -33,12 +46,12 @@ function formatStatusSummary(settings, runtimeProbe) {
     const bridgeState = runtimeProbe?.toolsReady === true
       ? 'bridge ready'
       : (runtimeProbe?.toolsReady === false ? 'bridge unavailable' : 'bridge unchecked');
-    return `win_http/${bridgeState}/${keyState}/${settings.model}`;
+    return `win_http/${bridgeState}/${keyState}/${settings.model}, ${mode}`;
   }
   const toolsState = runtimeProbe?.toolsReady === true
     ? 'X11 ready'
     : (runtimeProbe?.toolsReady === false ? `X11 missing(${(runtimeProbe.missingTools || []).join(',')})` : 'X11 unchecked');
-  return `${settings.display}/${toolsState}/${keyState}/${settings.model}`;
+  return `x11/${settings.display}/${toolsState}/${keyState}/${settings.model}, ${mode}`;
 }
 
 export function serializeToolOutcome(result) {
@@ -60,6 +73,7 @@ export function serializeToolOutcome(result) {
         ...(s.saveFrameMs !== undefined ? { saveFrameMs: s.saveFrameMs } : {}),
         ...(s.stepTotalMs !== undefined ? { stepTotalMs: s.stepTotalMs } : {}),
         executed: s.executed,
+        dispatchUnknown: s.dispatchUnknown,
         dryRun: s.dryRun,
         tripped: s.tripped,
         parseError: s.parseError,
@@ -69,6 +83,12 @@ export function serializeToolOutcome(result) {
       truncated: true,
     };
     text = JSON.stringify(compact);
+    if (text.length > MAX_TOOL_RETURN_CHARS) {
+      // Long paths should not crowd out the acknowledgement or break JSON.
+      compact.steps = compact.steps.map(({ step, action, executed, dispatchUnknown }) =>
+        ({ step, type: action?.type, executed, dispatchUnknown }));
+      text = JSON.stringify(compact);
+    }
   }
   if (result && typeof result === 'object' && result.ok === false) {
     return { text, failed: true };
@@ -118,7 +138,8 @@ export class FastCuaWorld {
     this.fetchImpl = ctx.fetchImpl || globalThis.fetch;
     this.started = false;
     this.host = null;
-    this._activeControllers = new Set();
+    this._lifetime = new AbortController();
+    this._boundSettings = this.settings;
     this.runtimeProbe = {
       toolsReady: null,
       missingTools: [],
@@ -130,6 +151,16 @@ export class FastCuaWorld {
   refreshSettings() {
     this.settings = resolveSettings(this.ctx);
     return this.settings;
+  }
+
+  _boundary(settings, signal) {
+    if (this._lifetime.signal.aborted) return { ok: false, reason: 'world_stopped' };
+    if (signal?.aborted) return { ok: false, reason: 'aborted' };
+    if (this.ctx.cfg?.enabled === false) return { ok: false, reason: 'disabled' };
+    if (DRIVER_FIELDS.some(k => this._boundSettings[k] !== settings[k])) {
+      return { ok: false, reason: 'driver_changed', error: 'Restart Fast CUA to bind the new driver settings.' };
+    }
+    return null;
   }
 
   _hasApiKey(settings) {
@@ -168,6 +199,8 @@ export class FastCuaWorld {
 
   envPromptVars() {
     const settings = this.refreshSettings();
+    const blocked = this._boundary(settings);
+    if (blocked) return { 'fastCua.status': blocked.reason };
     this.runtimeProbe.apiKeyConfigured = this._hasApiKey(settings);
     return {
       'fastCua.status': formatStatusSummary(settings, this.runtimeProbe),
@@ -186,16 +219,17 @@ export class FastCuaWorld {
     return this.environmentPrompt();
   }
 
-  async handleStatus(args = {}) {
+  async handleStatus(args = {}, signal) {
     const settings = this.refreshSettings();
-    const mismatch = this._checkDriverArg(args, settings);
+    const mismatch = this._boundary(settings, signal) || this._checkDriverArg(args, settings);
+    signal = signal ? AbortSignal.any([this._lifetime.signal, signal]) : this._lifetime.signal;
     if (mismatch) return mismatch;
     const display = args.display ? validateDisplay(args.display) : settings.display;
     const windowTitle = typeof args.windowTitle === 'string' && args.windowTitle.trim()
       ? args.windowTitle.trim()
       : settings.windowTitle;
 
-    const capabilities = await this.driver.probeCapabilities();
+    const capabilities = await this.driver.probeCapabilities({ signal });
     const apiKeyConfigured = this._hasApiKey(settings);
     let windowGeom = null;
     let hiddenWindowGeom = null;
@@ -204,6 +238,7 @@ export class FastCuaWorld {
     try {
       const probe = await probeTargetWindow(this.driver, windowTitle, {
         display,
+        signal,
         minWindowWidth: settings.minWindowWidth,
         minWindowHeight: settings.minWindowHeight,
       });
@@ -223,16 +258,21 @@ export class FastCuaWorld {
       ok: true,
       driver: settings.driver,
       ...(settings.driver === 'win_http' ? {
-        winBridgeUrl: settings.winBridgeUrl,
+        winBridgeUrl: publicEndpoint(settings.winBridgeUrl),
         winBridgeTokenConfigured: this._hasWinBridgeToken(settings),
       } : {}),
       display,
       windowTitle,
       tools: capabilities.tools,
       toolsReady: capabilities.ok,
+      dryRunDefault: settings.dryRunDefault,
+      maxSteps: settings.maxSteps,
+      qqStickerMaxSteps: settings.qqStickerMaxSteps,
+      fastTarget: typeof this.driver.locateTarget === 'function',
+      saveDebugFramesDefault: settings.saveDebugFramesDefault,
       missingTools: capabilities.missing,
       apiKeyConfigured,
-      baseUrl: settings.baseUrl,
+      baseUrl: publicEndpoint(settings.baseUrl),
       model: settings.model,
       windowFound: Boolean(windowGeom),
       windowState,
@@ -242,29 +282,20 @@ export class FastCuaWorld {
     };
   }
 
-  async _runLoopWithLifecycle(params) {
-    const controller = new AbortController();
-    this._activeControllers.add(controller);
-    try {
-      return await runCerebellumLoop({
-        ...params,
-        signal: controller.signal,
-      });
-    } finally {
-      this._activeControllers.delete(controller);
-    }
-  }
-
-  async handleAct(args = {}) {
+  async handleAct(args = {}, signal, sticker = false) {
     const settings = this.refreshSettings();
-    const mismatch = this._checkDriverArg(args, settings);
+    const mismatch = this._boundary(settings, signal) || this._checkDriverArg(args, settings);
+    signal = signal ? AbortSignal.any([this._lifetime.signal, signal]) : this._lifetime.signal;
     if (mismatch) return mismatch;
     const display = args.display ? validateDisplay(args.display) : settings.display;
     const windowTitle = typeof args.windowTitle === 'string' && args.windowTitle.trim()
       ? args.windowTitle.trim()
       : settings.windowTitle;
-    const maxSteps = clampMaxSteps(args.maxSteps, settings.maxSteps);
-    const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : settings.dryRunDefault;
+    const maxSteps = clampMaxSteps(args.maxSteps, sticker ? settings.qqStickerMaxSteps : settings.maxSteps);
+    if (args.dryRun !== undefined && typeof args.dryRun !== 'boolean') {
+      return { ok: false, reason: 'invalid_dry_run', error: 'dryRun must be a boolean' };
+    }
+    const dryRun = args.dryRun ?? settings.dryRunDefault;
     const saveDebugFrames = Boolean(args.saveDebugFrames ?? settings.saveDebugFramesDefault);
     const gridOverlay = args.gridOverlay !== undefined ? Boolean(args.gridOverlay) : settings.gridOverlayDefault;
     const gridStepPx = args.gridStepPx !== undefined ? args.gridStepPx : settings.gridStepPx;
@@ -284,8 +315,9 @@ export class FastCuaWorld {
     const upscale = args.upscale !== undefined ? Boolean(args.upscale) : undefined;
     const autoRoiZoom = args.autoRoiZoom !== undefined ? Boolean(args.autoRoiZoom) : settings.autoRoiZoomDefault;
 
-    return this._runLoopWithLifecycle({
-      goal: args.goal,
+    return runCerebellumLoop({
+      signal, goal: args.goal,
+      segmentedPath: settings.driver === 'win_http',
       fastTarget: args.fastTarget,
       windowTitle,
       display,
@@ -322,8 +354,7 @@ export class FastCuaWorld {
     });
   }
 
-  async handleQqSendSticker(args = {}) {
-    const settings = this.refreshSettings();
+  async handleQqSendSticker(args = {}, signal) {
     const stickerHint = String(args.stickerHint || '').trim();
     if (!stickerHint) {
       return {
@@ -333,45 +364,12 @@ export class FastCuaWorld {
       };
     }
     const targetChat = typeof args.targetChat === 'string' ? args.targetChat.trim() : '';
-    const display = args.display ? validateDisplay(args.display) : settings.display;
-    const maxSteps = clampMaxSteps(args.maxSteps, settings.qqStickerMaxSteps);
-    const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : settings.dryRunDefault;
-    const saveDebugFrames = Boolean(args.saveDebugFrames ?? settings.saveDebugFramesDefault);
-    const goal = buildQqStickerGoal(stickerHint, targetChat);
-
-    const res = await this._runLoopWithLifecycle({
-      goal,
-      windowTitle: 'QQ',
-      display,
-      maxSteps,
-      dryRun,
-      saveDebugFrames,
-      gridOverlay: settings.gridOverlayDefault,
-      gridStepPx: settings.gridStepPx,
-      markLastAction: settings.markLastActionDefault,
-      autoRoiZoom: settings.autoRoiZoomDefault,
-      roiMaxHeight: settings.roiMaxHeight,
-      asyncDebugFrames: settings.asyncDebugFrames,
-      clampScroll: settings.clampScroll,
-      debugDir: settings.debugDir,
-      driver: this.driver,
-      baseUrl: settings.baseUrl,
-      model: settings.model,
-      apiKey: this.ctx.apiKey,
-      secretProvider: typeof this.ctx?.secret === 'function' ? name => this.ctx.secret(name) : undefined,
-      apiKeyEnv: settings.apiKeyEnv,
-      envFilePath: settings.envFilePath,
-      maxTokens: settings.maxTokens,
-      temperature: settings.temperature,
-      stepTimeoutMs: settings.stepTimeoutMs,
-      maxFrameWidth: settings.maxFrameWidth,
-      jpegQuality: settings.jpegQuality,
-      minWindowWidth: settings.minWindowWidth,
-      minWindowHeight: settings.minWindowHeight,
-      autoActivateWindow: settings.autoActivateWindow,
-      fetchImpl: this.fetchImpl,
-    });
-
+    // Keep the shortcut on the same execution path and mode defaults.
+    const { display, maxSteps, dryRun, saveDebugFrames } = args;
+    const res = await this.handleAct({
+      goal: buildQqStickerGoal(stickerHint, targetChat), windowTitle: 'QQ',
+      display, maxSteps, dryRun, saveDebugFrames,
+    }, signal, true);
     return {
       ...res,
       stickerHint,
@@ -379,9 +377,10 @@ export class FastCuaWorld {
     };
   }
 
-  async handleLocateText(args = {}) {
+  async handleLocateText(args = {}, signal) {
     const settings = this.refreshSettings();
-    const mismatch = this._checkDriverArg(args, settings);
+    const mismatch = this._boundary(settings, signal) || this._checkDriverArg(args, settings);
+    signal = signal ? AbortSignal.any([this._lifetime.signal, signal]) : this._lifetime.signal;
     if (mismatch) return { ...mismatch, matches: [] };
 
     const query = String(args.query ?? '').trim();
@@ -414,6 +413,7 @@ export class FastCuaWorld {
     try {
       probe = await probeTargetWindow(this.driver, windowTitle, {
         display: settings.display,
+        signal,
         minWindowWidth: settings.minWindowWidth,
         minWindowHeight: settings.minWindowHeight,
       });
@@ -444,7 +444,9 @@ export class FastCuaWorld {
 
     let frame;
     try {
+      signal.throwIfAborted();
       frame = await this.driver.captureFrame({
+        signal,
         display: settings.display,
         windowGeom,
         screenGeom,
@@ -506,9 +508,10 @@ export class FastCuaWorld {
     };
   }
 
-  async handleObserveChange(args = {}) {
+  async handleObserveChange(args = {}, signal) {
     const settings = this.refreshSettings();
-    const mismatch = this._checkDriverArg(args, settings);
+    const mismatch = this._boundary(settings, signal) || this._checkDriverArg(args, settings);
+    signal = signal ? AbortSignal.any([this._lifetime.signal, signal]) : this._lifetime.signal;
     if (mismatch) {
       return {
         ...mismatch,
@@ -529,6 +532,7 @@ export class FastCuaWorld {
     try {
       probe = await probeTargetWindow(this.driver, windowTitle, {
         display: settings.display,
+        signal,
         minWindowWidth: settings.minWindowWidth,
         minWindowHeight: settings.minWindowHeight,
       });
@@ -567,75 +571,69 @@ export class FastCuaWorld {
       ? { width: windowGeom.width, height: windowGeom.height }
       : null;
 
-    const controller = new AbortController();
-    this._activeControllers.add(controller);
-    try {
-      return await observeFrameChanges({
-        driver: this.driver,
-        windowGeom,
-        screenGeom,
-        display: settings.display,
-        count: args.count,
-        intervalMs: args.intervalMs,
-        crop: args.crop,
-        prompt: args.prompt,
-        savePath: args.savePath,
-        debugDir: settings.debugDir,
-        maxFrameWidth: settings.maxFrameWidth,
-        jpegQuality: settings.jpegQuality,
-        baseUrl: settings.baseUrl,
-        model: settings.model,
-        apiKey: this.ctx.apiKey,
-        secretProvider: typeof this.ctx?.secret === 'function' ? name => this.ctx.secret(name) : undefined,
-        apiKeyEnv: settings.apiKeyEnv,
-        envFilePath: settings.envFilePath,
-        stepTimeoutMs: settings.stepTimeoutMs,
-        fetchImpl: this.fetchImpl,
-        execFileImpl: this.ctx.execFileImpl,
-        tempDir: this.ctx.tempDir,
-        ...(this.ctx.observeSleepImpl ? { sleepImpl: this.ctx.observeSleepImpl } : {}),
-        signal: controller.signal,
-      });
-    } finally {
-      this._activeControllers.delete(controller);
-    }
+    return observeFrameChanges({
+      driver: this.driver,
+      windowGeom,
+      screenGeom,
+      display: settings.display,
+      count: args.count,
+      intervalMs: args.intervalMs,
+      crop: args.crop,
+      prompt: args.prompt,
+      savePath: args.savePath,
+      debugDir: settings.debugDir,
+      maxFrameWidth: settings.maxFrameWidth,
+      jpegQuality: settings.jpegQuality,
+      baseUrl: settings.baseUrl,
+      model: settings.model,
+      apiKey: this.ctx.apiKey,
+      secretProvider: typeof this.ctx?.secret === 'function' ? name => this.ctx.secret(name) : undefined,
+      apiKeyEnv: settings.apiKeyEnv,
+      envFilePath: settings.envFilePath,
+      stepTimeoutMs: settings.stepTimeoutMs,
+      fetchImpl: this.fetchImpl,
+      execFileImpl: this.ctx.execFileImpl,
+      tempDir: this.ctx.tempDir,
+      ...(this.ctx.observeSleepImpl ? { sleepImpl: this.ctx.observeSleepImpl } : {}),
+      signal,
+    });
   }
 
   tools() {
-    return TOOL_SPECS.map(spec => ({
+    const handlers = {
+      cua_status: this.handleStatus,
+      cua_act: this.handleAct,
+      cua_qq_send_sticker: this.handleQqSendSticker,
+      cua_locate_text: this.handleLocateText,
+      cua_observe_change: this.handleObserveChange,
+    };
+    return toolSpecs(this.refreshSettings()).map(spec => ({
       ...spec,
-      handler: async args => {
-        let res;
+      interruptible: true,
+      handler: async (args, ctx) => {
+        const kind = spec.tags.includes('act') ? 'action' : 'observation';
+        let result;
         try {
-          if (spec.name === 'cua_status') {
-            res = await this.handleStatus(args);
-          } else if (spec.name === 'cua_act') {
-            res = await this.handleAct(args);
-          } else if (spec.name === 'cua_qq_send_sticker') {
-            res = await this.handleQqSendSticker(args);
-          } else if (spec.name === 'cua_locate_text') {
-            res = await this.handleLocateText(args);
-          } else if (spec.name === 'cua_observe_change') {
-            res = await this.handleObserveChange(args);
-          } else {
-            throw new Error(`UNKNOWN_TOOL:${spec.name}`);
-          }
+          result = await handlers[spec.name].call(this, args, ctx?.signal);
         } catch (err) {
-          res = {
-            ok: false,
-            reason: 'invalid_args',
-            error: err?.message || String(err),
-          };
+          const reason = ctx?.signal?.aborted || this._lifetime.signal.aborted ? 'aborted'
+            : /^INVALID_/.test(err?.message) ? 'invalid_args' : 'driver_error';
+          result = { ok: false, reason, error: err?.message || String(err) };
         }
-        return serializeToolOutcome(res);
+        if (kind === 'observation' && (ctx?.signal?.aborted || this._lifetime.signal.aborted)) {
+          result = { ok: false, reason: 'aborted' };
+        }
+        return serializeToolOutcome(result.kind ? result : desktopReceipt(result, kind));
       },
     }));
   }
 
   async start(host) {
+    if (this._lifetime.signal.aborted) this._lifetime = new AbortController();
     this.host = host || null;
     this.started = true;
     const settings = this.refreshSettings();
+    if (this._boundary(settings)) return;
     this.runtimeProbe.apiKeyConfigured = this._hasApiKey(settings);
     try {
       const capabilities = await this.driver.probeCapabilities();
@@ -649,10 +647,7 @@ export class FastCuaWorld {
   async stop() {
     this.started = false;
     this.host = null;
-    for (const controller of this._activeControllers) {
-      controller.abort(new Error('WORLD_STOPPED'));
-    }
-    this._activeControllers.clear();
+    this._lifetime.abort(new Error('WORLD_STOPPED'));
     if (typeof this.driver?.disposeLocalOcr === 'function') {
       try {
         await this.driver.disposeLocalOcr();

@@ -7,7 +7,7 @@ import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const { values } = parseArgs({ options: { fetch: { type: 'boolean' }, cache: { type: 'string' } } });
+const { values } = parseArgs({ options: { fetch: { type: 'boolean' }, cache: { type: 'string' }, world: { type: 'string' } } });
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 const cache = resolve(values.cache ?? join(project, '.gradle', 'tina-tests'));
 const artifacts = [
@@ -38,23 +38,31 @@ for (const [path, digest] of artifacts) {
   jars.push(file);
 }
 
-function run(name, args) {
+function executable(name) {
   const bin = process.platform === 'win32' ? name + '.exe' : name;
-  const exe = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', bin) : bin;
+  return process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', bin) : bin;
+}
+
+function run(name, args) {
+  const exe = executable(name);
   const { status, error } = spawnSync(exe, args, { cwd: project, stdio: 'inherit' });
   if (error) throw error;
   if (status !== 0) throw new Error(`${name} failed with status ${status}`);
 }
 
 const classes = mkdtempSync(join(tmpdir(), 'coodock-jvm-'));
-const policies = ['MicAndNotifyPolicy', 'SyncPollSchedule', 'VoiceAlertPolicy', 'VoiceStreamClient'];
-const checks = ['MicAndNotifyPolicyCheck', 'SyncPollScheduleUnitTest', 'VoiceAlertPolicyCheck', 'VoiceMediaQueuePolicyCheck', 'VoiceStreamClientCheck'];
+const policies = ['NativeEffectJournal', 'MicAndNotifyPolicy', 'SyncPollSchedule', 'VoiceAlertPolicy', 'VoiceStreamClient'];
+const checks = ['NativeEffectJournalCheck', 'MicAndNotifyPolicyCheck', 'SyncPollScheduleUnitTest', 'VoiceAlertPolicyCheck', 'VoiceMediaQueuePolicyCheck', 'VoiceStreamClientCheck'];
 const files = (tree, names) => names.map(name => `app/src/${tree}/java/net/tina/mobile/${name}.java`);
 try {
   run('javac', ['--release', '17', '-encoding', 'UTF-8', '-proc:none', '-cp', jars.join(delimiter),
-    '-d', classes, ...files('main', policies), ...files('test', checks)]);
+    '-d', classes, ...files('main', policies), ...files('test', [...checks, 'NativeEffectJournalWire'])]);
   run('java', ['-cp', [classes, ...jars].join(delimiter), 'org.junit.runner.JUnitCore',
     ...checks.map(name => 'net.tina.mobile.' + name)]);
+  if (values.world) {
+    const { checkNativeWire } = await import('./check-native-wire.mjs');
+    await checkNativeWire(resolve(values.world), executable('java'), [classes, ...jars].join(delimiter));
+  }
 } finally {
   rmSync(classes, { recursive: true, force: true });
 }

@@ -2,38 +2,33 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { digest } from './vendor/capture/journal.mjs';
+import { createSelfMemToolkit } from './tools.mjs';
+import { createCorticoSelfMemFacet } from './cortico-adapter.mjs';
 import { normalizeMemoryGuidance } from './memory-guidance.mjs';
+import { describeMemoryTools, RUNTIME, TOOL_DESCRIPTIONS } from './model-text.mjs';
 import { roundCaps } from './handoff.mjs';
 
 const require = createRequire(import.meta.url);
 
+// Mirrors the Cortico loop reminder. At hard=1 there is no earlier round.
+function roundWindow(rounds) {
+  const { soft, hard } = roundCaps(rounds);
+  return { hard, hint: hard ? Math.min(soft, hard - 1) : soft };
+}
+
 function defaultCoreSegment(arg = {}) {
-  const rounds = arg?.rounds ?? arg ?? {};
-  const hard = Number.isSafeInteger(rounds.hard) && rounds.hard >= 1 ? rounds.hard : 8;
-  const soft = Number.isSafeInteger(rounds.soft) && rounds.soft >= 1 ? Math.min(rounds.soft, hard) : Math.min(4, hard);
-  const hintRound = Math.min(soft, Math.max(1, hard - 1));
+  const { hint, hard } = roundWindow(arg.rounds ?? arg);
+  const tools = describeMemoryTools(arg.tools ?? [], arg.canvasFilename, arg.agentId);
   return {
-    title: '运行规则',
+    title: 'Turn and tools',
     sourceKey: 'selfMem.core',
-    text: [
-      '# 运行规则',
-      '本段由程序生成，只陈述机械层事实；数值来自部署配置。',
-      '',
-      '## 回合',
-      '- 一次唤醒内可连续调用工具；调用 end_turn 或不再调用工具即结束本轮。',
-      `- 第 ${hintRound} 轮的回执末尾会附一次提醒；第 ${hard} 轮后机械层不再请求模型，本轮结束。`,
-      '',
-      '## 记忆',
-      '- SELF.md：常驻画布，用 self_memory_patch 修改；备忘用 mem_note；原话底库用 mem_search / mem_read；小账本用 mem_ledger。',
-    ].join('\n'),
+    text: [RUNTIME.rounds(hint, hard), tools].filter(Boolean).join('\n'),
   };
 }
 
-function defaultRoundSoftHint({ soft = 4, hard = 8 } = {}) {
-  const safeHard = Number.isSafeInteger(hard) && hard >= 1 ? hard : 8;
-  const safeSoft = Number.isSafeInteger(soft) && soft >= 1 ? Math.min(soft, safeHard) : Math.min(4, safeHard);
-  const hintRound = Math.min(safeSoft, Math.max(1, safeHard - 1));
-  return `（机械层提示）已到第 ${hintRound} 轮，第 ${safeHard} 轮后本轮结束。请尽快收束并完成当前回复。`;
+function defaultRoundSoftHint(rounds) {
+  const { hint, hard } = roundWindow(rounds);
+  return hint > 0 ? RUNTIME.reminder(hint, hard) : null;
 }
 
 const loadCoreDefaults = () => {
@@ -59,27 +54,27 @@ export function selfMemContextConfigGroup(language = 'zh') {
       type: 'object',
       title: en ? 'Self-Mem Handoff & Context Budget' : 'Self-Mem 上下文预算与交接阈值',
       description: en
-        ? 'Fixed soft/hard context handoff thresholds independent of the provider model window, plus per-batch tool round limits.'
-        : '独立于底层模型上下文窗口的固定软/硬交接阈值与单批工具轮次上限（修改后实时生效）。',
+        ? 'Context handoff thresholds and tool rounds per wake. A smaller runtime context limit takes precedence.'
+        : '设置交接阈值和单次唤醒的工具轮次上限。运行时上下文窗口更小时，采用较小值。',
       properties: {
         'context.maxTokens': field('integer', '硬交接上限', 'Hard handoff limit', 16000, 1000000,
-          '固定硬交接阈值（默认 200,000 tok），不随模型切换而改变。',
-          'Fixed hard handoff ceiling (default 200,000 tok), independent of the active provider window.',
+          '硬交接上限默认为 200,000 tok，生效值不超过运行时上下文窗口。',
+          'Hard handoff ceiling, capped by the active context window. Default 200,000 tok.',
           { multipleOf: 1000, 'x-suffix': 'tok' }),
         'context.softRatio': field('number', '软交接比例', 'Soft handoff ratio', 0.5, 0.95,
-          '相对硬上限的软交接比例（0.825 × 200k = 165k tok）：越线后先注入 Self-Mem 整理提醒，下一批仍超线则交接。',
-          'Soft handoff ratio of hard limit (0.825 × 200k = 165k tok). Triggers a memory-整理 reminder first, then hands off on next batch.',
+          '软阈值按配置的硬上限计算，最多为实际硬上限的 90%。下一批仍超过阈值时交接。',
+          'Fraction of the configured hard limit, capped at 90% of the effective limit. The next batch hands off if still above it.',
           { multipleOf: 0.005, 'x-suffix': '×' }),
         'context.keepRatio': field('number', '交接尾保留比例', 'Retained tail ratio', 0.05, 0.4,
           '交接后保留最近对话尾部的预算比例（默认 0.15，约 30k tok）。',
           'Fraction of hard limit kept as recent conversation tail after handoff (default 0.15 = 30k tok).',
           { multipleOf: 0.01, 'x-suffix': '×' }),
-        'selfMem.rounds.soft': field('integer', '单批软轮次上限', 'Soft round cap', 1, 100,
-          '单次唤醒到达该轮次时在工具回执末尾附带收束提醒。',
-          'Round number in one wake that appends a wrap-up reminder.'),
-        'selfMem.rounds.hard': field('integer', '单批硬轮次上限', 'Hard round cap', 1, 120,
-          '单次唤醒允许执行的最高工具轮次。',
-          'Maximum tool rounds allowed in a single wake.'),
+        'selfMem.rounds.soft': field('integer', '轮次提醒', 'Round reminder', 0, Number.MAX_SAFE_INTEGER,
+          '每次唤醒到指定轮次时在工具回执末尾提醒。0 表示不提醒。',
+          'Append a reminder to the tool result at this round. Zero disables reminders.'),
+        'selfMem.rounds.hard': field('integer', '单批硬轮次上限', 'Hard round cap', 0, Number.MAX_SAFE_INTEGER,
+          '单次唤醒的最高工具轮次。0 表示不限制轮次，上下文交接仍生效。',
+          'Maximum tool rounds per wake. Zero leaves rounds unlimited. Context handoff remains active.'),
       },
     },
   };
@@ -87,7 +82,7 @@ export function selfMemContextConfigGroup(language = 'zh') {
 
 const END_TURN_SPEC = {
   name: 'end_turn',
-  description: '结束当前轮次。',
+  description: TOOL_DESCRIPTIONS.end_turn,
   tags: ['flow'],
   parameters: { type: 'object', properties: {} },
 };
@@ -106,18 +101,12 @@ export function resolveRemoteMemToken(cfg = {}, loaded = null) {
   return (typeof loaded?.secret === 'function' ? loaded.secret(envName) : '') || process.env[envName] || '';
 }
 
-export function buildSelfMemBotToolDecls(allowSelfPatch = true, extraTools = []) {
-  const names = [
-    ...(allowSelfPatch ? ['self_memory_patch'] : []),
-    'mem_ledger', 'mem_search', 'mem_read', 'mem_note', 'mem_bookmark', 'mem_timeline', 'mem_recall_unpromoted',
-  ];
+export function buildSelfMemBotToolDecls(allowSelfPatch = true, extraTools = [], options = {}) {
+  const toolkit = createSelfMemToolkit(options.mem, {
+    toolSurface: options.toolSurface, allowSelfPatch, allowCrossLedgerWrite: options.allowCrossLedgerWrite,
+  });
   return [
-    ...names.map((name) => ({
-      name,
-      description: '连续自我画布与全生命周期原文调取工具。',
-      tags: [['self_memory_patch', 'mem_ledger', 'mem_note', 'mem_bookmark'].includes(name) ? 'write' : 'read', 'memory'],
-      parameters: { type: 'object', properties: {} },
-    })),
+    ...toolkit.declarations.map(({ handler, ...declaration }) => declaration),
     END_TURN_SPEC,
     ...extraTools.map(({ handler, execute, ...declaration }) => declaration),
   ];
@@ -132,6 +121,28 @@ export {
 };
 
 export const personaConfigMethods = {
+  useReadOnlyCanvas() {
+    this.allowSelfPatch = false;
+    this.facet = createCorticoSelfMemFacet({
+      mem: this.memory, agentId: this.agentId, toolSurface: this.facet.toolSurface,
+      allowSelfPatch: false, allowCrossLedgerWrite: this.facet.allowCrossLedgerWrite,
+      captureReasoning: () => this.config.captureReasoning !== false,
+    });
+  },
+
+  // A persisted window can be reopened by a different host, role or tool surface. Never restore
+  // instructions for capabilities absent from this mount. A profile change does not rename the session.
+  prefixProfile(snapshot = this.memoryGuidanceForSession()) {
+    const tools = this.facet.tools;
+    const core = this._coreSegment({
+      rounds: this.effectiveRounds(), tools, agentId: this.agentId, canvasFilename: this.facet.mem.canvasFilename,
+    });
+    const guidance = { ...snapshot.segment, text: this.guidanceText(snapshot) };
+    const key = digest(JSON.stringify([this.agentId, this.facet.toolSurface, this.facet.allowCrossLedgerWrite,
+      tools.map((tool) => tool.name), core, guidance]));
+    return { key, core, guidance };
+  },
+
   async promptDocs() {
     const rawCanvas = (await this.facet.mem.readSelfRaw()).replace(/\r\n/g, '\n');
     const stats = await this.facet.mem.stats({
@@ -147,7 +158,10 @@ export const personaConfigMethods = {
       {
         key: 'selfMem.canvas',
         title: `自我与记忆画布 (${this.facet?.mem?.canvasFilename || 'SELF.md'})`,
-        description: '跨窗口共用的常驻自我认知与清晰/模糊记忆画布。保存后直接提交进 SharedGitMem 并在下一轮生效。',
+        description: this.allowSelfPatch
+          ? '共享画布。保存后提交到 Git，下一轮生效。'
+          : '此处仅展示共享画布。当前部署没有修改画布的授权。',
+        readOnly: !this.allowSelfPatch,
         scope: 'persona',
         role: 'prefix',
         origin: 'deployment',
@@ -182,6 +196,9 @@ export const personaConfigMethods = {
   async writePromptDoc(key, content, baseRevision) {
     const normalized = String(content ?? '').replace(/\r\n?/g, '\n');
     if (key === 'selfMem.canvas') {
+      if (!this.allowSelfPatch) {
+        throw Object.assign(new Error('This deployment has read-only canvas access'), { code: 'CANVAS_READ_ONLY' });
+      }
       const current = (await this.facet.mem.readSelfRaw()).replace(/\r\n/g, '\n');
       const canvasFile = this.facet?.mem?.canvasFilename || 'SELF.md';
       if (baseRevision !== undefined && baseRevision !== digest(current)) {
@@ -214,6 +231,7 @@ export const personaConfigMethods = {
   },
 
   async configureRuntime(patch = {}) {
+    const nextRounds = roundCaps(patch.rounds, this.effectiveRounds());
     let nextGuidance = null;
     if (patch.memoryGuidance !== undefined) {
       normalizeMemoryGuidance(patch.memoryGuidance);
@@ -235,12 +253,10 @@ export const personaConfigMethods = {
       this.facet.mem.pulseLimit = n;
     }
     if (patch.captureReasoning !== undefined) {
-      this.config.captureReasoning = Boolean(patch.captureReasoning);
+      if (typeof patch.captureReasoning !== 'boolean') throw new TypeError('captureReasoning must be boolean');
+      this.config.captureReasoning = patch.captureReasoning;
     }
-    if (patch.rounds !== undefined) {
-      const nextRounds = roundCaps(patch.rounds, { soft: 4, hard: 8 });
-      this.config.rounds = nextRounds;
-    }
+    if (patch.rounds !== undefined) this.config.rounds = nextRounds;
     if (nextGuidance) this.config.memoryGuidance = nextGuidance;
 
     const cfgPath = join(this.loaded.rootDir, 'config.json');
@@ -253,13 +269,13 @@ export const personaConfigMethods = {
       maxSelfChars: this.config.maxSelfChars ?? this.facet.mem.maxSelfChars ?? 16000,
       pulseLimit: this.config.pulseLimit ?? this.facet.mem.pulseLimit ?? 6,
       captureReasoning: this.config.captureReasoning !== false,
-      rounds: roundCaps(this.config.rounds, { soft: 4, hard: 8 }),
+      rounds: nextRounds,
       memoryGuidance: normalizeMemoryGuidance(this.config.memoryGuidance),
     };
     mkdirSync(dirname(cfgPath), { recursive: true });
     writeFileSync(cfgPath, JSON.stringify(diskCfg, null, 2) + '\n', 'utf8');
-    // maxSelfChars / pulseLimit / captureReasoning / rounds do not alter L0 prefix bytes;
-    // keep prefixRevision stable so active conversation prefix caches remain valid.
+    // The rendered profile includes the round limits. A changed profile refreshes
+    // the prefix without moving the caller to a different logical session.
     return await this.status();
   },
 };

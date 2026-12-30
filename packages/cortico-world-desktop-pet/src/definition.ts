@@ -17,14 +17,14 @@ import { petText } from './i18n/index.ts';
 /** Every tool the World can give (the computer-use ones while computer use is on, the way to its switch while it is off, the alarm ones with `DesktopPetAssembly.app`) and every event it pushes. */
 const DESCRIBE: WorldDescribe = {
   tools: describeTools([...petToolDecls(), ...CUA_OFF_TOOL_DECLS, ...CUA_TOOL_DECLS, ...ALARM_TOOL_DECLS], {
-    pet_say: { zh: '在桌宠头顶的气泡里说话,可在话里穿插表情与动作。', en: 'Speaks in a bubble above the pet, with expressions and motions in between.' },
-    pet_ask: { zh: '弹出带至多 3 个选项的提问气泡,回答之后作为事件送回。', en: 'Asks a question in a bubble with up to 3 options; the answer comes back later as an event.' },
+    pet_say: { zh: '向桌宠窗口发送带动作的气泡，图片仅发往桌宠对话页。', en: 'Sends bubbles with optional actions to the pet window. Images go to pet chat only.' },
+    pet_ask: { zh: '发送提问气泡，支持自由输入和最多 3 个选项。作答或关闭会收到事件。', en: 'Asks in a pet bubble with free text or up to three options. An event reports a reply or dismissal.' },
     pet_move_to: { zh: '沿屏幕底边走到或跑到某个位置,或去形象包自带的目标。', en: "Walks or runs along the bottom edge of the screen to a position, or goes to one of the figure pack's own targets." },
     pet_set: { zh: '修改桌宠自己的外观与习惯;按使用者的设置直接生效,或先在气泡里询问。', en: "Changes the pet's own looks and habits, at once or after asking in a bubble, as the person's settings say." },
-    pet_quiet: { zh: '安静一段时间:关掉音效、停止走动,到时恢复。', en: 'Keeps quiet for a while: sound effects off and standing still until the time is up.' },
+    pet_quiet: { zh: '暂时调整桌宠音效和走动状态，不改动已保存的设置。', en: 'Temporarily adjusts pet sounds and roaming. Saved settings stay unchanged.' },
     pet_act: { zh: '不说话,播放一串表情或动作。', en: 'Plays a sequence of expressions or motions without speaking.' },
     pet_see_self: { zh: '取一张桌宠身体此刻在屏幕上的图,不含气泡和桌面。', en: "Takes a picture of the pet's body as it is on screen right now, without bubbles or the desktop." },
-    pet_cua_open_settings: { zh: '电脑操作关着时,把设置窗口打开到它的开关,附风险说明。', en: 'While computer use is off, opens the settings window at its switch, with what it risks.' },
+    pet_cua_open_settings: { zh: '请求打开桌宠电脑操作设置，是否授权由用户决定。', en: 'Requests the desktop pet’s computer-use settings. The person decides whether to grant access.' },
     pet_cua_screenshot: { zh: '截取一块显示器,附鼠标位置与前台窗口标题。', en: 'Captures one display, with the pointer position and the foreground window title.' },
     pet_cua_zoom: { zh: '从屏幕重新截取截图里的一块,读看不清的小字。', en: 'Captures a region of the screenshot again from the screen, for small text.' },
     pet_cua_click: { zh: '把鼠标移到某处并点击。', en: 'Moves the mouse to a point and clicks.' },

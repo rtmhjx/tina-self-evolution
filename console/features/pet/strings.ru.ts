@@ -1,11 +1,11 @@
+import { productLabel } from '../../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
   launchAtLoginLabel: "Автозапуск",
-  launchAtLogin: "Запускать Tina Self Evolution при входе в систему",
+  launchAtLogin: `Запускать ${productLabel} при входе в систему`,
   autoUpdateLabel: "Автоматические обновления",
   autoUpdate: "Автоматически скачивать и устанавливать обновления",
-  autoUpdateHint: "Обновления скачиваются автоматически и устанавливаются при выходе. Отключение сразу останавливает проверку и скачивание и отменяет автоматическую установку уже скачанных обновлений.",
   nav: 'Привычки',
   language: 'Язык',
   languageHint: 'Этот язык используют интерфейс и Coo.',
@@ -117,8 +117,7 @@ export const S: Partial<typeof en> = {
   popupCancel: 'Отмена',
   actions: { chat: 'Написать', voice: 'Голосовой ввод', roam: 'Активность', theme: 'Ночной режим', sound: 'Звуки', through: 'Клики сквозь Coo', size: 'Размер', fade: "Прозрачность", dress: 'Гардероб', cua: "Управление компьютером", hide: 'Скрыть питомца', worlds: 'Мои World' },
   saveFailed: (why: string) => `Не сохранено: ${why}`,
-  stats: 'Анонимная статистика использования',
-  statsHint: 'Отправляет счётчики, время использования и настройки; никогда не отправляет разговоры, API Key и файлы. (Coopanion · survey.palailab.org)',
+  stats: "Отправлять итоги за день",
   statsDoc: 'Какие поля отправляются',
   groupGeneral: 'Общие',
   groupBehavior: 'Поведение',

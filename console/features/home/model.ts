@@ -3,6 +3,7 @@
  * connecting a service through the console's own routes (Coo Pet Provider's `connectVendor`, the
  * same the guide on the desktop uses). Only the provider package's browser-safe files are imported.
  */
+import type { LocalReview } from './review.ts';
 import { get, post } from '../../base/api.ts';
 import { connectChatGPT, connectVendor, testEndpoint, type ConnectResult, type WebUiCall } from 'cortico-provider-coo/src/connect.ts';
 
@@ -11,6 +12,7 @@ export { VENDOR_ICONS } from 'cortico-provider-coo/src/icons.ts';
 export { connectChatGPT, connectVendor, testEndpoint, type ConnectResult };
 
 export interface Status {
+  tina?: LocalReview;
   loop?: { paused?: boolean };
   modelConnection?: { ready: boolean; name: string; model: string | null; module: string; moduleTitle: string; baseUrl?: string } | null;
 }

@@ -175,7 +175,7 @@ test('W-1127: cua_act validates roi (string/array/invalid) and forwards roi+upsc
   }
 });
 
-test('W-1127: SYSTEM_PROMPT includes grid/marker and unchanged-frame rules and UNKNOWN_VERB hint lists path', async () => {
+test('W-1127: SYSTEM_PROMPT omits inactive overlay hints and UNKNOWN_VERB hint lists path', async () => {
   const { fetchImpl, requests } = makeMockFetch([
     '«bogus!123»',
     '«done!"recovered"»',
@@ -191,9 +191,9 @@ test('W-1127: SYSTEM_PROMPT includes grid/marker and unchanged-frame rules and U
   });
   assert.equal(res.ok, true);
   const sysPrompt = requests[0].body.messages[0].content;
-  assert.match(sysPrompt, /pixel grid|previous-action marker/i);
-  assert.match(sysPrompt, /magenta=click\/move, green->red=drag/);
-  assert.match(sysPrompt, /frame did not change/i);
+  assert.doesNotMatch(sysPrompt, /pixel grid|previous-action marker/i);
+  assert.match(sysPrompt, /«path!/);
+  assert.doesNotMatch(sysPrompt, /do not repeat/i);
   assert.equal(res.steps[0].parseError, 'UNKNOWN_VERB');
   assert.match(res.steps[0].parseHint, /drag\/path\/type/);
   assert.match(requests[1].body.messages[1].content[0].text, /invalid\(UNKNOWN_VERB\).*path/);
@@ -221,7 +221,7 @@ test('W-1127/W-1151: unchanged-frame note is injected after non-wait action, sup
 
   assert.equal(userTexts[0].includes('Frame did not change'), false);
   assert.match(userTexts[1], /NOTE: Frame did not change after the last action/);
-  assert.match(userTexts[2], /WARNING: The previous action did not complete the goal\. Do NOT repeat/);
+  assert.match(userTexts[2], /Recent actions repeated near/);
   assert.match(userTexts[2], /NOTE: Frame did not change after the last action/);
   assert.equal(userTexts[3].includes('NOTE: Frame did not change'), false);
   assert.match(userTexts[4], /NOTE: Frame did not change after the last action/);
@@ -246,8 +246,8 @@ test('W-1127: A-B-A early oscillation warning enables step-4 recovery while pres
   assert.equal(recRes.ok, true);
   assert.equal(recRes.doneReason, 'recovered_from_aba');
   const recUsers = recMock.requests.map(r => r.body.messages[1].content[0].text);
-  assert.equal(recUsers[2].includes('A-B-A oscillation'), false);
-  assert.match(recUsers[3], /WARNING: Possible A-B-A oscillation detected.*Do NOT return to/);
+  assert.equal(recUsers[2].includes('A-B-A sequence'), false);
+  assert.match(recUsers[3], /Recent A-B-A sequence/);
 
   const tripMock = makeMockFetch([
     '«click!100,100»',
@@ -257,6 +257,7 @@ test('W-1127: A-B-A early oscillation warning enables step-4 recovery while pres
   ]);
   const tripDriver = makeLoopStubDriver({ hashes: ['b1', 'b2', 'b3', 'b4'] });
   const tripRes = await runCerebellumLoop({
+    oscillationWindow: 6,
     goal: 'trip on ABAB',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('aba-trip'),
@@ -268,5 +269,5 @@ test('W-1127: A-B-A early oscillation warning enables step-4 recovery while pres
   assert.equal(tripRes.reason, 'stuck_oscillation');
   assert.equal(tripRes.stepCount, 4);
   assert.equal(tripRes.steps[3].tripped, 'stuck_oscillation');
-  assert.match(tripMock.requests[3].body.messages[1].content[0].text, /WARNING: Possible A-B-A oscillation detected/);
+  assert.match(tripMock.requests[3].body.messages[1].content[0].text, /Recent A-B-A sequence/);
 });

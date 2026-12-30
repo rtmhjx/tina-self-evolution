@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-fast-cua",
-  "version": "0.1.8-tina.2",
+  "version": "4.0.0",
   "type": "module",
   "description": "Optional X11 and Windows desktop actions with local OCR and a configurable vision endpoint.",
   "main": "./index.mjs",
@@ -50,7 +50,16 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check index.mjs && node --check src/config.mjs && node --check src/tool-specs.mjs && node --check src/fast_target.mjs && node --check src/ril.mjs && node --check src/x11_driver.mjs && node --check src/win_http_driver.mjs && node --check src/win_3tier_router.mjs && node --check src/ocr_locate.mjs && node --check src/montage.mjs && node --check src/cerebellum.mjs"
+    "check": "node --check index.mjs && node --check src/config.mjs && node --check src/tool-specs.mjs && node --check src/receipt.mjs && node --check src/fast_target.mjs && node --check src/ril.mjs && node --check src/x11_driver.mjs && node --check src/win_http_driver.mjs && node --check src/win_3tier_router.mjs && node --check src/ocr_locate.mjs && node --check src/montage.mjs && node --check src/cerebellum.mjs"
   },
-  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)"
+  "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/cortico-world-fast-cua"
+  },
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-world-fast-cua#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
+  }
 }

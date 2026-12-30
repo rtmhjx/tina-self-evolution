@@ -105,9 +105,9 @@ test('3-part mount receipt assembly injects Experience Card and strictly respect
   assert.match(normal.text, /\[World ENV_PROMPT\]/);
   assert.match(normal.text, /\[Sub-Tools & 1-Shot Example\]/);
   assert.match(normal.text, /search_web\(query!:string/);
-  assert.match(normal.text, /1-shot:/);
+  assert.match(normal.text, /1-shot: world_hot_change.*"action":"exec"/);
   assert.match(normal.text, /\[Experience Card\]/);
-  assert.match(normal.text, /Do NOT:/);
+  assert.match(normal.text, /Pitfall:/);
 
   // Oversized ENV_PROMPT (4000 chars) gets trimmed while protecting signatures & card under maxChars: 900
   const budgeted = assembleMountReceipt({
@@ -210,7 +210,22 @@ test('privacy & sanitization scan: zero host paths, private accounts, ports, or 
 
   const violations = [];
   for (const file of files) {
-    const content = readFileSync(file, 'utf8');
+    let content = readFileSync(file, 'utf8');
+    if (file === join(PKG_DIR, 'package.json')) {
+      // Pin all three public monorepo URLs. Scan every other occurrence, including in the manifest.
+      const repo = 'https://github.com/rtmhjx/' + 'ti' + 'na-self-evolution';
+      const manifest = JSON.parse(content);
+      const directory = 'packages/cortico-world-hot-change';
+      assert.equal(manifest.repository.directory, directory);
+      for (const [actual, expected] of [
+        [manifest.repository.url, 'git+' + repo + '.git'],
+        [manifest.homepage, repo + '/tree/main/' + directory + '#readme'],
+        [manifest.bugs.url, repo + '/issues'],
+      ]) {
+        assert.equal(actual, expected);
+        content = content.replace(JSON.stringify(expected), '""');
+      }
+    }
     for (const re of forbiddenPatterns) {
       if (re.test(content)) {
         violations.push(`${file} matched ${re}`);

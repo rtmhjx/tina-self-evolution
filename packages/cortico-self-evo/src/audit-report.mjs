@@ -17,9 +17,9 @@ const PACKAGE_JSON_PATH = fileURLToPath(new URL('../package.json', import.meta.u
 function readPackageVersion() {
   try {
     const pkg = JSON.parse(readFileSync(PACKAGE_JSON_PATH, 'utf8'));
-    return pkg?.version || '3.5.3-tina.0';
+    return pkg?.version || '4.0.0';
   } catch {
-    return '3.5.3-tina.0';
+    return '4.0.0';
   }
 }
 
@@ -162,7 +162,7 @@ function collectToolSurfaceSummary(batches) {
 
   let diagnosis = 'No tool-surface overlap observed between Cortico built-in memory file tools and workspace_* tools.';
   if (overlapDetected) {
-    diagnosis = `Detected simultaneous mounting of ${builtinFileTools.length} Cortico built-in memory file tools and ${workspaceTools.length} workspace_* tools; small/fast models may confuse "your workspace" memory descriptions with host repository paths and fall back to workspace_run shell commands.`;
+    diagnosis = `Detected simultaneous mounting of ${builtinFileTools.length} Cortico built-in memory file tools and ${workspaceTools.length} workspace_* tools. This overlap alone does not establish a tool-selection error.`;
   }
 
   return {
@@ -251,6 +251,7 @@ export function runAuditReport({
 
   const propose = proposeImprovements({
     input: inputList,
+    stream,
     catalogPath,
     extraCatalogPaths,
     hours,
@@ -262,6 +263,7 @@ export function runAuditReport({
 
   const ablation = runAblationAudit({
     input: inputList,
+    stream,
     catalogPath,
     extraCatalogPaths,
     hours,
@@ -273,6 +275,7 @@ export function runAuditReport({
 
   const matrix = runModelSwapMatrix({
     input: inputList,
+    stream,
     catalogPath,
     extraCatalogPaths,
     profiles,
@@ -361,6 +364,8 @@ export function runAuditReport({
 
   return {
     schemaVersion: 1,
+    evidenceKind: 'shadow_replay',
+    measuredBenefit: null,
     packageVersion: readPackageVersion(),
     generatedAt: new Date(effectiveNowMs).toISOString(),
     windowHours: replay.windowHours,
@@ -377,6 +382,9 @@ export function runAuditReport({
       extraCatalogLabels: (extraCatalogPaths || []).map((p, i) => anonymizeCatalogLabel(p, i + 1)),
     },
     overview: {
+      independentTasks: replay.summary.independentTasks,
+      matchedErrorFacts: replay.summary.matchedErrorFacts,
+      deviceResults: replay.summary.deviceResults,
       filesScanned: replay.summary.filesScanned,
       totalCallsScanned: replay.summary.totalCallsScanned,
       totalRoundsSimulated: replay.summary.totalRoundsSimulated,
@@ -399,9 +407,7 @@ export function runAuditReport({
       gatedButFailedHits: replay.summary.gatedButFailedHits,
       proposalCount: sanitizedProposals.length,
       swapSurvivalPass: matrix.swapSurvivalPass,
-      latencySlaPass: replay.latencyMs.samples >= 20
-        ? replay.latencyMs.p95Ms < 2.0
-        : replay.latencyMs.p50Ms < 2.0,
+      latencySlaPass: replay.latencyMs.samples > 0 && replay.latencyMs.p95Ms < 2.0,
     },
     toolSurfaceOverlap,
     shellGravity,
@@ -497,6 +503,7 @@ export function formatAuditMarkdown(report) {
     `- **Engine**: \`cortico-self-evo@${report.packageVersion}\``,
     `- **Generated At**: \`${report.generatedAt}\``,
     `- **Sources**: ${sourceList} | **Window**: \`${windowLabel}\` | **Catalog**: \`${report.privacy.catalogLabel}\``,
+    `- **Evidence**: shadow replay of ${ov.independentTasks} identified tasks, ${ov.matchedErrorFacts} matched error facts. Outcome benefit was not measured.`,
     `- **Observed Models**: ${modelList}`,
     '',
     '## 1. Executive Health Summary',
@@ -508,9 +515,9 @@ export function formatAuditMarkdown(report) {
     `| **Tool Surface Overlap** | ${ovp.builtinFileToolsCount} built-in memory tools + ${ovp.workspaceToolsCount} \`workspace_*\` tools | ${ovp.detected ? 'COLLISION DETECTED' : 'CLEAN'} |`,
     `| **Shell Gravity** | ${sg.calls} read/search shell runs (${sg.gravityShareOfRunsPct}% of \`workspace_run\`, max streak ${sg.maxStreak}) | ${sg.calls >= 2 ? 'NUDGE ACTIVE' : 'LOW'} |`,
     `| **Shadow Reflex Injection** | ${ov.shadowTriggeredRounds}/${ov.totalRoundsSimulated} rounds (${ov.shadowTriggerRatePct}%), ${tok.baselineEstTokens} tok (${tok.avgTokensPerAllRounds} tok/round) | ${ov.strongClearGatedRounds} strong-clear gated |`,
-    `| **Ablation Thinning** | ${tok.baselineEstTokens} -> ${tok.thinnedEstTokens} tok (${tokDeltaLabel}) | ${tok.allSalvagePreserved ? '100% SALVAGE PRESERVED' : 'REVIEW'} |`,
+    `| **Ablation Thinning** | ${tok.baselineEstTokens} -> ${tok.thinnedEstTokens} tok (${tokDeltaLabel}) | ${tok.allSalvagePreserved ? 'ERROR COVERAGE RETAINED' : 'REVIEW'} |`,
     `| **Router Latency SLA** | p50=${tok.latencyMs.p50Ms}ms, p95=${tok.latencyMs.p95Ms}ms, p99=${tok.latencyMs.p99Ms}ms (target < 2.0ms) | ${ov.latencySlaPass ? 'PASS' : 'FAIL'} |`,
-    `| **Brain-Swap Survival** | ${report.matrix.profileCount} tier profiles tested (\`weak\` / \`mid\` / \`strong\`) | ${report.matrix.swapSurvivalPass ? 'PASS' : 'FAIL'} |`,
+    `| **Simulated policy checks** | ${report.matrix.profileCount} profiles replayed | ${report.matrix.swapSurvivalPass ? 'PASS' : 'FAIL'} |`,
     '',
     '## 2. Tool Surface Overlap & Shell Gravity',
     '',
@@ -518,7 +525,7 @@ export function formatAuditMarkdown(report) {
     `- **Built-in Memory Tools Observed (${ovp.builtinFileToolsCount})**: ${ovp.builtinFileTools.length ? ovp.builtinFileTools.map((t) => `\`${t}\``).join(', ') : 'none'}`,
     `- **Workspace Tools Observed (${ovp.workspaceToolsCount})**: ${ovp.workspaceTools.length ? ovp.workspaceTools.map((t) => `\`${t}\``).join(', ') : 'none'}`,
     `- **\`workspace_run\` Dominance**: ${sg.workspaceRunCalls}/${ov.totalCallsScanned} calls (${sg.workspaceRunSharePct}%), vs \`workspace_read\`=${sg.workspaceReadCalls} and \`workspace_search\`=${sg.workspaceSearchCalls}`,
-    `- **Shell Gravity Streaks**: ${sg.calls} pure read/search calls, max consecutive streak=${sg.maxStreak}, streaks >= 2=${sg.streaksGe2}, \`workspace-shell-gravity-nudge\` fired=${sg.nudgeTriggersObserved} times`,
+    `- **Shell Gravity Streaks**: ${sg.calls} pure read/search calls, max consecutive streak=${sg.maxStreak}, streaks >= 2=${sg.streaksGe2}`,
     `- **Top Shell Read Commands**: ${sg.topShellReadCommands.length ? sg.topShellReadCommands.map((c) => `\`${c.command}\` (${c.count})`).join(', ') : 'none'}`,
     `- **Diagnosis**: ${ovp.diagnosis}`,
     `- **Cross-Workspace Write Mismatch**: ${report.crossWorkspaceWrite?.detected ? `\`${report.crossWorkspaceWrite.signal}\` (${report.crossWorkspaceWrite.count} event(s)); ${report.crossWorkspaceWrite.hint}` : '`detected=false`'}`,
@@ -559,7 +566,7 @@ export function formatAuditMarkdown(report) {
     '|---|---:|---:|---:|',
     `| **Estimated Reflex Tokens** | ${tok.baselineEstTokens} tok | ${tok.thinnedEstTokens} tok | ${tokDeltaLabel} |`,
     `| **Estimated Prompt Chars** | ${tok.baselineEstChars} chars | ${tok.thinnedEstChars} chars | ${charDeltaLabel} |`,
-    `| **Salvage Signals Retained** | ${tok.salvageSignalsBefore} | ${tok.salvageSignalsAfter} | ${tr.salvagePreservedPct}% preserved |`,
+    `| **Matched error facts** | ${tok.salvageSignalsBefore} | ${tok.salvageSignalsAfter} | ${tr.salvagePreservedPct == null ? 'n/a' : tr.salvagePreservedPct + '% coverage'} |`,
     `| **Avg Tokens / Triggered Round** | ${tok.avgTokensPerTriggeredRound} tok | - | - |`,
     `| **Avg Tokens / All Rounds** | ${tok.avgTokensPerAllRounds} tok | - | - |`,
     '',
@@ -591,7 +598,7 @@ export function formatAuditMarkdown(report) {
     lines.push('No reflex cards were triggered in this trajectory.', '');
   } else {
     lines.push(
-      '| Reflex ID | Stage | Triggers | EstTok | Salvage | Salv/1k Tok | Net Saved | Verdict |',
+      '| Reflex ID | Stage | Triggers | EstTok | Facts | Facts/1k Tok | Net Saved | Verdict |',
       '|---|---|---:|---:|---:|---:|---:|---|',
     );
     for (const c of report.ablation.cards) {
@@ -605,14 +612,14 @@ export function formatAuditMarkdown(report) {
   lines.push(
     '## 7. Step 5 Cross-Model Brain-Swap Matrix',
     '',
-    '| Profile | Tier | Triggered | Strong-Clear Gated | EstTok | Tok/Round | L3/L2/L1 | GravNudge | Salvage | p95 (ms) |',
+    '| Profile | Tier | Triggered | Strong-Clear Gated | EstTok | Tok/Round | L3/L2/L1 | GravNudge | Facts | p95 (ms) |',
     '|---|---|---:|---:|---:|---:|---|---:|---:|---:|',
   );
 
   for (const r of report.matrix.matrix) {
     const lvls = `${r.byLevel.L3}/${r.byLevel.L2}/${r.byLevel.L1}`;
     lines.push(
-      `| \`${escapeMdCell(r.profile)}\` | ${r.modelTier} | ${r.triggeredRounds} | ${r.strongClearGatedRounds} | ${r.estTokens} | ${r.avgTokensPerRound} | ${lvls} | ${r.shellGravityNudges} | ${r.realSalvage} | ${r.latencyP95Ms} |`,
+      `| \`${escapeMdCell(r.profile)}\` | ${r.modelTier} | ${r.triggeredRounds} | ${r.strongClearGatedRounds} | ${r.estTokens} | ${r.avgTokensPerRound} | ${lvls} | ${r.shellGravityNudges} | ${r.matchedErrorFacts} | ${r.latencyP95Ms} |`,
     );
   }
 

@@ -71,7 +71,9 @@ async function startServer() {
   await rm(DATA, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(DATA, { recursive: true });
   const log = openSync(LOG, 'w');
-  server = spawn(process.env.npm_node_execpath || 'node', ['--import', 'tsx', join(ROOT, 'scripts', 'console-test.ts'), '--port', String(PORT), '--data', DATA], {
+  const args = ['--import', 'tsx', join(ROOT, 'scripts', 'console-test.ts'), '--port', String(PORT), '--data', DATA];
+  if (process.argv.includes('--test-services')) args.push('--test-services');
+  server = spawn(process.env.npm_node_execpath || 'node', args, {
     cwd: ROOT,
     stdio: ['ignore', log, log, 'ipc'],
     windowsHide: true,
@@ -128,8 +130,21 @@ async function auditPage() {
   const scrolls = (v) => v === 'auto' || v === 'scroll';
   const lineCount = (el) => {
     const range = document.createRange();
-    range.selectNodeContents(el);
-    return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+    // A flex row can contain a caption, a count and a required marker at
+    // different font sizes. Their top edges differ even on the same line.
+    // Inspect glyph boxes, excluding element boxes that span several lines.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const lines = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent.trim()) continue;
+      range.selectNodeContents(walker.currentNode);
+      for (const r of range.getClientRects()) {
+        if (!r.width || !r.height) continue;
+        const middle = (r.top + r.bottom) / 2;
+        if (!lines.some(y => r.top < y && y < r.bottom)) lines.push(middle);
+      }
+    }
+    return lines.length;
   };
 
   function glyphCut(el, s) {

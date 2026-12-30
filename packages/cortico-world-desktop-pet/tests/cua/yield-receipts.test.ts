@@ -56,7 +56,7 @@ async function receiptWorld(result: InputResult, language: ModelLanguage) {
   `);
   const original = await vi.importActual<typeof import('node:child_process')>('node:child_process');
   vi.mocked(fork).mockImplementation((_file, _args, options) => original.fork(entry, [], { ...options, execArgv: [] }));
-  const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' as const, skipTerminalAsk: true };
+  const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' as const, skipTerminalAsk: true };
   cfg.screenshot.afterAction = false;
   cfg.screenshot.settleMs = 0;
   const world = new Cua({ cfg: () => cfg, modelLanguage: () => language });
@@ -88,7 +88,7 @@ describe.each(['zh', 'en'] as const)('yield receipts in %s', (language) => {
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ level: 'debug', area: 'desktop-pet.cua', msg: 'input yielded', data: {
       tool: 'pet_cua_click', waitedMs: CUA_DEFAULTS.maxYieldWaitMs, activity: result.activity,
-      foreground: result.foreground, foregroundApp: result.foregroundApp, cursor: result.cursor,
+      foregroundApp: result.foregroundApp, cursor: result.cursor,
     } });
   });
 

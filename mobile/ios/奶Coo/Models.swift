@@ -21,7 +21,17 @@ enum CooError: LocalizedError {
 struct PairResponse: Decodable { let `protocol`: String; let server_id: String; let token: String }
 struct Health: Decodable { let `protocol`: String; let server_id: String; let ok: Bool; let files: Bool? }
 struct Ack: Decodable { let id: String; let state: String }
-struct Feed: Decodable { let server_id: String; let items: [FeedItem]; let next_cursor: Int; let has_more: Bool }
+struct Feed: Decodable {
+    let server_id: String; let items: [FeedItem]; let next_cursor: Int; let has_more: Bool
+    let coo_event_head: EventHead?
+
+    struct EventHead: Decodable {
+        let cursor: String?
+        init(from decoder: Decoder) {
+            cursor = try? decoder.singleValueContainer().decode(String.self)
+        }
+    }
+}
 struct FeedItem: Decodable {
     let id: String; let kind: String; let text: String; let created_at: String
     let in_reply_to: String?; let state: String?; let source_ref: String?

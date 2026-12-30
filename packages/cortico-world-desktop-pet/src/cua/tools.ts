@@ -5,11 +5,11 @@
  */
 import type { ToolDef } from 'cortico/core/types.ts';
 
-const shot = { type: 'boolean', description: 'Attach a screenshot afterwards; defaults to the configuration (attach). Leave it out only for a step whose result you do not need to see; after a step that may open a window or dialog, look before typing.' };
+const shot = { type: 'boolean', description: 'Attach the current display after input.' };
 const button = { type: 'string', enum: ['left', 'right', 'middle'], description: 'Default left' };
 const xy = {
-  x: { type: 'integer', minimum: 0, description: 'Horizontal position, in pixels of the latest screenshot' },
-  y: { type: 'integer', minimum: 0, description: 'Vertical position, in pixels of the latest screenshot' },
+  x: { type: 'integer', minimum: 0, description: 'X in pet screenshot pixels' },
+  y: { type: 'integer', minimum: 0, description: 'Y in pet screenshot pixels' },
 };
 
 /** The longest hold of `pet_cua_key`, in seconds: the longest wait of `pet_cua_wait`. */
@@ -20,7 +20,7 @@ export const CUA_OFF_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'pet_cua_open_settings',
     tags: ['act'],
-    description: 'Computer use is off. Open the settings window at its switch, where the person reads what turning it on risks and can turn it on. Only after the person has agreed to open it.',
+    description: 'With permission, open the desktop pet’s computer-use settings. This does not enable input.',
     parameters: { type: 'object', properties: {}, required: [] },
   },
 ];
@@ -115,8 +115,8 @@ export const CUA_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'pet_cua_type',
     tags: ['act'],
-    description: 'Type text at the current input focus (any language, whatever state the input method is in); \\n presses Enter once. Click where the text goes first.',
-    parameters: { type: 'object', properties: { text: { type: 'string', maxLength: 2000 }, screenshot: shot }, required: ['text'] },
+    description: 'Type text at the current input focus (any language, whatever state the input method is in); \\n presses Enter once.',
+    parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1 }, screenshot: shot }, required: ['text'] },
   },
   {
     name: 'pet_cua_key',
@@ -151,3 +151,13 @@ export const CUA_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
     parameters: { type: 'object', properties: { seconds: { type: 'number', minimum: 0, maximum: 30 } }, required: ['seconds'] },
   },
 ];
+
+/** The catalogue lists all tools. Only advertise input on a controllable desktop.
+ * Use a fresh nested schema so another instance cannot inherit this default. */
+export function cuaToolDecls(control: boolean, afterAction: boolean): ReadonlyArray<Omit<ToolDef, 'handler'>> {
+  return CUA_TOOL_DECLS.filter(d => control || !d.tags.includes('act')).map(d => {
+    const properties = d.parameters.properties as Record<string, unknown>;
+    if (!properties.screenshot) return d;
+    return { ...d, parameters: { ...d.parameters, properties: { ...properties, screenshot: { ...shot, default: afterAction } } } };
+  });
+}

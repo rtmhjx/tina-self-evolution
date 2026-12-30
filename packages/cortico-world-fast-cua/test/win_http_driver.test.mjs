@@ -836,7 +836,7 @@ test('win_http_driver 0.1.8 path action validates points and degrades cleanly to
     // Strict validation
     assert.throws(() => buildWinBridgeActionPayload({ type: 'path', points: [] }), /INVALID_PATH/);
     assert.throws(() => buildWinBridgeActionPayload({ type: 'path', points: [{ x: 10, y: 20 }] }), /INVALID_PATH/);
-    assert.throws(() => buildWinBridgeActionPayload({ type: 'path', points: Array.from({ length: 65 }, (_, i) => ({ x: i, y: i })) }), /INVALID_PATH/);
+    assert.equal(buildWinBridgeActionPayload({ type: 'path', points: Array.from({ length: 65 }, (_, i) => ({ x: i, y: i })) }).points.length, 65);
     assert.throws(() => buildWinBridgeActionPayload({ type: 'path', points: [{ x: 10, y: 20 }, { x: -5, y: 30 }] }), /INVALID_COORD/);
     assert.equal(buildWinBridgeActionPayload({ type: 'path', points: [{ x: 10, y: 10 }, { x: 10, y: 10 }] }), null);
 

@@ -1,8 +1,21 @@
+<!-- Owner: world/world.ts, app/link.js, ../../scripts/coolink-loopback.test.mjs -->
 # Tina CooLink · Android 可选客户端
 
-此分支把 FFA Hub 网页授权、移动登录、消息与输入悬浮窗接入 CooLink 的手机端 World。应用 ID 为 `net.tina.selfevolution.coolink`，可与其他 CooLink 安装并存。版本名沿用本地分支的 `0.1.0-beta.8`，本次集成的 Android 构建号为 `10009`。
+本分支从 10009 增加聊天行写入回执。Android 构建号为 `10012`，版本名为 `0.1.0-beta.8`，应用 ID 为 `net.tina.selfevolution.coolink`。使用 Cortico Link v1 的 `1.0-preview.5`。仅支持 CooDock 的旧宿主请使用独立的 [CooDock Android](../android/README.md)。
 
-**桌面兼容性**　应用连接提供 Cortico Link v1 的宿主，配对时需要电脑签发的配对信息。Tina 桌面稳定线基于 Coopanion 0.2.30 和 Cortico 0.2.22，未包含该宿主。要用稳定线和手机收发消息，请选用同仓的 [CooDock Android](../android/README.md)。本目录的客户端可单独构建、预览和测试。FFA Hub 登录不能替代设备配对，也不代表服务方已对本分支认证。
+## 用临时 Coo 验证一次收发
+
+在 Tina 仓库根目录安装锁定的 pnpm 依赖后运行以下命令。需要 Node.js 24 和 Git。也可随 `pnpm run test:community` 运行。
+
+```sh
+node --import tsx --test --test-concurrency=1 scripts/coolink-loopback.test.mjs
+```
+
+该测试用空目录启动 Coo，只在本机回环地址开放 Core 自带的 WebUI 和 Link。客户端使用应用的配对、World 和聊天页模块，页面由 jsdom 承载。脚本模型收到合成来信后调用一次 `phone_say`。测试核对聊天行、下一次模型请求里的工具结果、归档和自我进化观察计数，再移除配对，核对连接关闭、旧凭据失效并清理目录。无需手机、FFA Hub、外部模型、额外 World 或 CooDock 服务。
+
+`coolink-app.message` 携带 `source_kind=phone`、`reply_channel=coolink-app`。工具回执首行 JSON 与 `coolink-app.self` 的 `kind=say` 归档共享 `operation_id`，后者只保存一次对话记录，不唤醒 Bot。仅 World 受理时为 `accepted/pending`。客户端核对新聊天行的文字后才返回 `completed/succeeded` 和 `evidence=chat_dom`。系统通知送达、屏幕可见性与已读状态均未知。
+
+**Local check** Run the command above from the Tina root after installing workspace dependencies. It pairs the app modules with a temporary Coo over loopback, checks one scripted reply against the DOM and Core archive, then revokes the pairing. A `chat_dom` receipt confirms insertion only. It provides no evidence of notification delivery or reading.
 
 ## 从源码构建
 
@@ -21,7 +34,7 @@ npm run build:preview
 
 ### 构建 Android 应用
 
-安装 JDK 17 和 Android SDK，其中包含 API 36 或更高的平台、Build Tools。将 JDK 的 bin 加到 PATH 并设置 ANDROID_HOME。应用最低要求 Android 11，目标 API 35。
+本机验证使用 JDK 17、Android SDK Platform 35 和 Build Tools 34.0.0。将 JDK 的 bin 加到 PATH 并设置 ANDROID_HOME。应用最低要求 Android 11，目标 API 35。
 
 ```sh
 npm run test:ime
@@ -32,11 +45,15 @@ npm run build:android
 
 ## 登录、配对和隐私
 
+- Link 配对凭据具有宿主管理权限。仅与可信宿主配对，断开连接仍保留配对。移除设备需由宿主撤销授权。FFA Hub 登录与 Link 配对相互独立。
+
 - Hub 默认地址为 [https://ffahub.net](https://ffahub.net/)。网页授权采用[官方接入指南](https://ffahub.net/integration-guide.md)的主机登录流程。移动登录和特定服务会话是否开放取决于服务端配置。
 - 初始连接列表为空。请仅连接自己的设备，公网使用 HTTPS 和 WSS。旧式局域网地址支持 HTTP 和 WS，请限于可信网络。会话保存在应用的本地存储中，退出登录会清除应用内的 Hub 会话。
 - 手机 World 只向模型呈现 Hub 登录状态。相机、麦克风、通知与悬浮窗功能需要对应的设备授权。崩溃信息保存在应用内，分享前请自行检查内容。
 
 ## 来源和改动
+
+2026-12-30，Tina 分支（rtmhjx 与贡献者）补充聊天写入回执、双语提示和独立宿主验证。保留 Pal AI Lab 的署名及原有许可。10012 仅标识本分支构建，未合入其他实验分支的控制或音频改动。
 
 2026-12-24 以 [Pal-AI-Lab/CooLink](https://github.com/Pal-AI-Lab/CooLink/tree/8e4be9ede6562b21ed3acbe95f536b95ca8f6227) 为基础，合入项目所有者的 FFA Hub、手机 World 与 Android 修订。窗口和键盘处理沿用项目所有者的 CooDock 实现。本次集成调整了应用标识、构建脚本、离线资源、默认更新行为和授权状态测试。只带 Coo 形象，未带其他角色贴图、语音素材、个人账号、私有服务地址或签名材料。
 

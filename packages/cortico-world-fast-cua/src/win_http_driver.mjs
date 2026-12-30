@@ -246,9 +246,6 @@ export function buildWinBridgeActionPayload(action) {
       if (rawPts.length < 2) {
         throw new Error('INVALID_PATH: at least 2 points required');
       }
-      if (rawPts.length > 64) {
-        throw new Error(`INVALID_PATH: too many points (${rawPts.length} > 64)`);
-      }
       const pts = rawPts.map((p, idx) => ({
         x: checkCoord(p?.x, `points[${idx}].x`),
         y: checkCoord(p?.y, `points[${idx}].y`),
@@ -304,7 +301,7 @@ export function buildWinBridgeActionPayload(action) {
       if (!Number.isFinite(dy) || dy === 0) return null;
       // Match X11/RIL convention: positive dy scrolls down, negative dy scrolls up.
       payload.direction = dy > 0 ? 'down' : 'up';
-      payload.amount = Math.min(20, Math.abs(dy));
+      payload.amount = Math.min(100, Math.abs(dy));
       return payload;
     }
     case 'type':
@@ -369,6 +366,7 @@ export function createWinHttpDriver(options = {}) {
   }
 
   async function executeRequest(method, pathAndQuery, { body, headers: extraHeaders, signal } = {}, handleResponse) {
+    signal?.throwIfAborted();
     const token = getToken();
     if (!token) {
       throw new Error('MISSING_WIN_BRIDGE_TOKEN: winBridgeToken or readable winBridgeTokenFile is required');
@@ -520,7 +518,7 @@ export function createWinHttpDriver(options = {}) {
     );
   }
 
-  async function probeCapabilities() {
+  async function probeCapabilities({ signal } = {}) {
     let hasFfmpeg = false;
     let ffmpegPath = null;
     try {
@@ -536,7 +534,7 @@ export function createWinHttpDriver(options = {}) {
     }
 
     try {
-      const health = await requestJson('GET', '/health');
+      const health = await requestJson('GET', '/health', { signal });
       const ok = health?.ok === true;
       return {
         ok,
@@ -1017,12 +1015,17 @@ export function createWinHttpDriver(options = {}) {
         };
       }
       const results = [];
-      for (const seg of payload.segments) {
-        if (signal?.aborted) {
-          throw (signal.reason || new Error('ABORTED'));
+      try {
+        for (const seg of payload.segments) {
+          signal?.throwIfAborted();
+          const segRes = await requestJson('POST', '/action', { body: seg, signal });
+          if (segRes.ok !== true) throw new Error('Segment was not acknowledged');
+          results.push(segRes);
         }
-        const segRes = await requestJson('POST', '/action', { body: seg, signal });
-        results.push(segRes);
+      } catch (cause) {
+        // An interrupted stroke may already have changed the screen.
+        if (!results.length) throw cause;
+        throw Object.assign(new Error('Incomplete segmented drag', { cause }), { dispatched: true });
       }
       return {
         ok: true,
@@ -1060,6 +1063,7 @@ export function createWinHttpDriver(options = {}) {
     }
 
     const res = await requestJson('POST', '/action', { body: payload, signal });
+    if (res.ok !== true) throw new Error('Bridge did not acknowledge input');
     return {
       ok: true,
       dryRun: false,

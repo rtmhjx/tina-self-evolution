@@ -146,7 +146,7 @@ export const FAST_TARGET_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['text'],
-  description: 'Try one Windows pointer action before the Vision loop. A hit completes the goal without a VLM call.',
+  description: 'Try one Windows pointer action before the Vision loop. A hit plans or dispatches one input without calling Vision.',
   properties: {
     text: { type: 'string', minLength: 1, maxLength: 200, description: 'Visible target label for UIA and WinRT OCR.' },
     controlType: { type: 'string', minLength: 1, maxLength: 80, description: 'Optional UIA control type, e.g. Button.' },
@@ -248,7 +248,6 @@ export async function locateFastTarget(driver, target, { windowTitle, roi, signa
   Object.assign(route.timings_ms, result?.timings_ms);
   const diagnostics = Array.isArray(result?.fallback_reasons) ? result.fallback_reasons : [];
   for (const reason of diagnostics) {
-    // Keep standalone W-1136 diagnostics unchanged while naming the skip here.
     if (skipUia && ['uia_skipped_by_option', 'uia_skipped_non_standard_window', 'uia_skipped_window_kind'].includes(reason)) continue;
     reasons.push(reason);
   }

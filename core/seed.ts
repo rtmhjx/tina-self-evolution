@@ -1,7 +1,9 @@
 /** First-run files of the app's deployment. */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AVATAR_FILE, CONSOLE_PORT, DISPLAY_NAME, followLanguage, seedPersona } from 'cortico-bot-coo';
+import product from '../app/product.cjs';
+import { claimDeployment } from '../app/product-data.cjs';
+import { AVATAR_FILE, DISPLAY_NAME, followLanguage, seedPersona } from 'cortico-bot-coo';
 import { chatgptEntry, defaultRegion, endpointName, firstVendor, vendorEntry } from 'cortico-provider-coo/src/vendors.ts';
 import type { Language } from 'cortico/core/language.ts';
 import { readTextFile } from 'cortico/core/util.ts';
@@ -27,6 +29,7 @@ export const MERGED_WORLD = 'coopanion';
  */
 export function seed(home: string, language: Language): void {
   const deploy = join(home, DEPLOYMENT);
+  claimDeployment(deploy);
   const workspace = join(deploy, 'workspace');
   mkdirSync(workspace, { recursive: true });
   mkdirSync(join(home, 'providers'), { recursive: true });
@@ -43,12 +46,12 @@ export function seed(home: string, language: Language): void {
       language,
       activeProvider: endpointName(vendor, region),
       providerSchemaVersion: 3,
-      web: { port: CONSOLE_PORT },
+      web: { port: product.port },
       worlds: {
-        'desktop-pet': { cua: { permission: CUA_ASK } },
+        'desktop-pet': { port: product.petPort, cua: { permission: CUA_ASK } },
         'free-search': { enabled: true },
-        'step45': { enabled: true },
-        'milkcoo-app': { enabled: false, host: '127.0.0.1' },
+        'milkcoo-app': { enabled: false, host: '127.0.0.1', port: product.mobilePort },
+        'peer-stream': { enabled: false, port: product.peerPort },
       },
     });
   }

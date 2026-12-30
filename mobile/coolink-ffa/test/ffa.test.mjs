@@ -41,7 +41,14 @@ test('Hub session validation, World prompts and phone events', async () => {
   assert.equal(vars['phone.hub'], 'signed in');
   phone.figure = () => ({ vocab: [{ id: 'wave', names: {}, kind: 'motion' }] });
   const tools = Object.fromEntries(w.tools().map(t => [t.name, t.handler]));
-  await tools.phone_say({ script: 'hello' });
+  const result = await tools.phone_say({ script: 'hello' }, { callId: 'test-say' });
+  const receipt = JSON.parse(result.split('\n')[0]);
+  assert.deepEqual(receipt, {
+    world_id: w.id, operation_id: 'test-say', action: 'phone_say',
+    phase: 'accepted', outcome: 'pending', evidence: 'world_only',
+  });
+  assert.equal(events[0].meta.operation_id, receipt.operation_id);
+  assert.equal((await tools.phone_say({ script: ' ' })).failed, true);
   await tools.phone_ask({ question: 'OK?' });
   await tools.phone_act({ actions: ['wave'] });
   assert.deepEqual(calls, ['say', 'ask', 'act']);

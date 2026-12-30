@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const ko: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "자동 업데이트", description: "업데이트를 자동으로 다운로드하고 앱 종료 시 설치합니다. 끄면 확인과 다운로드가 즉시 중지되며, 이미 다운로드한 업데이트도 자동 설치되지 않습니다." },
+    autoUpdate: { title: "자동 업데이트", description: "아래 주소에서 서명된 업데이트를 내려받아 종료 시 설치합니다. 끄면 확인, 다운로드 및 설치가 중단됩니다." },
     language: { title: '언어', description: '인터페이스와 Coo가 이 언어를 사용합니다. 바로 적용됩니다.' },
-    telemetry: { title: '익명 사용 통계', description: '대화 내용 없이 사용 횟수와 설정을 보내 Coopanion (survey.palailab.org) 개선에 도움을 줍니다. 보내는 항목은 docs/TELEMETRY.md에 있습니다.' },
+    telemetry: { title: "사용 통계", description: "무작위 설치 ID와 일별 실행 횟수, 토큰 수, 호출 및 오류 횟수를 전송합니다. 대화, 키, 파일은 제외됩니다." },
     contextRing: { title: '컨텍스트 링', description: '대화 페이지 입력란에 이전 대화를 정리하기까지 얼마나 남았는지 원으로 표시합니다.' },
-    roundsSoft: { title: '마무리 알림', suffix: '회', description: '한 번 깨어난 동안 모델 요청이 이만큼 쌓이면 Coo에게 하던 일을 마치고 턴을 끝내라고 알립니다.' },
-    roundsHard: { title: '한 번 깨어날 때 요청 한도', suffix: '회', description: '한 번 깨어난 동안 보낼 수 있는 최대 모델 요청 수이며, 도달하면 턴이 끝납니다.' },
+    roundsSoft: { title: '요청 횟수 알림', suffix: '회', description: '한 번 깨어난 동안 요청이 이 횟수에 도달하면 Coo에게 알립니다. 0이면 알림을 끕니다.' },
+    roundsHard: { title: '한 번 깨어날 때 요청 한도', suffix: '회', description: '한도에 도달하면 턴을 끝냅니다. 0은 무제한이며 모델 이용료가 늘어날 수 있습니다.' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `최근 모델 요청 ${n}번이 실패했습니다. 오류${status ? ` ${status}` : ''}: ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `모델 요청이 ${n}번 연속 실패했어요. 이 서비스는 도구를 호출할 때마다 사고 내용을 다시 보내야 하는데, Tina Self Evolution에서 이 서비스에는 그 설정이 꺼져 있어요. 개발자에게 알려 주세요: https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `모델 요청이 ${n}번 연속 실패했어요. 이 서비스는 도구를 호출할 때마다 사고 내용을 다시 보내야 하는데, ${productLabel}에서 이 서비스에는 그 설정이 꺼져 있어요. 개발자에게 알려 주세요: https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: '설정의 시작 페이지에서 API Key를 확인하세요. 거기서 연결을 테스트할 수 있습니다.',
       model: '설정의 시작 페이지에서 모델 이름을 확인하세요. 거기서 연결을 테스트할 수 있습니다.',
@@ -36,6 +38,7 @@ const ko: Translation<CoreText> = {
   quit: '앱 종료',
 
   status: {
+    computer: '컴퓨터 도구 사용 중', mobile: '휴대폰 도구 사용 중', controls: '제어 설정 여는 중', notes: '메모 정리 중', review: '도구 결과 검토 중',
     read: '읽는 중', browse: '둘러보는 중', memory: '기억', find: '찾는 중', search: '검색 중', write: '쓰는 중', edit: '고치는 중', append: '덧붙이는 중',
     delete: '삭제 중', moveFile: '옮기는 중', save: '저장 중', screen: '화면 보는 중', windows: '열린 창 보는 중', rightClick: '오른쪽 클릭 중', doubleClick: '더블클릭 중', click: '클릭 중',
     move: '마우스 옮기는 중', drag: '드래그 중', mouseDown: '마우스 버튼 누르는 중', mouseUp: '마우스 버튼 떼는 중', scroll: '스크롤 중', focus: '창 전환 중', type: '입력 중', key: '키 누르는 중', wait: '기다리는 중',

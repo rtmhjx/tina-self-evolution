@@ -33,6 +33,7 @@ import {
   type ConnectResult, type Region, type Status, type Vendor,
 } from './model.ts';
 import { S } from './strings.ts';
+import { reviewStatus } from './review.ts';
 
 const PET_PAGE = 'world:desktop-pet';
 
@@ -188,7 +189,8 @@ async function mount(ctx: PageContext): Promise<void> {
   const links = ui.rowbar();
   links.classList.add('home-links');
   links.append(getKey, regionLink, ui.h('span', 'grow'), otherLink);
-  model.body.append(need, picker, keyRow, quota, links, modelMsg);
+  const review = reviewStatus(ui);
+  model.body.append(need, picker, keyRow, quota, links, modelMsg, review.el);
   root.append(model.el);
 
   /* ---------- pet ---------- */
@@ -235,6 +237,7 @@ async function mount(ctx: PageContext): Promise<void> {
 
   const renderStatus = (st: Status) => {
     status = st;
+    review.render(st.tina);
     const mc = st.modelConnection;
     const ready = !!mc?.ready;
     need.hidden = ready;

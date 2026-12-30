@@ -16,6 +16,8 @@ export function memoryOptions(dataDir: string, allowSelfPatch: boolean) {
 
 export const reflexDb = (dataDir: string) => join(dataDir, 'self-evo', 'reflex.sqlite');
 
+export const reviewDb = (dataDir: string) => join(dataDir, 'self-evo', 'review.sqlite');
+
 // SelfMem passes the Git environment on to each subprocess. A Git hook can inherit another index.
 export function hasExternalGitTarget(): boolean {
   return Object.keys(process.env).some((key) =>

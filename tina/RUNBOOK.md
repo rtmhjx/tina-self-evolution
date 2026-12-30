@@ -15,6 +15,16 @@ Windows 便携版需先完整解压到可写的短路径，再运行 `Tina Self 
 | macOS 安装版 | `~/Library/Application Support/Tina Self Evolution` |
 | Linux 安装版 | 系统应用配置目录下的 `Tina Self Evolution`，通常为 `~/.config/Tina Self Evolution` |
 
+同一台机器可以分别运行三种桌面产品。安装目录与数据目录中的产品标识会阻止跨产品覆盖。原版兼容带有原部署记录的旧数据，其他产品初次使用请指定空目录。不要复制数据目录来实现跨产品同步。
+
+| 产品 | 控制台 | 桌宠 | 手机 | 副流 |
+| --- | ---: | ---: | ---: | ---: |
+| Tina Self Evolution | 17788 | 7797 | 7801 | 7811 |
+| Tina Learning | 17888 | 7897 | 7901 | 7911 |
+| Tina Personal | 18088 | 8097 | 8101 | 8111 |
+
+表内是新建时的首选端口。实际连接用当前进程公布的服务地址。已有部署的端口沿用原配置。配置分产品的[统计](../docs/TELEMETRY.md)和[更新](OTA.md)后，需要在该产品内分别开启。
+
 备份前先退出桌面应用和运行中的 Swarm，完整复制对应目录。部署文件、SQLite 旁的 WAL 文件、Git 历史和扩展目录可能互相关联。不要将数据复制到本库会提交的路径中。源码版应用数据位于 `build/data`，清理构建缓存时请保留此目录。
 
 ## 笔记与经验
@@ -22,18 +32,30 @@ Windows 便携版需先完整解压到可写的短路径，再运行 `Tina Self 
 1. 打开高级设置的 **Tina** 分组。确认记忆已启用，保留身份文档改写开关为关闭状态。修改这些项目后重启。
 2. 让 Coo 记下无敏感信息的测试笔记，另开会话请它搜索该笔记。没有 Git 时，笔记工具停用，其他功能可继续运行。
 3. 经验反馈默认使用 `shadow`。观察工具执行结果和本地统计后，可以用 `active` 进行临时提示，或用 `off` 关闭。临时提示不追加到用户或助手的会话历史中。
-4. 下面两条命令只读计数，不显示笔记内容。若使用自定义目录，把示例中的路径改为所选部署的 `data` 子目录。首次写入前，可能返回 `initialized: false`。
+4. 下面三条命令只读计数，不显示笔记内容。若使用自定义目录，把示例中的路径改为所选部署的 `data` 子目录。首次写入前，可能返回 `initialized: false`。
 
 ```sh
 pnpm run state memory --data-dir build/data/home/companion/data
 pnpm run state evolution --data-dir build/data/home/companion/data
+pnpm run state review --data-dir build/data/home/companion/data
 ```
 
-记忆保存在部署数据下的 `self-mem`，经验库为 `self-evo/reflex.sqlite`。Tina 默认不会自动导入旧助手的聊天和私人记忆。普通笔记由记忆工具显式写入。工作区有自己的文件和历史。不要把含密钥的目录用作模型工作区。
+[本机复盘](../docs/TINA-REVIEW.md) 使用 `self-evo/review.sqlite` 关联工具、任务和笔记版本。记忆保存在部署数据下的 `self-mem`，经验库为 `self-evo/reflex.sqlite`。Tina 默认不会自动导入旧助手的聊天和私人记忆。普通笔记由记忆工具显式写入。工作区有自己的文件和历史。不要把含密钥的目录用作模型工作区。
 
 ## 工作区与多进程
 
-要编辑文件，先新建一个用于试验的目录并准备好可回退的版本，再在 World 设置启用 `workspace`。执行的命令拥有当前宿主账户的权限。使用 `hot-change` 前需要登记可信模块路径、通信形式和允许的工具。Step 4/5 的只读建议可以独立运行，无需开放 shell。
+桌面部署位于数据根的 `home/companion/`。同名文件可能属于不同目录。
+
+| 使用入口 | 存放位置 | 核验方式 |
+| --- | --- | --- |
+| Coo 自带的文件工具 | `workspace/` | 以 `read_file` 读回，Git 可用时保留版本 |
+| `mem_note`、`mem_read`、`mem_ledger` | `data/self-mem/` | 笔记指定 Git 修订，账本读取后可用 `expectedRevision` 做条件写入 |
+| 选装的 `workspace_*` | 默认 `data/workspace/`，或你配置的工作目录 | 使用该 World 的文件工具或命令在同一根目录复核 |
+| Swarm 节点的文件工具 | 组目录下的 `byok/deployments/<id>/data/sessions/<runId>/workspace/` | 工作进程报相对路径，旗舰用 `review_delivery` 读取 |
+
+开启 `workspace` 前选定目录及权限。命令拥有当前宿主账户的权限。使用 `hot-change` 时登记可信模块和可调用工具。Step 4/5 的离线评估无需开放 shell。
+
+`mem_ledger` v2 的 `revision` 是整本可见正文的 16 位摘要，与笔记的 `rev` 不同。修改冲突时读取当前内容再决定怎样合并。显式空字符串会删除选中的范围，整本替换时可清空全本。省略正文、`null`、纯空白或互相冲突的别名会被拒绝。旧客户端若把缺失正文转换成空串，应同时升级。删除笔记章节请显式给出 `section` 与 `content: ""`。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -45,7 +67,7 @@ pnpm run state evolution --data-dir build/data/home/companion/data
 
 Windows 便携版在解压目录中打开 PowerShell，把上表的 `pnpm run swarm` 换成 `.\tina-swarm.cmd`。例如 `.\tina-swarm.cmd selftest` 不需要另装 Node.js 或 Git。自检会创建临时目录，运行完毕后自动清理。实际使用时，默认将状态和笔记保存在当前目录的 `.cortico-swarm` 下，请单独备份。
 
-[协作命令](../scripts/swarm/README.md) 说明自己的模型、派单和停止操作。真实模型模式的单次默认时限为 15 分钟。共享笔记位于本组的独立目录。工作进程只开放笔记、任务账本和回报工具。手动启动桌面 World 与命令行 Swarm 时请使用不同端口。
+[协作命令](../scripts/swarm/README.md) 说明使用自己的模型、按原任务号修订和停止运行的方法。默认 15 分钟后停止。从桌面单独启用副流时，请与命令行进程使用不同端口。
 
 ## 搜索、星邮、登录与手机
 
@@ -75,11 +97,20 @@ Windows 便携版在项目源码根目录用 Node.js 24 运行下列命令。这
 node scripts/fetch-release.mjs workshop --portable ".\dist\windows-x64"
 ```
 
-首次创建的 Tina 桌面部署把 `milkcoo-app` 设为关闭状态和回环监听。要使用手机，在可信局域网中选择电脑实际的局域网地址，设置访问凭据，确认只允许自己的设备访问，再开启该 World。桌面版已有独立通道，默认端口 7801。详见 [Android](../mobile/android/README.md) 和 [iOS](../mobile/ios/README.md)。不要公开个性化安装包或连接码。跨网中继按其自己的规则使用，测试不访问付费中继。
+首次创建的 Tina 桌面部署把 `milkcoo-app` 设为关闭状态和回环监听。要使用手机，在可信局域网中选择电脑实际的局域网地址，设置访问凭据，确认只允许自己的设备访问，再开启该 World。开启后先核对本产品的手机端口。设备受理和效果确认分开显示。等候超时请用原操作号查询，避免重复执行。详见 [Android](../mobile/android/README.md) 和 [iOS](../mobile/ios/README.md)。不要公开个性化安装包或连接码。跨网中继按其自己的规则使用，测试不访问付费中继。
+
+### 用 CooLink 收发消息
+
+1. 桌面程序运行时，从托盘菜单选择 **CooLink 设备设置**，浏览器打开当前 Core 的设置。在 **其他设备** 中启用 **允许其他设备连接**，再生成配对码。只有这一步会开启入口。若系统不显示托盘，在本机打开本次 `logs/core.log` 中的 WebUI 地址，点齿轮进入设置。
+2. 在手机 CooLink 选择 **连接电脑 → 填写地址或配对链接**，使用电脑配对卡给出的局域网地址和端口，再输入当次六位码。无需 FFA Hub 账号。配对凭据具有宿主管理权限，直接连接为明文，仅用于可信网络和自己的设备。
+3. 在电脑核对 **已配对的设备** 中的在线状态。需要自动回复时配置模型并恢复运行。一次 `phone_say` 的 `chat_dom` 只说明客户端写入聊天行。`world_only` 表示接收，尚未证实显示。
+4. 配对和开关跨重启保留。要撤销授权，在 **其他设备** 移除对应设备并确认，随后可关闭连接开关。单独关开关会关闭监听和作废配对码，保留已授权设备。
 
 ## 打包与核验
 
-从 Git 源码构建时，`pnpm run assets:mobile` 可恢复上游通用模板。已经有原始 npm 压缩包时，可加 `--archive /path/to/package.tgz`。完整模板会增加约 117 MB 磁盘用量。运行 `pnpm run doctor --require-mobile` 核验，之后可以重新打包常规应用。Windows 便携包固定排除下载的 APK、IPA 与 ZIP，另行提供独立 Android 测试包。
+默认构建不捎带本地下载的 APK、IPA 或 ZIP。要内置一个 Android Companion v88，请先独立核对来源并用 Android SDK 的 `apksigner verify --verbose --print-certs` 验签。将 `TINA_ANDROID_TEMPLATE` 指向空白 APK 的绝对路径，`TINA_ANDROID_SHA256` 设为已核准的 64 位小写摘要，再运行打包命令。构建时还会核对清单、资源和签名结构。摘要只能确认选中的是同一份文件。测试签名仅用于本机验证。
+
+`pnpm run assets:mobile` 能恢复旧上游通用模板，已有原始 npm 压缩包时可加 `--archive /path/to/package.tgz`。此操作额外占用约 117 MB，仅用于开发兼容测试，`pnpm run doctor --require-mobile` 可检查旧资源。旧版 v71 与本项目 v88 的应用标识不同，无法直接覆盖升级。
 
 ```sh
 pnpm run setup:electron
@@ -92,16 +123,24 @@ pnpm run build:windows-portable
 ## 遇到问题
 
 - 只有 Electron 缺失时，源码类型检查和大部分回归仍可用。运行 `pnpm run setup:electron`，需要离线安装时加 `--archive` 和与当前平台、架构及版本匹配的 Electron 官方 ZIP 路径。然后执行 `pnpm run doctor --require-electron`。
-- 桌面与手机连接失败时，先检查 World 的监听地址、端口、凭据和本机防火墙。CooLink 的 Link v1 需要额外的宿主能力。
+- 桌面与手机连接失败时，先核对所用协议。CooDock 使用该 World 配置的地址和凭据。CooLink 走 Cortico 原生 Link，不需要打开 CooDock。仅与自己管理的可信设备配对。断开不会撤销管理权限，移除设备后再检查配对是否失效。
 - 第三方发行包校验失败时先保留本地文件，查阅对应锁文件和上游变更。不要跳过校验。
 - 没有图形会话、系统语音组件、真机、专用中继或额外客户端模板的环境，会有相应的跳过项。离线验证使用临时目录、合成数据和进程内回环服务，不以用户的模型密钥或生产账号执行。
+
+## Step 4
+
+Tina 4.0.0 的桌面源码和内置组件使用同一版号。`tina/locks` 记录引入时的历史源版本，`licensing.json` 的 `currentVersion` 记录当前构建。框架 API、独立客户端和社区组件按自己的版本维护。
+
+升级前关闭要迁移的实例并保留原程序与数据目录副本。在源码目录运行 `pnpm run doctor` 和 `pnpm run verify` 做独立自检。随后将 `CORTICO_COMPANION_DATA` 指向数据副本，用新版启动并核验迁移。先用默认观察模式检查工具绑定和笔记版本。涉及设备时分别确认预演、请求被接受和设备完成。对照任务不可比时保留原做法。回退时关闭新版，使用原程序及同一时间的备份，保留新数据供核对。
+
+独立工作区、副流和 CooDock 与桌面内置副本各有自己的装配路径。同一实例只能登记一次同名 World。可选的 Step 5 回放保持关闭，按需启用。
 
 ## 0.3.0 候选版
 
 本版以 Cortico 0.3.0-beta.0 运行，保留 Tina 现有桌面装配。首次试用请指定独立的数据目录，保留旧版本和原数据。现有流的事件、记忆、设备配对和模型配置不会随代码包分发。
 
 - 默认 `selfEvo.mode=shadow`，只观察。切到 active 后，主流可以根据上一轮真实工具结果临时获得建议。仅有工具列表不会触发建议。回放时另行保留已发生的工具调用。部署可各自配置模型，回放数据按模型与任务分开比较。
-- Step 4 的三项原有工具保留。基线和候选各至少 30 次调用，满足观测时长或次数后才可能申请人工审核。独立的 step5 默认为关闭，可在隔离部署中启用，对同一组案例执行规则删减和配对回放。测试夹具不能证明线上任务成功率提升。每次改动分别记录模型、任务、独立验收、耗时、轮数和成本。出现退化时保留原版本。
+- 首次启动只有控制台、桌宠和 Free Search 三个 World。模型轮次不设默认上限。可选的 step45 和 step5 都默认关闭。step45 仍提供三项离线工具，按流、模型与构建分别比较。它不会根据自报数据决定上线。step5 可在隔离部署中启用，对同一组案例执行规则删减和配对回放。测试夹具不能证明线上任务成功率提升。每次改动分别记录模型、任务、独立验收、耗时、轮数和成本。出现退化时保留原版本。
 - [Fast CUA](../packages/cortico-world-fast-cua) 默认关闭。该 World 有单独的桌面操作权限。先选定隔离桌面和视觉服务，确认屏幕可以发送到该服务。使用本地部署时请显式配置 baseUrl、model 和独立的 FAST_CUA_API_KEY。Windows 桥需单独启动，默认只监听回环。
 - CooDock 仅加载维护者提供的 presets.json。预设路径通过 worlds.milkcoo-app.presetsFile 指定，留空使用该 World 数据目录。通过已鉴权手机接口先预览，再执行 dryRun，确认后应用。切换失败时尝试回滚。保留预设快照目录和历史版本。
 - 手机语音回复默认关闭。设置 worlds.milkcoo-app.autoTts.enabled 后，仅在手机近期上报允许语音、未静音且不在通话中时使用。服务默认在 127.0.0.1 的 8011 端口，要求 /v1/tts 返回内联 audio_base64。服务不可用时保留文字。未启用流式音频。新 Android 调试包的签名可能与旧调试包不同，覆盖安装前保留旧数据。

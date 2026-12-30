@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { checkLedgerRevision, ledgerText, ledgerWriteArgs, validateExpectedRevision } from './write-input.mjs';
 import {
   charCount,
   computeRevision,
@@ -123,7 +124,7 @@ export function findClosestLedgerSnippet(body, needle) {
 export function replaceLedgerSnippet(base, oldText, newText, currentRevision = '') {
   const body = String(base ?? '').replace(/\r\n/g, '\n');
   const needle = String(oldText ?? '').replace(/\r\n/g, '\n');
-  const replacement = String(newText ?? '').replace(/\r\n/g, '\n');
+  const replacement = ledgerText(newText, 'replace').replace(/\r\n/g, '\n');
   for (const candidate of [needle, needle.trim()].filter((c, i, all) => c && all.indexOf(c) === i)) {
     let count = 0;
     let first = -1;
@@ -132,7 +133,7 @@ export function replaceLedgerSnippet(base, oldText, newText, currentRevision = '
       if (first < 0) first = at;
     }
     if (count === 1) return body.slice(0, first) + replacement + body.slice(first + candidate.length);
-    if (count > 1) throw fail('AMBIGUOUS_MATCH', 'oldText 在小账本中命中多处；请带上更多上下文后再替换。');
+    if (count > 1) throw fail('AMBIGUOUS_MATCH', 'Multiple ledger passages match oldText.');
   }
   const stripTrail = (s) => s.replace(/[ \t]+$/g, '');
   const bodyLines = body.split('\n');
@@ -152,13 +153,13 @@ export function replaceLedgerSnippet(base, oldText, newText, currentRevision = '
       const repClean = replacement.replace(/\n$/, '');
       return [...bodyLines.slice(0, at), repClean, ...bodyLines.slice(at + win)].join('\n');
     }
-    if (matches.length > 1) throw fail('AMBIGUOUS_MATCH', 'oldText（忽略行尾空白后）在小账本中命中多处；请带上更多上下文后再替换。');
+    if (matches.length > 1) throw fail('AMBIGUOUS_MATCH', 'Multiple ledger passages match oldText after trimming trailing spaces.');
   }
   const closestSnippet = findClosestLedgerSnippet(body, needle);
-  const revNote = currentRevision ? `（当前 revision=${currentRevision}）` : '';
-  const snippetNote = closestSnippet ? `\n最近似 3 行片段：\n${closestSnippet}` : '';
+  const revNote = currentRevision ? ` (revision=${currentRevision})` : '';
+  const snippetNote = closestSnippet ? `\nClosest excerpt\n${closestSnippet}` : '';
   throw Object.assign(
-    fail('NOT_FOUND', `oldText 未在小账本中命中${revNote}。${snippetNote}`),
+    fail('NOT_FOUND', `No ledger passage matches oldText${revNote}.${snippetNote}`),
     { ...(currentRevision ? { currentRevision } : {}), ...(closestSnippet ? { closestSnippet } : {}) },
   );
 }
@@ -296,7 +297,7 @@ export class WindowLedgerStore {
           ts,
         );
       }
-      this._upsertMeta.run(agentId, 1, exists ? 1 : 0, 0, computeRevision(cleanContent), gitRev ?? null, ts);
+      this._upsertMeta.run(agentId, 1, exists ? 1 : 0, 0, computeRevision(renderLedgerSections(parsed)), gitRev ?? null, ts);
       this.db.exec('COMMIT');
       return true;
     } catch (err) {
@@ -390,7 +391,7 @@ export class WindowLedgerStore {
     body,
     expectedVersion = null,
     expectedRevHash = null,
-    expectedRevision = null,
+    expectedRevision,
     commandId = null,
     deleteIfEmpty = false,
     maxChars = this.maxChars,
@@ -398,10 +399,11 @@ export class WindowLedgerStore {
   }) {
     const cleanHeading = String(heading || '').trim().replace(/^#+\s*/, '');
     const key = normalizeSectionKey(cleanHeading);
-    if (!key) throw makeErr('SECTION_REQUIRED', 'set 需要 section（标题文字）');
-    const cleanBody = String(body ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+    if (!key) throw makeErr('SECTION_REQUIRED', 'Set requires a section heading');
+    const cleanBody = ledgerText(body, 'set', 'body').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+    validateExpectedRevision(expectedRevision);
     const payloadDigest = sha16(JSON.stringify({
-      op: 'set', key, cleanHeading, cleanBody, expectedVersion, expectedRevHash, expectedRevision, deleteIfEmpty,
+      op: 'set', key, cleanHeading, cleanBody, expectedVersion, expectedRevHash, expectedRevision: expectedRevision || null, deleteIfEmpty,
     }));
     const limit = maxChars || this.maxChars;
     const ts = Number(nowMs) || Date.now();
@@ -422,16 +424,13 @@ export class WindowLedgerStore {
       const meta = this._getMeta.get(agentId);
       const allRows = this._listSec.all(agentId);
       const curContent = renderLedgerSections(allRows);
-      const curRevision = meta?.revision ?? computeRevision(curContent);
-      if (expectedRevision && String(expectedRevision).trim() !== curRevision) {
-        throw makeErr('LEDGER_REVISION_CONFLICT', `小账本 revision 已变化（当前 ${curRevision}）；请先 mem_ledger 读取最新内容后再修订。`, {
-          currentRevision: curRevision,
-        });
-      }
+      // Older imported rows may have hashed pre-normalized Git text. Match the exact read view.
+      const curRevision = computeRevision(curContent);
+      checkLedgerRevision(expectedRevision, curRevision);
 
       const matches = allRows.filter((r) => r.section_key !== PREAMBLE_KEY && normalizeSectionKey(r.heading) === key);
       if (matches.length > 1) {
-        throw makeErr('AMBIGUOUS_MATCH', `小账本里有多个同名标题「${cleanHeading}」；请先改名或整篇替换。`);
+        throw makeErr('AMBIGUOUS_MATCH', `Multiple ledger headings match "${cleanHeading}".`);
       }
 
       const cur = matches[0] ?? null;
@@ -461,10 +460,11 @@ export class WindowLedgerStore {
           ),
         );
         if (hasNestedHeading) {
-          const updated = setMarkdownSection(curContent, cleanHeading, cleanBody, '小账本');
+          const edited = setMarkdownSection(curContent, cleanHeading, cleanBody, 'ledger');
+          const updated = renderLedgerSections(parseLedgerSections(edited));
           const usedChars = charCount(updated);
           if (usedChars > limit) {
-            throw makeErr('LEDGER_FULL', `小账本将达到 ${usedChars} 字（上限 ${limit} 字）；请精简，或把细节收进 mem_note。`, {
+            throw makeErr('LEDGER_FULL', `Ledger needs ${usedChars} characters. Limit ${limit}.`, {
               usedChars, maxChars: limit,
             });
           }
@@ -477,6 +477,7 @@ export class WindowLedgerStore {
           const receipt = {
             ok: true,
             agentId,
+            exists: Boolean(meta?.doc_exists || changed),
             sectionKey: key,
             heading: cleanHeading,
             version: curVersion + (changed ? 1 : 0),
@@ -541,7 +542,7 @@ export class WindowLedgerStore {
       const nextContent = opKind === 'noop' ? curContent : renderLedgerSections(nextRows);
       const usedChars = charCount(nextContent);
       if (usedChars > limit) {
-        throw makeErr('LEDGER_FULL', `小账本将达到 ${usedChars} 字（上限 ${limit} 字）；请精简，或把细节收进 mem_note。`, {
+        throw makeErr('LEDGER_FULL', `Ledger needs ${usedChars} characters. Limit ${limit}.`, {
           usedChars, maxChars: limit,
         });
       }
@@ -561,6 +562,7 @@ export class WindowLedgerStore {
       const receipt = {
         ok: true,
         agentId,
+        exists: Boolean(meta?.doc_exists || changed),
         sectionKey: cur ? cur.section_key : key,
         heading: cleanHeading,
         version: nextVersion,
@@ -622,23 +624,16 @@ export class WindowLedgerStore {
    * Unified document patch supporting `set` (delegating to O(1) section CAS),
    * `append`, and `replace` inside a single atomic SQLite WAL transaction.
    */
-  patchDocument({
-    agentId,
-    mode = 'replace',
-    section = '',
-    oldText = '',
-    newText = '',
-    expectedRevision = '',
-    expectedVersion = null,
-    expectedRevHash = null,
-    commandId = null,
-    maxChars = this.maxChars,
-    nowMs = Date.now(),
-  }) {
-    const action = String(mode || 'replace').trim().toLowerCase();
+  patchDocument(args) {
+    const {
+      agentId, section, expectedVersion = null, expectedRevHash = null,
+      commandId = null, maxChars = this.maxChars, nowMs = Date.now(),
+    } = args;
+    const action = String(args.mode ?? args.action ?? 'replace').trim().toLowerCase();
     if (!['replace', 'append', 'set'].includes(action)) {
       throw fail('INVALID_MODE', 'mode must be "replace", "append", or "set"');
     }
+    const { newText, oldText, expectedRevision } = ledgerWriteArgs(action, args);
     if (action === 'set') {
       const res = this.setSection({
         agentId,
@@ -646,7 +641,7 @@ export class WindowLedgerStore {
         body: newText,
         expectedVersion,
         expectedRevHash,
-        expectedRevision: expectedRevision || null,
+        expectedRevision,
         commandId,
         deleteIfEmpty: true,
         maxChars,
@@ -655,12 +650,8 @@ export class WindowLedgerStore {
       return { ...res, mode: 'set' };
     }
 
-    const replacement = String(newText ?? '');
-    if (action === 'append' && !replacement.trim()) {
-      throw fail('EMPTY_NEW_TEXT', 'append 需要非空 newText');
-    }
     const payloadDigest = sha16(JSON.stringify({
-      op: action, oldText: String(oldText ?? ''), newText: replacement, expectedRevision: String(expectedRevision || ''),
+      op: action, oldText: oldText ?? '', newText, expectedRevision: expectedRevision ?? '',
     }));
     const limit = maxChars || this.maxChars;
     const ts = Number(nowMs) || Date.now();
@@ -681,25 +672,21 @@ export class WindowLedgerStore {
       const meta = this._getMeta.get(agentId);
       const rows = this._listSec.all(agentId);
       const base = renderLedgerSections(rows);
-      const curRevision = meta?.revision ?? computeRevision(base);
-      if (expectedRevision && String(expectedRevision).trim() !== curRevision) {
-        throw makeErr('LEDGER_REVISION_CONFLICT', `小账本 revision 已变化（当前 ${curRevision}）；请先 mem_ledger 读取最新内容后再修订。`, {
-          currentRevision: curRevision,
-        });
-      }
+      const curRevision = computeRevision(base);
+      checkLedgerRevision(expectedRevision, curRevision);
 
       let updated;
       if (action === 'append') {
-        updated = appendLedgerText(base, replacement);
-      } else if (!String(oldText ?? '').trim() || String(oldText).trim() === '*') {
-        updated = replacement.replace(/\r\n/g, '\n');
+        updated = appendLedgerText(base, newText);
+      } else if (!oldText || oldText.trim() === '*') {
+        updated = newText.replace(/\r\n/g, '\n');
       } else {
-        updated = replaceLedgerSnippet(base, oldText, replacement, curRevision);
+        updated = replaceLedgerSnippet(base, oldText, newText, curRevision);
       }
 
       const rawChars = charCount(updated);
       if (rawChars > limit) {
-        throw makeErr('LEDGER_FULL', `小账本将达到 ${rawChars} 字（上限 ${limit} 字）；请精简，或把细节收进 mem_note。`, {
+        throw makeErr('LEDGER_FULL', `Ledger needs ${rawChars} characters. Limit ${limit}.`, {
           usedChars: rawChars, maxChars: limit,
         });
       }
@@ -708,7 +695,7 @@ export class WindowLedgerStore {
       const canonicalContent = renderLedgerSections(parsedNext);
       const usedChars = charCount(canonicalContent);
       if (usedChars > limit) {
-        throw makeErr('LEDGER_FULL', `小账本将达到 ${usedChars} 字（上限 ${limit} 字）；请精简，或把细节收进 mem_note。`, {
+        throw makeErr('LEDGER_FULL', `Ledger needs ${usedChars} characters. Limit ${limit}.`, {
           usedChars, maxChars: limit,
         });
       }

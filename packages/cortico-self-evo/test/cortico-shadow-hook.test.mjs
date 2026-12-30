@@ -58,7 +58,7 @@ test('cortico-shadow-hook shadow mode NEVER mutates outbound, logs structured te
   assert.equal(res.mutated, false);
   assert.equal(res.outbound, outbound);
   assert.equal(sha256(outbound), hashBefore);
-  assert.ok(res.tailText.includes('world-operator-mount-discipline'));
+  assert.equal(res.tailText, '');
 
   const afterRes = hook.afterTool({
     sessionId: 'sess-shadow-1',
@@ -73,7 +73,7 @@ test('cortico-shadow-hook shadow mode NEVER mutates outbound, logs structured te
   const res2 = hook.beforeRequest({
     outbound,
     sessionId: 'sess-shadow-1',
-    spec: { model: 'gpt-4.1', contextWindow: 350_000 },
+    spec: { model: 'deepseek-flash', contextWindow: 128_000 },
     activeTools: ['world_operator'],
     estTokens: 50_000,
     round: 4,
@@ -84,9 +84,9 @@ test('cortico-shadow-hook shadow mode NEVER mutates outbound, logs structured te
   assert.ok(res2.route.selected.some((s) => s.level === 'L1' && s.matchedError === 'ERR_WORLD_NOT_MOUNTED'));
 
   const lines = readFileSync(telPath, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
-  assert.ok(lines.length >= 3);
+  assert.equal(lines.length, 1);
   assert.ok(lines.some((l) => l.mode === 'shadow'));
-  assert.ok(lines.some((l) => l.mode === 'shadow_followup' && l.salvageableSignal === true));
+  assert.equal(hook.getStats().observedRetries, 0);
   assert.equal(hook.getStats().failOpenErrors, 0);
 
   hook.close();
@@ -121,6 +121,9 @@ test('cortico-shadow-hook active mode attaches transient tail only on cloned out
   const sessionBefore = sha256(sessionRecords);
   const sysBefore = sha256(sessionRecords[0]);
 
+  const args = { path: 'a.mjs', edits: [{ at: '1:aa', new: 'x' }] };
+  hook.afterTool({ sessionId: 'sess-active-1', tool: 'workspace_edit', args,
+    receipt: '[tool failed] WORKSPACE_CONFLICT: stale', failed: true });
   const res = hook.beforeRequest({
     outbound: sessionRecords,
     sessionId: 'sess-active-1',
@@ -142,7 +145,7 @@ test('cortico-shadow-hook active mode attaches transient tail only on cloned out
     sessionId: 'sess-active-1',
     tool: 'workspace_edit',
     args: { path: 'a.mjs', edits: [{ at: '1:aa', new: 'x' }] },
-    receipt: 'EDIT a.mjs (1 replacement, 10 lines)',
+    receipt: '{"ok":true}',
     failed: false,
   });
   const mastery = hook.getStore().getMastery('deepseek-flash', 'workspace-edit-anchor-refresh');
@@ -185,4 +188,30 @@ test('cortico-shadow-hook is strictly fail-open on internal errors and bad paths
   assert.match(a2.error, /simulated store crash/);
   assert.equal(hook2.getStats().failOpenErrors, 2);
   hook2.close();
+});
+
+test('local review shares card and token budgets, leaves an unsent comparison uncharged and rejects stale reservations', () => {
+  const opts = { mode: 'active', dbPath: join(TEST_TMP, 'advice.db'), maxCardsPerRound: 1, maxTokensPerSession: 12 };
+  const hook = createSelfEvoHook(opts);
+  const next = (ctx = {}) => hook.beforeRequest({
+    outbound: [{ role: 'user', content: 'hello' }], activeTools: [], sessionId: 'sample',
+    modelFamily: 'sample', ...ctx,
+  });
+  try {
+    let committed = 0;
+    const record = () => { committed++; return true; };
+    const first = next();
+    assert.equal(first.admit('x'.repeat(200), record), false);
+    assert.equal(first.admit('test', record, false), true);
+    assert.equal(first.admit('test', () => false), false);
+    assert.equal(first.admit('test', record), true);
+    assert.equal(first.admit('test', record), false);
+    const second = next();
+    assert.ok(second.route.sessionTokensUsed > 0 && second.route.sessionTokensUsed < 12);
+    const third = next({ maxTokensPerSession: 0 });
+    assert.equal(second.admit('test', record), false);
+    assert.equal(third.admit('test', record), false);
+    assert.equal(next({ maxCardsPerRound: 0 }).admit('test', record), false);
+    assert.equal(committed, 2);
+  } finally { hook.close(); }
 });

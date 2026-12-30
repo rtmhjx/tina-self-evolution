@@ -35,6 +35,10 @@ final class LocalStore extends SQLiteOpenHelper {
         }
     }
     @Override public void onConfigure(SQLiteDatabase db) { db.enableWriteAheadLogging(); }
+    @Override public void onOpen(SQLiteDatabase db) {
+        // Existing v6 databases also need the index after their first writable open.
+        if (!db.isReadOnly()) db.execSQL("CREATE INDEX IF NOT EXISTS pet_touches_pending ON pet_touches(endpoint) WHERE state='queued'");
+    }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE messages(local_seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,endpoint TEXT NOT NULL,role TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL,state TEXT NOT NULL,source_ref TEXT,pet_actions TEXT,avatar_cue TEXT,UNIQUE(endpoint,id))");
         db.execSQL("CREATE INDEX messages_pending ON messages(endpoint,state,role)");
@@ -184,6 +188,13 @@ final class LocalStore extends SQLiteOpenHelper {
         }
         return new java.util.ArrayList<>(sources);
     }
+    private static boolean atCompletedCursor(SQLiteDatabase db, String table, String endpoint, String serverId, long next) {
+        // The newest coo_event_sync row selects the visible server. Reconnecting to an older row must replace it.
+        try (Cursor c = db.query(table, new String[]{"server_id", "cursor", "baseline_ready"},
+                "endpoint=?", new String[]{endpoint}, null, null, "rowid DESC", "1")) {
+            return c.moveToFirst() && serverId.equals(c.getString(0)) && c.getLong(1) == next && c.getInt(2) != 0;
+        }
+    }
     synchronized boolean applyCooEvents(String endpoint, String serverId, JSONArray items, long next) throws Exception {
         endpoint = storageEndpoint(endpoint);
         return applyCooEvents(endpoint, serverId, items, next, true);
@@ -191,6 +202,7 @@ final class LocalStore extends SQLiteOpenHelper {
     synchronized boolean applyCooEvents(String endpoint, String serverId, JSONArray items, long next, boolean baselineComplete) throws Exception {
         endpoint = storageEndpoint(endpoint);
         SQLiteDatabase db = getWritableDatabase(); boolean changed = false;
+        if (baselineComplete && items.length() == 0 && atCompletedCursor(db, "coo_event_sync", endpoint, serverId, next)) return false;
         db.beginTransaction();
         try {
             long previous = cooCursor(endpoint, serverId);
@@ -324,6 +336,7 @@ final class LocalStore extends SQLiteOpenHelper {
     synchronized boolean applyFeed(String endpoint, String serverId, JSONArray items, long nextCursor, boolean baselineComplete) throws Exception {
         endpoint = storageEndpoint(endpoint);
         SQLiteDatabase db = getWritableDatabase(); boolean changed = false;
+        if (baselineComplete && items.length() == 0 && atCompletedCursor(db, "sync", endpoint, serverId, nextCursor)) return false;
         db.beginTransaction();
         try {
             long previous = cursor(endpoint, serverId);
@@ -368,7 +381,7 @@ final class LocalStore extends SQLiteOpenHelper {
                     setState(endpoint, item.getString("in_reply_to"), item.getString("state"));
                 }
             }
-            if (nextCursor < previous || nextCursor < cursor(endpoint, serverId)) throw new IllegalStateException("同步游标倒退");
+            if (nextCursor < previous) throw new IllegalStateException("同步游标倒退");
             ContentValues sync = new ContentValues(); sync.put("endpoint", endpoint); sync.put("server_id", serverId); sync.put("cursor", nextCursor);
             sync.put("baseline_ready", baselineComplete || notificationBaselineReady(endpoint, serverId) ? 1 : 0);
             db.insertWithOnConflict("sync", null, sync, SQLiteDatabase.CONFLICT_REPLACE);

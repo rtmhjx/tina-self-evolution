@@ -8,7 +8,7 @@
  * preempt 与 interrupt 投递后通知主循环；取消哪一部分由主循环裁决。
  * 人工暂停阻止所有投递。DeliveryGate 解除、关键词回调授权或溢出授权均放行整批。
  */
-import type { DeliveryGate, EventOrigin, Logger, TriggerMode, WakeItem } from './types.ts';
+import type { DeliveryGate, EventEnvelope, EventOrigin, Logger, TriggerMode, WakeItem } from './types.ts';
 import { nullLogger } from './util.ts';
 
 export interface WakeBusOptions {
@@ -224,11 +224,21 @@ export class WakeBus {
     return n;
   }
 
-  /** 排队中、仍按 piggyback 等待的已落库事件游标。 */
-  piggybackCursors(): Set<number> {
+  /** 候选的原文也已入队。恢复时查全部，水位诊断只查等待捎带的项。 */
+  queuedCursors(mode: 'all' | 'piggyback'): Set<number> {
     const cursors = new Set<number>();
-    for (const q of this.queue) if (q.piggyback && q.item.event) cursors.add(q.item.event.cursor);
+    for (const { item, piggyback } of this.queue) {
+      if (mode === 'piggyback' && !piggyback) continue;
+      if (item.event) cursors.add(item.event.cursor);
+      if (item.candidate) for (const raw of item.candidate.sourceEvents) cursors.add(raw.cursor);
+    }
     return cursors;
+  }
+
+  /** 旧消息先于本次启动时的来信。补投不改变当前批次的计时、闸门或投递许可。 */
+  prependRecovered(events: readonly EventEnvelope[]): void {
+    const older = events.map<Queued>(event => ({ item: { event }, piggyback: true }));
+    this.queue = older.concat(this.queue);
   }
 
   /** 按原序取出匹配项，消费后不再投递。同步完成，不触发消费者或改变投递许可和计时器。 */

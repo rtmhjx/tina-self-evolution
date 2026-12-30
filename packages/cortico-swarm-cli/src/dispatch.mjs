@@ -4,13 +4,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   assertLoopbackUrl,
   assertValidWorkerId,
+  checkPrivateFileMode,
   resolveSwarmDir,
   resolveWithinSwarmDir,
   swarmError,
 } from './platform.mjs';
 import { createWorktree } from './worktree.mjs';
 
-const TERMINAL_STATUSES = new Set(['done', 'failed', 'cancelled', 'blocked']);
+const ACTIONS = new Set(['dispatch', 'steer', 'revise', 'cancel']);
+const REPORT_OUTCOMES = new Set(['done', 'failed', 'blocked']);
 
 function lookupWorker(swarmDir, workerId) {
   const workersPath = join(swarmDir, 'workers.json');
@@ -45,185 +47,210 @@ async function fetchJson(url, { method = 'GET', token, body, timeoutMs = 10000 }
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  const text = await res.text();
-  let data;
-  try {
-    data = text ? JSON.parse(text) : { ok: res.ok };
-  } catch {
-    data = { ok: res.ok, raw: text };
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.ok !== true) {
+    // Never echo a peer body or retry a rejected command using fresher
+    // counters. The caller decides what to do with a changed assignment.
+    const code = typeof data?.error === 'string' && /^[A-Z0-9_]+$/.test(data.error)
+      ? data.error : 'INVALID_PEER_RESPONSE';
+    throw swarmError(code, `Peer ${method} ${url.pathname} failed (HTTP ${res.status}, ${code}).`, { httpStatus: res.status });
   }
-  return { res, data };
+  return data;
+}
+
+function taskAt(status, taskId) {
+  if (Object.hasOwn(status.tasks ?? {}, taskId)) return status.tasks[taskId];
+  return status.activeTask?.taskId === taskId ? status.activeTask : null;
 }
 
 /**
- * Dispatch a task to a worker stream with 4-tuple commit fence metadata and append-only episodes.jsonl logging.
+ * Distinguish the worker's latest acknowledged report from a pending send,
+ * an earlier report on this task, and a coordinator's cancel confirmation.
+ * The caller checks the task's assignment fence separately.
+ */
+export function readTaskReport(task, afterReportSeq = 0) {
+  if (!task) return null;
+  if (task.status === 'cancelled') return { ...task, acknowledgement: 'cancel' };
+  if (!Number.isSafeInteger(task.lastReportSeq) || task.lastReportSeq <= afterReportSeq) return null;
+  if (REPORT_OUTCOMES.has(task.status)) {
+    return !task.lastReportStatus || task.lastReportStatus === task.status ? task : null;
+  }
+  if (task.status !== 'running') return null;
+  if (task.awaitingDecision === true || task.lastReportStatus === 'need_decision') {
+    return { ...task, status: 'need_decision', awaitingDecision: true };
+  }
+  if (task.awaitingAsync === true && (!task.lastReportStatus || task.lastReportStatus === 'progress')) {
+    return { ...task, status: 'progress' };
+  }
+  return null;
+}
+
+function checkExpected(value, current, code) {
+  if (!Number.isSafeInteger(current) || current < 0) {
+    throw swarmError('INVALID_PEER_RESPONSE', 'The peer did not return valid assignment counters.');
+  }
+  if (value !== undefined && value !== current) {
+    throw swarmError(code, 'The worker changed since the supplied snapshot. Inspect its current state.', { httpStatus: 409 });
+  }
+}
+
+/** Build every continuation from exactly one worker snapshot. */
+function commandFor(snapshot, taskId, kind, goal, opts) {
+  const current = taskAt(snapshot, taskId);
+  const active = snapshot.activeTask;
+  const expectedAssignmentRev = snapshot.globalAssignmentRev ?? snapshot.assignmentRev;
+  const expectedEpoch = snapshot.epoch;
+  const expectedReportSeq = current?.lastReportSeq ?? 0;
+  checkExpected(opts.expectedEpoch, expectedEpoch, 'STALE_EPOCH');
+  checkExpected(opts.expectedAssignmentRev, expectedAssignmentRev, 'STALE_ASSIGNMENT_REV');
+  checkExpected(opts.expectedReportSeq, expectedReportSeq, 'STALE_REPORT_SEQ');
+
+  const base = { taskId, text: opts.text || goal, expectedEpoch, expectedAssignmentRev };
+  const { hop, maxHops, holdMs, autoComplete } = opts;
+  const settings = {
+    ...(hop !== undefined ? { hop } : {}),
+    ...(maxHops !== undefined ? { maxHops } : {}),
+    ...(holdMs !== undefined ? { holdMs } : {}),
+    ...(autoComplete !== undefined ? { autoComplete } : {}),
+  };
+  if (kind === 'dispatch') {
+    if (current) throw swarmError('TASK_EXISTS', 'This worker already knows that task ID.');
+    if (active?.status === 'running') throw swarmError('WORKER_BUSY', 'The worker has another running assignment.');
+    checkExpected(opts.assignmentRev, expectedAssignmentRev + 1, 'STALE_ASSIGNMENT_REV');
+    return { ...base, ...settings, kind, goal, assignmentRev: expectedAssignmentRev + 1 };
+  }
+
+  if (!current || current.taskId !== taskId) throw swarmError('TASK_NOT_FOUND', 'No such task on this worker.');
+  if (kind === 'revise') {
+    if (current.status !== 'done') throw swarmError('TASK_NOT_DONE', 'Only a completed task can be revised.');
+    if (active) throw swarmError('WORKER_BUSY', 'The worker has another running assignment.');
+  } else if (kind === 'steer' && (active?.taskId !== taskId || current.status !== 'running')) {
+    throw swarmError('TASK_NOT_RUNNING', 'This task is no longer the active assignment.');
+  }
+  // The text answers a question or describes a correction. Sending it as
+  // "goal" would replace the original objective in the worker's history.
+  if (kind === 'cancel') return { ...base, expectedReportSeq };
+  return { ...base, ...settings, kind, expectedReportSeq };
+}
+
+function acceptedFence(task, taskId, command, kind) {
+  if (task?.taskId !== taskId || !Number.isSafeInteger(task.hop) || task.hop < 1 ||
+      !Number.isSafeInteger(task.epoch) || task.epoch < command.expectedEpoch ||
+      !Number.isSafeInteger(task.assignmentRev) || task.assignmentRev < command.expectedAssignmentRev ||
+      (kind !== 'cancel' && task.assignmentRev === command.expectedAssignmentRev) ||
+      (task.lastKind !== undefined && task.lastKind !== kind) ||
+      (kind === 'cancel' ? task.status !== 'cancelled' : task.status === 'cancelled')) {
+    throw swarmError('INVALID_PEER_RESPONSE', 'The worker did not acknowledge this task with a valid assignment.');
+  }
+  return { taskId, assignmentRev: task.assignmentRev, epoch: task.epoch, hop: task.hop };
+}
+
+async function waitForReport({ url, token, fence, afterReportSeq, timeoutSec, pollMs }) {
+  const deadline = Date.now() + timeoutSec * 1000;
+  while (Date.now() < deadline) {
+    const timeoutMs = Math.min(10000, Math.max(1, Math.ceil(deadline - Date.now())));
+    let status;
+    try {
+      status = await fetchJson(url, { token, timeoutMs });
+    } catch (err) {
+      if (err.name === 'TimeoutError' && Date.now() >= deadline) break;
+      throw err;
+    }
+    const task = taskAt(status, fence.taskId);
+    if (!task || Object.keys(fence).some((key) => task[key] !== fence[key])) {
+      throw swarmError('ASSIGNMENT_CHANGED', 'This assignment has been replaced or is no longer visible.');
+    }
+    const report = readTaskReport(task, afterReportSeq);
+    if (report) return report;
+    await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
+  }
+  throw swarmError('WAIT_TIMEOUT', `No matching report within ${timeoutSec}s. Read status before sending another command.`);
+}
+
+/**
+ * Start, steer, return or cancel one assignment. A successful POST confirms
+ * command delivery. A matching report is still independent of acceptance.
  *
  * @param {{
- *   dir?: string,
- *   worker: string,
- *   task: string,
- *   goal: string,
- *   text?: string,
- *   worktree?: boolean,
- *   repo?: string,
- *   assignmentRev?: number,
- *   expectedEpoch?: number,
- *   hop?: number,
- *   maxHops?: number,
- *   holdMs?: number,
- *   autoComplete?: boolean,
- *   wait?: boolean,
- *   timeoutSec?: number,
- *   peer?: { id: string, url: string, tokenFile: string },
- *   cwd?: string,
+ *   dir?: string, worker: string, task: string, goal?: string, text?: string,
+ *   kind?: 'dispatch' | 'steer' | 'revise' | 'cancel',
+ *   worktree?: boolean, repo?: string, assignmentRev?: number,
+ *   expectedEpoch?: number, expectedAssignmentRev?: number, expectedReportSeq?: number,
+ *   hop?: number, maxHops?: number, holdMs?: number, autoComplete?: boolean,
+ *   wait?: boolean, timeoutSec?: number,
+ *   peer?: { id: string, url: string, tokenFile: string }, cwd?: string,
  * }} options
  */
-export async function dispatchTask({
-  dir,
-  worker,
-  task,
-  goal,
-  text,
-  worktree = false,
-  repo,
-  assignmentRev,
-  expectedEpoch,
-  hop = 1,
-  maxHops = 10,
-  holdMs,
-  autoComplete,
-  wait = false,
-  timeoutSec = 30,
-  peer,
-  cwd = process.cwd(),
-}) {
+export async function dispatchTask(options) {
+  const { dir, worker, task, kind = 'dispatch', worktree = false, repo, peer,
+    wait = false, timeoutSec = 30, cwd = process.cwd() } = options;
   const workerId = assertValidWorkerId(worker);
   const taskId = String(task ?? '').trim();
+  const goal = String(options.goal ?? options.text ?? '').trim();
+  if (!ACTIONS.has(kind)) throw swarmError('INVALID_ARGS', 'Unknown --kind. Use dispatch, steer, revise or cancel.');
   if (!taskId) throw swarmError('INVALID_ARGS', '--task is required');
-  const goalText = String(goal ?? '').trim();
-  if (!goalText) throw swarmError('INVALID_ARGS', '--goal is required');
+  if (!goal && kind !== 'cancel') throw swarmError('INVALID_ARGS', '--goal is required');
+  if (kind !== 'dispatch' && (worktree || options.assignmentRev !== undefined)) {
+    throw swarmError('INVALID_ARGS', 'Only new assignments create worktrees or set --assignment-rev.');
+  }
+  if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) throw swarmError('INVALID_ARGS', '--timeout-sec must be positive.');
+  if (options.hop !== undefined && (!Number.isSafeInteger(options.hop) || options.hop < 1)) {
+    throw swarmError('INVALID_ARGS', '--hop must be a positive integer.');
+  }
+  if (options.maxHops !== undefined && (!Number.isSafeInteger(options.maxHops) || options.maxHops < 0)) {
+    throw swarmError('INVALID_ARGS', '--max-hops must be a nonnegative integer (0 = unset).');
+  }
 
   const swarmDir = resolveSwarmDir(dir, cwd);
-  const workerEntry = peer ?? lookupWorker(swarmDir, workerId);
-  const baseUrl = assertLoopbackUrl(workerEntry.url, `worker ${workerEntry.id} url`);
-  const tokenPath = resolveWithinSwarmDir(swarmDir, workerEntry.tokenFile || '.secrets/peer-stream.token');
+  const entry = peer ?? lookupWorker(swarmDir, workerId);
+  const target = assertValidWorkerId(entry.id);
+  const baseUrl = assertLoopbackUrl(entry.url, `worker ${target} url`);
+  const tokenPath = resolveWithinSwarmDir(swarmDir, entry.tokenFile || '.secrets/peer-stream.token');
+  if (!checkPrivateFileMode(tokenPath).ok) throw swarmError('INSECURE_OR_MISSING_TOKEN', 'Expected a private peer token file.');
   const token = readFileSync(tokenPath, 'utf8').trim();
+  if (!token) throw swarmError('INSECURE_OR_MISSING_TOKEN', 'Empty peer token file.');
 
-  let worktreeInfo = null;
-  let workdir = null;
-  if (worktree) {
-    worktreeInfo = createWorktree({ worker: workerEntry.id, repo: repo || cwd });
-    workdir = worktreeInfo.worktreePath;
-  }
-
-  const statusResp = await fetchJson(new URL('/v1/status', baseUrl), { method: 'GET', token });
-  if (!statusResp.res.ok) {
-    throw swarmError(
-      statusResp.data?.error || 'WORKER_UNREACHABLE',
-      `Failed to query worker ${workerEntry.id} status: HTTP ${statusResp.res.status}`,
-    );
-  }
-  const currentEpoch = Number(statusResp.data.epoch ?? 0);
-  const currentRev = Number(statusResp.data.globalAssignmentRev ?? statusResp.data.assignmentRev ?? 0);
-  if (peer && statusResp.data.activeTask?.status === 'running') {
-    throw swarmError('WORKER_BUSY', 'The previous assignment is still running. Use another worker.');
-  }
-  if (peer && Object.hasOwn(statusResp.data.tasks ?? {}, taskId)) {
-    throw swarmError('TASK_EXISTS', 'Use a new task ID for this assignment.');
-  }
-  const effectiveExpectedEpoch = expectedEpoch !== undefined ? Number(expectedEpoch) : currentEpoch;
-  const effectiveAssignmentRev = assignmentRev !== undefined ? Number(assignmentRev) : currentRev + 1;
-
-  const payload = {
-    taskId,
-    kind: 'dispatch',
-    goal: goalText,
-    text: text || goalText,
-    assignmentRev: effectiveAssignmentRev,
-    expectedEpoch: effectiveExpectedEpoch,
-    ...(peer ? { expectedAssignmentRev: effectiveAssignmentRev - 1 } : {}),
-    hop: Number(hop),
-    maxHops: Number(maxHops),
-    ...(workdir ? { workdir } : {}),
-    ...(holdMs !== undefined ? { holdMs: Number(holdMs) } : {}),
-    ...(autoComplete !== undefined ? { autoComplete: Boolean(autoComplete) } : {}),
-  };
-
-  const dispatchResp = await fetchJson(new URL('/v1/tasks', baseUrl), {
-    method: 'POST',
-    token,
-    body: payload,
-  });
-  if (!dispatchResp.res.ok) {
-    throw swarmError(
-      dispatchResp.data?.error || 'DISPATCH_FAILED',
-      `Dispatch failed (${dispatchResp.res.status}): ${JSON.stringify(dispatchResp.data)}`,
-    );
-  }
-
-  const dispatchedTask = dispatchResp.data.task || {};
-  const fence = {
-    taskId,
-    assignmentRev: dispatchedTask.assignmentRev ?? effectiveAssignmentRev,
-    epoch: dispatchedTask.epoch ?? currentEpoch + 1,
-    hop: dispatchedTask.hop ?? Number(hop),
-  };
-
+  const statusUrl = new URL('/v1/status', baseUrl);
+  const snapshot = await fetchJson(statusUrl, { token });
+  if (snapshot.id && snapshot.id !== target) throw swarmError('WRONG_WORKER', 'Unexpected worker identity.');
+  const command = commandFor(snapshot, taskId, kind, goal, options);
+  const afterReportSeq = command.expectedReportSeq ?? 0;
+  const worktreeInfo = worktree ? createWorktree({ worker: target, repo: repo || cwd }) : null;
+  if (worktreeInfo) command.workdir = worktreeInfo.worktreePath;
+  const actionUrl = new URL(kind === 'cancel' ? '/v1/cancel' : '/v1/tasks', baseUrl);
+  const { task: accepted } = await fetchJson(actionUrl, { method: 'POST', token, body: command });
+  const fence = acceptedFence(accepted, taskId, command, kind);
+  const workdir = accepted.workdir ?? command.workdir ?? null;
   const episodesPath = join(swarmDir, 'episodes.jsonl');
-  const dispatchEvent = {
-    event: 'dispatch',
-    ts: new Date().toISOString(),
-    ...fence,
-    maxHops: dispatchedTask.maxHops ?? Number(maxHops),
-    target: workerEntry.id,
-    ...(peer ? {} : { goal: goalText }),
-    workdir: workdir || null,
-    worktree: Boolean(worktree),
-    status: dispatchedTask.status || 'running',
+  const dispatch = {
+    event: kind, kind, ts: new Date().toISOString(), ...fence, afterReportSeq,
+    attempt: accepted.attempt ?? 1,
+    maxHops: accepted.maxHops ?? command.maxHops ?? 0,
+    target,
+    ...(!peer && kind === 'dispatch' ? { goal } : {}),
+    workdir, worktree: Boolean(worktreeInfo), status: accepted.status,
   };
-  appendEpisode(episodesPath, dispatchEvent);
+  appendEpisode(episodesPath, dispatch);
 
   let completion = null;
-  if (wait) {
-    const deadline = Date.now() + timeoutSec * 1000;
-    while (Date.now() < deadline) {
-      const poll = await fetchJson(new URL('/v1/status', baseUrl), { method: 'GET', token });
-      const t = poll.data?.tasks?.[taskId] ?? (poll.data?.activeTask?.taskId === taskId ? poll.data.activeTask : null);
-      if (t && (t.epoch !== fence.epoch || t.assignmentRev !== fence.assignmentRev || t.hop !== fence.hop)) {
-        throw swarmError('ASSIGNMENT_CHANGED', 'The peer has already replaced this assignment.');
-      }
-      const decision = peer && t?.lastReportStatus === 'need_decision';
-      if (t && (TERMINAL_STATUSES.has(t.status) || decision)) {
-        completion = decision ? { ...t, status: 'need_decision' } : t;
-        appendEpisode(episodesPath, {
-          event: 'complete',
-          ts: new Date().toISOString(),
-          taskId,
-          assignmentRev: t.assignmentRev ?? fence.assignmentRev,
-          epoch: t.epoch ?? fence.epoch,
-          hop: t.hop ?? fence.hop,
-          reportSeq: t.lastReportSeq ?? 0,
-          target: workerEntry.id,
-          status: completion.status,
-          workdir: workdir || null,
-        });
-        break;
-      }
-      await sleep(peer ? 150 : 30);
-    }
-    if (!completion) {
-      throw swarmError('WAIT_TIMEOUT', `Timed out waiting ${timeoutSec}s for task ${taskId} on ${workerEntry.id}`);
-    }
+  if (kind === 'cancel') {
+    // Cancellation advances the assignment, not the report sequence. A
+    // retained lastReportId identifies a previous report, not the cancel.
+    completion = readTaskReport(accepted, afterReportSeq);
+  } else if (wait) {
+    completion = await waitForReport({ url: statusUrl, token, fence, afterReportSeq, timeoutSec, pollMs: peer ? 150 : 30 });
+    appendEpisode(episodesPath, {
+      event: REPORT_OUTCOMES.has(completion.status) ? 'complete' : 'waiting',
+      kind, ts: new Date().toISOString(), ...fence, attempt: dispatch.attempt,
+      reportSeq: completion.lastReportSeq, target, status: completion.status,
+      ...(completion.awaitingAsync ? { awaitingAsync: true } : {}),
+      workdir,
+    });
   }
 
   return {
-    ok: true,
-    swarmDir,
-    worker: workerEntry.id,
-    fence,
-    worktree: worktreeInfo,
-    episodesFile: episodesPath,
-    dispatch: dispatchEvent,
-    ...(completion ? { completion } : {}),
+    ok: !['blocked', 'failed'].includes(completion?.status),
+    swarmDir, worker: target, fence, worktree: worktreeInfo, episodesFile: episodesPath,
+    dispatch, ...(completion ? { completion } : {}),
   };
 }

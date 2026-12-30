@@ -90,7 +90,7 @@ if (report.mobileTemplates !== mobile.assets.length) {
 }
 if (options.has('--json')) console.log(JSON.stringify({ ok: !errors.length, ...report, warnings, errors }, null, 2));
 else {
-  console.log('Tina Self Evolution ' + current.version + ' · Node ' + report.node + ' · ' + (report.git || 'no Git'));
+  console.log(current.productName + ' ' + current.version + ' · Node ' + report.node + ' · ' + (report.git || 'no Git'));
   console.log(report.packages.join('\n'));
   console.log('Cortico ' + base.framework.version + ' · GUI ' + (report.electron ? 'ready' : 'optional') + ' · mobile templates ' + report.mobileTemplates + '/' + mobile.assets.length);
   for (const w of warnings) console.log('Optional · ' + w);

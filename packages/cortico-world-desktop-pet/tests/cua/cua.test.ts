@@ -58,7 +58,7 @@ const SHOT = { ...ONE_DISPLAY, display: 1, jpeg: new Uint8Array(1), width: 10, h
 
 describe('computer use without the engine', () => {
   const world = () => {
-    const cfg = structuredClone(CUA_DEFAULTS);
+    const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true };
     return { cfg, world: new Cua({ cfg: () => cfg }) };
   };
   const call = (w: Cua, name: string, args: Record<string, unknown>) =>
@@ -73,9 +73,12 @@ describe('computer use without the engine', () => {
 
   it('refuses input when control is off', async () => {
     const { world: w, cfg } = world();
+    const stale = w.tools();
     cfg.control = false;
+    expect(w.tools().map(t => t.name)).toEqual(['pet_cua_screenshot', 'pet_cua_zoom', 'pet_cua_windows', 'pet_cua_wait']);
     for (const [name, args] of [['pet_cua_click', { x: 1, y: 1 }], ['pet_cua_type', { text: 'x' }], ['pet_cua_key', { keys: 'enter' }], ['pet_cua_focus', { window: 'x' }]] as const) {
-      const out = await call(w, name, args);
+      const out = await stale.find(t => t.name === name)!.handler(args, { role: 'main', log: new FakeHost().log }) as { text: string; failed?: boolean };
+      expect(JSON.parse(out.text.split('\n')[0]!)).toMatchObject({ phase: 'blocked', outcome: 'needs_permission', dispatched: false });
       expect(out.failed).toBe(true);
       expect(out.text).toContain('worlds.desktop-pet.cua.control');
     }
@@ -83,14 +86,17 @@ describe('computer use without the engine', () => {
 
   it('reports an unknown key without pressing anything', async () => {
     const { world: w } = world();
-    expect(await call(w, 'pet_cua_key', { keys: 'ctrl+nope' })).toEqual({ text: '[pet_cua_key 没执行] 不认识的键「nope」。', failed: true });
+    const out = await call(w, 'pet_cua_key', { keys: 'ctrl+nope' });
+    expect(out).toEqual({ text: expect.stringContaining('[pet_cua_key 没执行] 不认识的键「nope」。'), failed: true });
+    expect(JSON.parse(out.text.split('\n')[0]!)).toMatchObject({ phase: 'blocked', outcome: 'rejected', dispatched: false });
   });
 
   it('asks once per turn before touching the screen, by the name the bot has then; a refusal fails every call of that turn', async () => {
     const asked: string[] = [];
     let answer: 'no' | 'timeout' = 'no';
     let name = 'Bot';
-    const w = new Cua({ cfg: () => ({ ...structuredClone(CUA_DEFAULTS), permission: 'ask-each-turn' }), botName: () => name, askPermission: async (q) => { asked.push(q); return answer; } });
+    const w = new Cua({ cfg: () => ({ ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'ask-each-turn' }), botName: () => name, askPermission: async (q) => { asked.push(q); return answer; } });
+    w.ready = async () => {};
     const shot = await call(w, 'pet_cua_screenshot', {});
     const click = await call(w, 'pet_cua_click', { x: 1, y: 1 });
     expect([shot.failed, click.failed]).toEqual([true, true]);
@@ -107,7 +113,7 @@ describe('computer use without the engine', () => {
 
   it('checks arguments before asking', async () => {
     const asked: string[] = [];
-    const w = new Cua({ cfg: () => structuredClone(CUA_DEFAULTS), askPermission: async (q) => { asked.push(q); return 'no'; } });
+    const w = new Cua({ cfg: () => ({ ...structuredClone(CUA_DEFAULTS), enabled: true }), askPermission: async (q) => { asked.push(q); return 'no'; } });
     expect((await call(w, 'pet_cua_click', { x: 5000, y: 10 })).text).toContain('不在截图范围内');
     expect(asked).toEqual([]);
   });
@@ -115,7 +121,7 @@ describe('computer use without the engine', () => {
   describe('permission levels', () => {
     /** A world whose engine answers every request at once without touching the screen, `foregroundApp` in front; `asked` collects the questions. */
     const levelWorld = (permission: CuaConfig['permission'], answers: Array<'yes' | 'no'>, foregroundApp: string | null = null, foreground: string | null = null) => {
-      const cfg = { ...structuredClone(CUA_DEFAULTS), permission, grantMinutes: 30 };
+      const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission, grantMinutes: 30 };
       cfg.screenshot.afterAction = false;
       const asked: string[] = [];
       const w = new Cua({ cfg: () => cfg, askPermission: async (q) => { asked.push(q); return answers.shift() ?? 'no'; } });
@@ -221,7 +227,7 @@ describe('computer use without the engine', () => {
   describe('interrupt', () => {
     /** A never-ask world whose engine answers a screenshot at once and holds `type` until a cancel for it arrives. */
     const interruptWorld = () => {
-      const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' as const };
+      const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' as const };
       const w = new Cua({ cfg: () => cfg });
       const inner = w as unknown as { spawn: () => unknown; pending: Map<number, { done: (v: unknown) => void; timer: NodeJS.Timeout }> };
       const answer = (id: number, value: unknown) => {
@@ -250,19 +256,20 @@ describe('computer use without the engine', () => {
 
     it('pet_cua_wait ends at the abort, reports the time waited and takes no screenshot', async () => {
       const out = await callAborted(interruptWorld(), 'pet_cua_wait', { seconds: 30 });
-      expect(out.text).toMatch(/^等了 0\.\d\/30 秒时收到打断/);
+      expect(out.text).toMatch(/等了 0\.\d\/30 秒时收到打断/);
       expect(out.blobs).toBeUndefined();
     });
 
     it('pet_cua_type sends the engine a cancel on abort and reports how much of the text went out', async () => {
       const out = await callAborted(interruptWorld(), 'pet_cua_type', { text: 'x'.repeat(40) });
       expect(out.text).toContain('只发送了 16/40 个字符:收到打断');
+      expect(JSON.parse(out.text.split('\n')[0]!)).toMatchObject({ phase: 'failed', outcome: 'failed', dispatched: true });
       expect(out.blobs).toBeUndefined();
     });
   });
 
   it('releases a mouse button left down when the turn ends, without asking again', async () => {
-    const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'ask-before-acting' as const };
+    const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'ask-before-acting' as const };
     cfg.screenshot.afterAction = false;
     cfg.screenshot.settleMs = 0;
     const answers: Array<'yes' | 'no'> = ['yes'];
@@ -290,7 +297,7 @@ describe('computer use without the engine', () => {
   });
 
   it('gives the bot no Chinese of its own when the model text is English: environment prompt, tool declarations, receipts', async () => {
-    const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' as const };
+    const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' as const };
     const w = new Cua({ cfg: () => cfg, modelLanguage: () => 'en' });
     // stands in for the engine child: a screenshot, an empty window list, input sent after a short wait
     const inner = w as unknown as { spawn: () => unknown; pending: Map<number, { done: (v: unknown) => void; timer: NodeJS.Timeout }> };
@@ -318,7 +325,6 @@ describe('computer use without the engine', () => {
       await call(w, 'pet_cua_key', { keys: 'ctrl+nope' }),
       await call(w, 'pet_cua_windows', {}),
     ];
-    cfg.control = false;
     receipts.push(await call(w, 'pet_cua_type', { text: '你好' }));
     for (const r of receipts) expect(r.text).not.toMatch(HAN);
   });
@@ -389,7 +395,7 @@ describe('displays', () => {
   });
 
   it('aims input at the display the latest screenshot showed, in its physical pixels and arrangement', async () => {
-    const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' as const };
+    const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' as const };
     cfg.screenshot.afterAction = false;
     cfg.screenshot.settleMs = 0;
     const w = new Cua({ cfg: () => cfg });
@@ -424,7 +430,7 @@ describe('displays', () => {
   });
 
   it('after an input brings a window forward on another display, the screenshot shows that display', async () => {
-    const cfg = { ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' as const };
+    const cfg = { ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' as const };
     cfg.screenshot.settleMs = 0;
     const w = new Cua({ cfg: () => cfg });
     const two = { displays: [{ index: 1, primary: true, width: 2560, height: 1600 }, { index: 2, primary: false, width: 2560, height: 1440 }], layout: 'two', cursor: null };

@@ -1,3 +1,4 @@
+<!-- Owner: scripts/swarm/runtime.mjs, flagship.mjs, review.mjs -->
 # Tina 多进程协作
 
 源码版从仓库根目录运行 `pnpm run swarm`。需要 Node.js 24、Git 和已完成的 `pnpm install --frozen-lockfile`。命令行直接加载 Cortico 0.3.0-beta.0 和 Coo Provider，无需启动桌面端。默认目录是当前目录下的 `.cortico-swarm/`。换目录时，每条命令都传相同的 `--dir`。
@@ -41,28 +42,52 @@ pnpm run swarm down
 
 `--model-url` 只接受指向 `127.0.0.1` 的 HTTP 地址，覆盖所有节点的服务地址，并跳过云端密钥读取。云端模式仅向内置预设地址提供相应密钥。请勿在命令行、任务正文或配置文件中放入密钥。
 
-## 派单和停止
+## 同一任务的派发、核验和修订
 
-- 一次成功的 `up` 会返回四个服务。默认端口为 SelfMem 4310、旗舰回执 4321、工作进程 4331 和 4332，均只绑定到 `127.0.0.1`。旗舰接收和检查工作进程的回报，CLI 返回工作进程的汇报内容。
-- 任务 ID 使用 3 至 80 个英文字母、数字、点、短横线或下划线。给每项任务分配新 ID。可从两个终端分别向 `a` 和 `b` 派单。需要共享前一个任务的结果时，等待第一项成功后再发第二项。
-- `--wait` 默认最多等 90 秒，可用 `--timeout-sec 120` 调整。结果在 `completion.summary` 中，`completion.status` 为 `done` 表示成功。工作进程报告受阻或失败时命令以非零状态退出。等待超时后任务仍可能在运行，使用 `status --json` 查看，或用 `down` 停止整组进程。
-- 收到 `need_decision` 时会显示工作进程的问题并以非零状态返回，原任务仍占用该进程。此入口只支持新派单。可把决定写进新的任务，交给另一个空闲进程，或停机重启后重新派单。
-- `down` 请求监管进程停止各 Core、写回账本并关闭监听端口。默认 900 秒后自动停止，`--ttl-sec` 范围为 5 至 86400 秒。启动命令返回后进程在后台运行，提前结束请主动执行 `down`。
-- 省略 `--mode` 时仍为原有的 `mock` 模式，适合验证命令和工作流。只有 `byok` 会在本项目中启动模型驱动的 Core。单独发行的上游 CLI 有独立的启动流程，使用本目录上一级的 `scripts/swarm.mjs` 进入 Tina 适配。
+`up` 默认提供四个本机服务，SelfMem 使用 4310，旗舰回执使用 4321，工作进程使用 4331 和 4332。地址均为 `127.0.0.1`。用 `status --json` 查看启动配置。省略 `--mode` 时运行模拟模式。以下命令需要本项目的 BYOK 入口。
 
-## 权限和数据
+`dispatch --wait` 等工作进程回报或提出问题。`result` 只读查询，`result --wait` 还可等旗舰对 `done` 的判定。等待超时不取消任务，也不会重发派单。单次等候默认 90 秒。任务 ID 长 3 至 80 个字符，可用英文字母、数字、点、短横线和下划线。
 
-工作进程仅能调用共享笔记、自己的任务账本、`peer_report` 和 `end_turn`。旗舰能读取共享笔记并结束当前轮次。没有系统命令、文件工具、桌面控制、网络搜索、主动改写 SELF.md 或 `--worktree` 权限。需要这些权限的任务请在单独配置的桌面工作区执行。
+```sh
+pnpm run swarm dispatch --worker a --task demo-001 --goal "在本次工作目录创建 answer.txt，正文为 21，交付这个文件。" --wait --json
+pnpm run swarm result --worker a --task demo-001 --wait --json
+```
 
-只在明确调用记忆工具时保存笔记。共享库不会自动收录聊天记录或推理内容。每个工作进程的任务、工具回执、检索结果都会发给该进程配置的模型。汇报会进入旗舰的模型上下文。不同云服务之间只应共享允许它们处理的信息。
+收到问题或需要修订时，按当前状态选一条命令。`steer` 补充要求并保留初始目标。`revise` 仅在该工作进程空闲且原任务已完成时重新打开同一任务。`cancel` 用于取消运行中的任务。
+
+```sh
+pnpm run swarm dispatch --kind steer --worker a --task demo-001 --goal "只写数字，无需标题。" --wait --json
+pnpm run swarm dispatch --kind revise --worker a --task demo-001 --goal "请核对数字并重新交付原文件。" --wait --json
+pnpm run swarm dispatch --kind cancel --worker a --task demo-001 --goal "停止这项工作。" --json
+```
+
+| 回执 | 含义 |
+| --- | --- |
+| `need_decision` / `awaitingAsync` | 正在等决定或外部事件，保留任务号 |
+| `received: true` | 旗舰收件箱有同一工作进程、任务、版本和序号的结构化回执 |
+| `artifactCheck` | 工作进程已检查的本地路径数。存在且非空不能证明内容符合目标 |
+| `acceptance.outcome: pending` | 尚无旗舰结论。查询超时可见 `timedOut` |
+| `accepted` / `needs_work` / `unknown` | 旗舰说明了接受、需要修订或证据不足的理由。可独立检查文件和测试结果 |
+| `blocked` / `failed` | 查看原因。超出已配置的跳数时，`result` 显示 `HOP_LIMIT_EXCEEDED`，不会沿用上次回执 |
+
+旗舰用 `review_delivery` 的 `inspect` 读回回执或本次工作进程声明的相对路径文件。大文件按 `nextOffset` 继续读取。二进制按 base64 返回，页面摘要对应原始字节。外部链接只作为引用，目录或越出工作区的路径无法读取。验收记录只归档一次。重交产生新回执，旧结论仍保留。CLI 的 `result` 面向当前运行中的工作组，停止后请检查本次运行的事件库。
+
+CLI 在派发时读取一次状态，填入版本和序号。并发协调时可以提供 `--expected-epoch`、`--expected-assignment-rev`、`--expected-report-seq`。版本变化时先查询。新任务跳数默认不限，`--max-hops` 可限定该任务，补充或修订沿用原预算。工作进程默认由宿主根据实际模型输入和调用绑定版本。需要模型显式提交四个字段时，将 `swarm.json` 对应 `workers[i].strictFence` 设为 `true`，重启后用 `status --json` 核对。
+
+## 运行配置和数据
+
+- `rounds.soft` 和 `rounds.hard` 默认均为 0，分别控制提醒和停止。上下文容量与服务商限额仍然生效。`thinking` 与 `reasoningEffort` 使用各节点的实际配置。自我进化的 `maxCardsPerRound`、`maxTokensPerSession` 只控制临时提示。零表示停用相应提示额度，后者设为 `null` 可不设会话总额。
+- `down` 停止各 Core 和共享记忆进程。默认运行 900 秒，可在启动时用 `--ttl-sec` 设置 5 至 86400 秒。`--wait` 只影响命令行等待，不会修改上述时限。
+- 每个节点使用 Coo Bot 的工作区文件工具、自己的账本和共享笔记。工作进程另有 `peer_report`，旗舰另有 `review_delivery`。BYOK 组不挂载桌面控制、手机或 shell，也不接管外部 `--worktree`。需要复用外部成果时，可由上层应用负责导入、测试和交付。
+- 显式写入的笔记可在同组复用。工具回执、读到的文件、记忆和相关事件会进入对应节点的模型上下文。任务和回报会到达旗舰的模型。使用不同服务商时，请确认这些内容可以跨服务共享。
 
 | 相对目录 | 用途 |
 | --- | --- |
 | `.secrets/` | 初始化时生成的本机服务令牌 |
-| `.runtime/` | 本次运行的进程和停止信息 |
-| `byok/self-mem/` | 本组独立共享笔记、Git 历史和 SQLite 索引 |
-| `byok/deployments/<id>/data/sessions/<runId>/` | 当次 Core 会话、事件和工具记录 |
-| `byok/deployments/<id>/data/self-evo/` | 该节点的工具使用统计 |
-| `episodes.jsonl` | 派单和完成记录，Tina BYOK 省略任务正文 |
+| `.runtime/` | 进程状态与停机信息 |
+| `byok/self-mem/` | 独立共享笔记、Git 历史和 SQLite 索引 |
+| `byok/deployments/<id>/data/sessions/<runId>/` | 本次 Core 会话、事件、验收与 `workspace/` 文件 |
+| `byok/deployments/<id>/data/self-evo/` | 节点工具使用统计与试验记录 |
+| `episodes.jsonl` | 派单状态和序号，BYOK 模式省略任务正文和回报内容 |
 
-重新启动会使用新的会话目录。显式保存的共享笔记和统计仍保留在本组目录中。切换数据用途时请初始化不同的目录。停止进程不会删除数据。请将整个运行目录保留在本机，勿上传或提交。
+重启会使用新的会话目录。显式保存的笔记和节点统计仍在原目录。停止进程不会删除数据。请将整个工作组目录作为私人数据保管。

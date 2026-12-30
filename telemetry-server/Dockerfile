@@ -1,7 +1,8 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY server.mjs stats.mjs ./
+COPY core/usage-protocol.ts ./core/
+COPY telemetry-server/server.mjs telemetry-server/stats.mjs ./telemetry-server/
 USER node
-ENV PORT=8790 DB_FILE=/data/telemetry.sqlite
+ENV HOST=0.0.0.0 PORT=8790 DB_FILE=/data/usage-v2.sqlite
 EXPOSE 8790
-CMD ["node", "--disable-warning=ExperimentalWarning", "server.mjs"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "telemetry-server/server.mjs"]

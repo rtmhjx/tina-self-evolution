@@ -2,6 +2,8 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
+import { fmtRounds } from '../src/board-html.mjs';
 import {
   assertLoopbackHost,
   collectBoardSnapshot,
@@ -26,7 +28,7 @@ const PKG_META = (() => {
   try {
     return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   } catch {
-    return { name: 'cortico-swarm-cli', version: '3.5.2-tina.0' };
+    return { name: 'cortico-swarm-cli', version: '4.0.0' };
   }
 })();
 
@@ -85,14 +87,18 @@ function usageText(runtime) {
     'Usage: cortico-swarm <command> [options]',
     '',
     'Commands:',
-    '  init      [--dir <path>] [--preset 1-flagship-2-workers] [--workers <n>] [--base-port <port>] [--force] [--allow-large-fleet] [--json]',
+    '  init      [--dir <path>] [--preset <id|path.json>] [--workers <n>] [--base-port <port>] [--force] [--allow-large-fleet] [--json]',
+    '            flagship/workers rounds.soft and rounds.hard default to 0 (unset).',
     '  doctor    [--dir <path>] [--json]',
     '  up        [--dir <path>] [--mode mock|byok] [--worktree] [--repo <path>] [--json]',
     ...(runtime.help ?? []),
     '  down      [--dir <path>] [--json]',
     '  status    [--dir <path>] [--json]',
     '  worktree  <create|list|diff|remove> [--worker <id>] [--repo <path>] [--keep-branch] [--json]',
-    '  dispatch  --worker <id> --task <id> --goal <text> [--dir <path>] [--worktree] [--repo <path>] [--wait] [--timeout-sec <n>] [--json]',
+    '  dispatch  --worker <id> --task <id> [--kind dispatch|steer|revise|cancel] --goal <text>',
+    '            [--dir <path>] [--worktree] [--repo <path>] [--wait] [--timeout-sec <n>] [--json]',
+    '            [--expected-epoch <n>] [--expected-assignment-rev <n>] [--expected-report-seq <n>]',
+    '            [--max-hops <n>]  Omit to inherit. New assignments default to unset (0).',
     '  board     [--dir <path>] [--host 127.0.0.1] [--port 7780] [--poll-ms 2000] [--devices <path>] [--once] [--json]',
     '  help      Show this help message',
   ].join('\n');
@@ -110,6 +116,9 @@ function toIntOpt(val, name) {
 function printHumanResult(command, result) {
   if (command === 'init') {
     console.log(`[cortico-swarm init] initialized ${result.swarmDir} (${result.totalNodes} nodes: 1 flagship + ${result.workerCount} workers, bindHost=${result.bindHost}, basePort=${result.basePort})`);
+    for (const node of [result.flagship, ...result.workers]) {
+      console.log(`  - ${node.id} rounds ${fmtRounds(node.rounds)}`);
+    }
     if (result.windowsAclHints?.length) {
       console.log('Windows ACL hints:');
       for (const hint of result.windowsAclHints) console.log(`  ${hint}`);
@@ -130,9 +139,13 @@ function printHumanResult(command, result) {
     return;
   }
   if (command === 'status') {
-    console.log(`[cortico-swarm status] mode=${result.mode} running=${result.runningCount}/${result.nodes.length} episodes=${result.episodes.count}`);
+    console.log(`[cortico-swarm status] mode=${result.mode} running=${result.runningCount}/${result.totalConfigured ?? result.nodes.length} episodes=${result.episodes.count}`);
     for (const node of result.nodes) {
-      console.log(`  - ${node.id} (${node.role}) pid=${node.pid} alive=${node.alive} url=${node.url}`);
+      const limits = node.rounds ? ` rounds ${fmtRounds(node.rounds, node.roundsSource, node.configuredRounds)}` : '';
+      console.log(`  - ${node.id} (${node.role}) pid=${node.pid} alive=${node.alive} url=${node.url}${limits}`);
+    }
+    for (const [id, rounds] of Object.entries(result.configuredRounds ?? {})) {
+      if (!result.nodes.some((n) => n.id === id)) console.log(`  - ${id} rounds ${fmtRounds(rounds, 'config')}`);
     }
     return;
   }
@@ -155,12 +168,16 @@ function printHumanResult(command, result) {
     }
     return;
   }
-  if (command === 'dispatch') {
-    console.log(`[cortico-swarm dispatch] worker=${result.worker} task=${result.fence.taskId} rev=${result.fence.assignmentRev} epoch=${result.fence.epoch} hop=${result.fence.hop}`);
-    if (result.completion) {
-      console.log(result.completion.status);
-      if (result.completion.summary) console.log(result.completion.summary);
-    }
+  if (command === 'dispatch' || command === 'result') {
+    const report = result.completion;
+    const fence = result.fence ?? report ?? {};
+    const task = fence.taskId ?? result.taskId ?? result.task ?? 'unknown';
+    const kind = result.dispatch?.kind ?? command;
+    console.log(stripVTControlCharacters(`[cortico-swarm ${command}] worker=${result.worker} task=${task} kind=${kind} rev=${fence.assignmentRev ?? '—'} epoch=${fence.epoch ?? '—'} hop=${fence.hop ?? '—'}`));
+    const status = report?.status ?? result.dispatch?.status ?? 'pending';
+    const acceptance = report?.acceptance?.outcome || 'pending';
+    console.log(stripVTControlCharacters(`status=${status}${report?.awaitingAsync ? ' awaitingAsync=true' : ''} acceptance=${acceptance}`));
+    if (report?.summary) console.log(stripVTControlCharacters(String(report.summary)));
     return;
   }
   if (command === 'board') {
@@ -168,7 +185,7 @@ function printHumanResult(command, result) {
     const ds = result.deviceSafety || {};
     console.log(`[cortico-swarm board] mode=${s.mode} online=${s.runningCount}/${s.totalConfigured} episodes=${result.episodes?.count ?? 0} selfMem=${result.selfMem?.status} worktrees=${result.worktrees?.count ?? 0} deviceSafety=${ds.status || 'none configured'}`);
     for (const node of result.fleet || []) {
-      console.log(`  - ${node.id} (${node.role}) status=${node.status} task=${node.activeTaskId || 'none'} fence=(rev=${node.assignmentRev},epoch=${node.epoch},hop=${node.hop},seq=${node.reportSeq})`);
+      console.log(`  - ${node.id} (${node.role}) status=${node.status} task=${node.activeTaskId || 'none'} fence=(rev=${node.assignmentRev},epoch=${node.epoch},hop=${node.hop},seq=${node.reportSeq}) rounds ${fmtRounds(node.rounds, node.roundsSource, node.configuredRounds)}`);
     }
     return;
   }
@@ -237,8 +254,17 @@ export async function runCli(argv = process.argv.slice(2), runtime = {}) {
       } else {
         throw swarmError('INVALID_ARGS', 'Usage: cortico-swarm worktree <create|list|diff|remove> [--worker <id>] [--repo <path>]');
       }
+    } else if (command === 'result' && runtime.resultTask) {
+      result = await runtime.resultTask({
+        dir: opts.dir,
+        worker: opts.worker,
+        task: opts.task || opts['task-id'],
+        wait: Boolean(opts.wait),
+        timeoutSec: toIntOpt(opts['timeout-sec'], 'timeout-sec'),
+      });
     } else if (command === 'dispatch') {
       result = await (runtime.dispatchTask ?? dispatchTask)({
+        kind: opts.kind ?? 'dispatch',
         dir: opts.dir,
         worker: opts.worker,
         task: opts.task || opts['task-id'],
@@ -248,6 +274,8 @@ export async function runCli(argv = process.argv.slice(2), runtime = {}) {
         repo: opts.repo,
         assignmentRev: toIntOpt(opts['assignment-rev'], 'assignment-rev'),
         expectedEpoch: toIntOpt(opts['expected-epoch'], 'expected-epoch'),
+        expectedAssignmentRev: toIntOpt(opts['expected-assignment-rev'], 'expected-assignment-rev'),
+        expectedReportSeq: toIntOpt(opts['expected-report-seq'], 'expected-report-seq'),
         hop: toIntOpt(opts.hop, 'hop'),
         maxHops: toIntOpt(opts['max-hops'], 'max-hops'),
         holdMs: toIntOpt(opts['hold-ms'], 'hold-ms'),

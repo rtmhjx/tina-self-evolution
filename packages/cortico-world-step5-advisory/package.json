@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-step5-advisory",
-  "version": "0.1.0-beta.2.tina.0",
+  "version": "4.0.0",
   "type": "module",
   "author": "Coopanion Self Evolution",
-  "description": "Read-only Step 5 offline prompt ablation and multi-adapter replay evaluation World for Cortico 0.3.0.",
+  "description": "Offline prompt and tool removal tests with paired replay and cost coverage for Cortico World API 6.",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "keywords": [
     "cortico-world",
@@ -37,5 +37,14 @@
   ],
   "scripts": {
     "test": "node --test tests/step5.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/cortico-world-step5-advisory"
+  },
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-world-step5-advisory#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

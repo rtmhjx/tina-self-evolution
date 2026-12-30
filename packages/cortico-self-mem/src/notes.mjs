@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { emptyNoteError, noteBody } from './write-input.mjs';
 import { segmentForFts } from './text.mjs';
 import { recallBrowse, recallSearch, recallState, SEARCH_SCOPES } from './recall.mjs';
 import { excerptText } from './handoff-format.mjs';
@@ -50,7 +51,7 @@ export const notesMethods = {
           if (syncedOk) {
             normalized.push(`src:${srcId}`);
           } else {
-            if (!allowUnverified) throw fail('UNVERIFIED_SOURCE_REF', `Source "${r}" not found in L0. Check sourceId via mem_search first.`);
+            if (!allowUnverified) throw fail('UNVERIFIED_SOURCE_REF', `Source "${r}" not found in the source archive.`);
             unverified.push(`src:${srcId}`);
             normalized.push(`src:${srcId}`);
           }
@@ -61,7 +62,7 @@ export const notesMethods = {
           const entry = await this.shared.readEntry({ id: entryId });
           normalized.push(`${entry.level}:${entry.id}`);
         } catch {
-          if (!allowUnverified) throw fail('UNVERIFIED_SOURCE_REF', `Note "${r}" not found in archive. Check via mem_search first.`);
+          if (!allowUnverified) throw fail('UNVERIFIED_SOURCE_REF', `Note "${r}" not found in the archive.`);
           unverified.push(r);
           normalized.push(r.startsWith('note:') || r.startsWith('bookmark:') ? `L1:${entryId}` : r);
         }
@@ -90,28 +91,15 @@ export const notesMethods = {
     createdAt = null,
     operationId = randomUUID(),
   } = {}) {
-    const cleanAgent = sanitizeId(agentId) || this.defaultBotId;
-    await this.ensureReady(cleanAgent, { syncIndex: false });
-
     const useAppend = Boolean(append);
     const cleanSection = section === null || section === undefined ? '' : String(section).trim();
     if (useAppend && cleanSection) {
       throw fail('CONFLICTING_NOTE_MODE', 'append and section cannot be used together');
     }
 
-    const emptyNoteError = () => {
-      const aliasCandidates = { body, text };
-      const wrongKey = ['body', 'text'].find((k) => typeof aliasCandidates[k] === 'string' && aliasCandidates[k].trim() !== '');
-      return fail(
-        'EMPTY_NOTE',
-        wrongKey
-          ? `Note content cannot be empty (got "${wrongKey}"; pass "content" instead)`
-          : 'Note content cannot be empty (pass non-empty "content", or "section" + "content": "" to delete a section)',
-      );
-    };
-
-    const rawContent = String(content ?? '').replace(/\r\n/g, '\n').trim();
-    if (!rawContent && !cleanSection) throw emptyNoteError();
+    const rawContent = noteBody({ content, section, body, text }).replace(/\r\n/g, '\n').trim();
+    const cleanAgent = sanitizeId(agentId) || this.defaultBotId;
+    await this.ensureReady(cleanAgent, { syncIndex: false });
 
     const id = noteId
       ? sanitizeId(String(noteId).replace(/^(?:note|L\d+):/, ''))
@@ -150,17 +138,15 @@ export const notesMethods = {
     if (cleanHorizon) cleanContent = cleanContent.replace(/<!--\s*horizon:\s*[^>\n]*-->/gi, '');
     cleanContent = cleanContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
+    // Removing metadata must never turn a nonempty edit into a section deletion.
+    if (!cleanContent && (content !== '' || !existing)) throw emptyNoteError({ body, text });
     let finalBody = cleanContent;
     if (useAppend) {
-      if (!cleanContent) throw emptyNoteError();
       const prevBody = existing ? stripEntryMeta(existing.content || '').trim() : '';
       finalBody = prevBody ? `${prevBody}\n\n${cleanContent}` : cleanContent;
     } else if (cleanSection) {
-      if (!existing && !cleanContent) throw emptyNoteError();
       const prevBody = existing ? stripEntryMeta(existing.content || '') : '';
-      finalBody = setMarkdownSection(prevBody, cleanSection, cleanContent, '备忘').trim();
-    } else if (!finalBody) {
-      throw emptyNoteError();
+      finalBody = setMarkdownSection(prevBody, cleanSection, cleanContent, 'note').trim();
     }
 
     const cleanTitle = String(title || '').trim() || existing?.title || (finalBody || cleanSection).slice(0, 36);

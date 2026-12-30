@@ -43,13 +43,40 @@ export function defaultNextAction(code, ctx = {}) {
     case ERR.WORLD_START_FAILED:
       return `Verify configuration/runtime prerequisites for "${id}" before retrying mount.`;
     case ERR.INVALID_ACTION:
-      return 'Use one of: catalog, mount, call, exec, unmount, status.';
+      return 'Available actions: catalog, market, mount, call, exec, unmount, status.';
     case ERR.INVALID_ARGS:
       return 'Provide all required parameters for the selected action (e.g. id for mount/unmount, id+tool for call/exec).';
     case 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING':
       return 'This World uses a TypeScript (.ts) entry under node_modules. Run host with --import tsx (standard in Cortico) or install tsx so the subprocess worker can load TypeScript Worlds.';
     default:
       return 'Check error details and retry with corrected parameters.';
+  }
+}
+
+function errorStatus(code) {
+  switch (code) {
+    case ERR.UNKNOWN_WORLD:
+    case ERR.UNKNOWN_TOOL:
+    case ERR.WORLD_NOT_MOUNTED:
+    case 'ERR_MARKET_CATALOG_NOT_FOUND':
+    case 'ERR_MARKET_FETCH_UNAVAILABLE':
+    case ERR.WORLD_UNMOUNTING:
+      return { phase: 'blocked', outcome: 'unavailable' };
+    case 'ERR_MARKET_ABORTED':
+    case ERR.INVALID_CONFIG:
+    case ERR.INVALID_ARGS:
+    case ERR.INVALID_ACTION:
+    case ERR.INVALID_WORLD:
+    case ERR.PROTECTED_WORLD:
+    case ERR.TOOL_NAME_CONFLICT:
+    case ERR.HOST_LEASE_REVOKED:
+      return { phase: 'blocked', outcome: 'rejected' };
+    case ERR.WORLD_START_TIMEOUT:
+    case 'ERR_MARKET_TIMEOUT':
+    case ERR.WORLD_STOP_TIMEOUT:
+      return { phase: 'unknown', outcome: 'unknown' };
+    default:
+      return { phase: 'failed', outcome: 'failed' };
   }
 }
 
@@ -62,6 +89,7 @@ export function toStructuredError(error, ctx = {}) {
   const nextAction = cardHint || error?.details?.nextAction || defaultNextAction(code, ctx);
   const out = {
     ok: false,
+    ...errorStatus(code),
     errorCode: code,
     message,
     nextAction,

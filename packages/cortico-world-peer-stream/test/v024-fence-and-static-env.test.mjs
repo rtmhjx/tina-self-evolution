@@ -396,6 +396,9 @@ describe('v0.2.4 4-tuple commit fence (assignmentRev, epoch, hop, reportSeq)', (
     const ok1Json = await ok1.json();
     assert.equal(ok1Json.ok, true);
     assert.equal(ok1Json.idempotent, false);
+    assert.equal(ok1Json.phase, 'accepted');
+    assert.equal(ok1Json.outcome, 'pending');
+    assert.equal(ok1Json.artifactCheck.verification, 'not_requested');
     assert.equal(ok1Json.reportSeq, 1);
     assert.equal(receiver.messages.length, 1);
 
@@ -544,6 +547,8 @@ describe('v0.2.4 4-tuple commit fence (assignmentRev, epoch, hop, reportSeq)', (
       body: JSON.stringify({ taskId: 'strict-1', kind: 'dispatch', text: 'strict check' }),
     });
     const [strictTool] = strictWorld.tools();
+    assert.deepEqual(strictTool.parameters.required,
+      ['taskId', 'status', 'summary', 'assignmentRev', 'epoch', 'hop', 'reportSeq']);
     const missingToolFence = await strictTool.handler({ taskId: 'strict-1', status: 'done', summary: 'no fence' });
     assert.equal(missingToolFence.failed, true);
     assert.equal(JSON.parse(missingToolFence.text).error, 'FENCE_REQUIRED');
@@ -726,6 +731,10 @@ describe('v0.2.4 static ENV_PROMPT (KV prefix preservation) & tail gauge', () =>
       assert.equal(describeJson.prompts[0].content.includes(forbidden), false, `describe.json envPrompt must not include ${forbidden}`);
     }
     assert.ok(envPromptMd.includes('{{peer.endpoint}}'));
+    assert.equal(describeJson.prompts[0].content, envPromptMd);
+    assert.deepEqual(describeJson.tools, worldDef.describe.tools);
+    assert.doesNotMatch(envPromptMd, /唯一|静默归档|禁止|严禁|立即|不得/);
+    assert.ok(envPromptMd.length < 180);
 
     const dir = makeTempDir();
     const token = 'static-prefix-token';
@@ -740,7 +749,7 @@ describe('v0.2.4 static ENV_PROMPT (KV prefix preservation) & tail gauge', () =>
         token,
         callbackUrl: receiver.url,
         callbackToken: 'static-cb-token',
-        idleStallNotifyMs: 0,
+        idleStallNotifyMs: 60000,
       },
       dataDir: dir,
       botDir: dir,
@@ -782,6 +791,7 @@ describe('v0.2.4 static ENV_PROMPT (KV prefix preservation) & tail gauge', () =>
     // 4. another steer + auto_nudge on normal onTurnEnded
     world.onRunPhase({ state: 'model', round: 4, running: [], enteredAt: new Date().toISOString() });
     world.onTurnEnded({ kind: 'normal' });
+    world.onRunPhase({ state: 'idle' });
     stages.push(await captureSystem0());
 
     // 5. done
@@ -943,4 +953,24 @@ describe('v0.2.4 static ENV_PROMPT (KV prefix preservation) & tail gauge', () =>
     assert.ok(stFinal.stdout.includes('assignmentRev=3'));
     assert.ok(stFinal.stdout.includes('lastReportSeq=1'));
   });
+});
+
+it('uses the selected worker locale without altering the assignment or report sequence', () => {
+  let language = 'en';
+  const ctx = { modelLanguage: () => language, cfg: { modelLanguage: 'zh' } };
+  const world = worldDef.create(ctx);
+  const doc = world.webUi('zh').promptDocs[0];
+  assert.match(readFileSync(doc.path, 'utf8'), /assigned tasks/);
+  assert.equal(readFileSync(doc.path, 'utf8').trim().replace('{{peer.endpoint}}', 'loopback'),
+    renderStaticPeerEnvPrompt({ endpoint: 'loopback', modelLanguage: 'en' }));
+  const store = new PeerTaskStore('', ctx.modelLanguage);
+  const input = { taskId: 'sample', kind: 'dispatch', text: '[主脑指令] user text' };
+  const initial = store.applyTaskAction(input);
+  assert.match(initial.wakeText, /^\[Assignment kind=dispatch/);
+  assert.ok(initial.wakeText.endsWith(input.text));
+  assert.match(initial.wakeText, /nextReportSeq: 1/);
+  language = 'zh';
+  const next = store.applyTaskAction({ ...input, kind: 'steer' });
+  assert.match(next.wakeText, /^\[主脑指令 kind=steer/);
+  assert.notEqual(world.webUi('en').promptDocs[0].path, doc.path);
 });

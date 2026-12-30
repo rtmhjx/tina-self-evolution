@@ -1,6 +1,9 @@
 // An APK Signature Block can contain unknown ID/value pairs without changing
 // the v2/v3 app signature. This data is NOT covered by that signature.
 // Keep personalized APKs private: the payload contains a connection credential.
+export const MOBILE_TEMPLATE_NAME = 'Tina-Companion-v88.apk';
+export const MOBILE_TEMPLATE_MAX_BYTES = 32 * 1024 * 1024;
+
 const ID = 0x54434f4f;
 const MAGIC = Buffer.from('APK Sig Block 42');
 
@@ -23,7 +26,7 @@ function eocdOffset(apk) {
   throw new Error('APK_EOCD_NOT_FOUND');
 }
 
-export function addBootstrap(apk, connection) {
+function apkEnvelope(apk) {
   if (!Buffer.isBuffer(apk)) throw new Error('APK_BUFFER_REQUIRED');
   const eocd = eocdOffset(apk);
   const central = apk.readUInt32LE(eocd + 16);
@@ -36,9 +39,40 @@ export function addBootstrap(apk, connection) {
     if (offset + 8 > central - 24) throw new Error('APK_SIGNING_ENTRY_INVALID');
     const length = Number(apk.readBigUInt64LE(offset));
     if (length < 4 || offset + 8 + length > central - 24) throw new Error('APK_SIGNING_ENTRY_INVALID');
-    if (apk.readUInt32LE(offset + 8) !== ID) entries.push(apk.subarray(offset, offset + 8 + length));
+    entries.push(apk.subarray(offset, offset + 8 + length));
     offset += 8 + length;
   }
+  return { entries, start, central, eocd };
+}
+
+// The release packer and the local downloader inspect the same envelope.
+// Presence of a signature block is a format check. Only apksigner verifies
+// its signatures. Private connection data must never become a template.
+export function inspectNeutralApk(apk) {
+  const { entries, start, central, eocd } = apkEnvelope(apk);
+  if (start < 4 || apk.readUInt32LE(0) !== 0x04034b50 || eocd + 22 !== apk.length ||
+      central + 4 > eocd || apk.readUInt32LE(central) !== 0x02014b50 ||
+      central + apk.readUInt32LE(eocd + 12) !== eocd ||
+      apk.readUInt32LE(eocd + 4) !== 0 || apk.readUInt16LE(eocd + 8) !== apk.readUInt16LE(eocd + 10))
+    throw new Error('APK_ZIP_INVALID');
+  const ids = new Map([[0x7109871a, 'v2'], [0xf05368c0, 'v3'], [0x1b93ad61, 'v3.1']]);
+  const schemes = [];
+  for (const entry of entries) {
+    const id = entry.readUInt32LE(8);
+    if (id === ID) throw new Error('APK_PERSONALIZED');
+    if (id === 0x42726577 && !entry.subarray(12).some(byte => byte !== 0)) continue;
+    const scheme = ids.get(id);
+    if (!scheme || schemes.includes(scheme) || entry.length < 20 ||
+        entry.readUInt32LE(12) !== entry.length - 16) throw new Error('APK_SIGNING_ENTRY_INVALID');
+    schemes.push(scheme);
+  }
+  if (!schemes.length) throw new Error('APK_SIGNING_BLOCK_REQUIRED');
+  return { schemes, files: apk.readUInt16LE(eocd + 10) };
+}
+
+export function addBootstrap(apk, connection) {
+  const { entries: original, start, central, eocd } = apkEnvelope(apk);
+  const entries = original.filter(entry => entry.readUInt32LE(8) !== ID);
   const payload = connection.v === 2 ? starpostBootstrap(connection) : {
     v: 1,
     endpoint: connection.endpoint,

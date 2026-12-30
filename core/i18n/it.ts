@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const it: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "Aggiornamenti automatici", description: "Scarica gli aggiornamenti automaticamente e li installa alla chiusura. Disattivando questa opzione, ricerca e download si interrompono subito e gli aggiornamenti già scaricati non vengono installati automaticamente." },
+    autoUpdate: { title: "Aggiornamenti automatici", description: "Scarica gli aggiornamenti firmati dall’indirizzo qui sotto e li installa alla chiusura. La disattivazione interrompe controlli, download e installazione." },
     language: { title: 'Lingua', description: "L'interfaccia e Coo usano questa lingua. Ha effetto subito." },
-    telemetry: { title: "Statistiche d'uso anonime", description: "Invia conteggi d'uso e impostazioni, mai le conversazioni, per aiutare a migliorare Coopanion (survey.palailab.org). I campi sono elencati in docs/TELEMETRY.md." },
+    telemetry: { title: "Statistiche d’uso", description: "Invia un ID di installazione casuale e i totali giornalieri di avvii, token, chiamate ed errori. Esclude chat, chiavi e file." },
     contextRing: { title: 'Anello del contesto', description: 'Mostra nella casella di testo della pagina Chat un anello con quanto manca al riordino della conversazione precedente.' },
-    roundsSoft: { title: 'Promemoria di chiusura', suffix: 'richieste', description: 'Dopo questo numero di richieste al modello in un risveglio, Coo riceve un invito a finire ciò che sta facendo e chiudere il turno.' },
-    roundsHard: { title: 'Richieste per risveglio', suffix: 'richieste', description: 'Il massimo di richieste al modello in un risveglio; raggiunto il limite, il turno finisce.' },
+    roundsSoft: { title: 'Avviso richieste', suffix: 'richieste', description: 'Avvisa Coo dopo questo numero di richieste per risveglio. 0 disattiva gli avvisi.' },
+    roundsHard: { title: 'Richieste per risveglio', suffix: 'richieste', description: 'Il turno termina al limite indicato. 0 rimuove il limite e può aumentare i costi.' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `Le mie ultime ${n} richieste al modello non sono riuscite. Errore${status ? ` ${status}` : ''}: ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `Le mie ultime ${n} richieste al modello sono fallite: questo servizio richiede che il ragionamento venga rinviato prima di ogni chiamata a uno strumento, e Tina Self Evolution lo ha disattivato per lui. Segnalalo agli sviluppatori: https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `Le mie ultime ${n} richieste al modello sono fallite: questo servizio richiede che il ragionamento venga rinviato prima di ogni chiamata a uno strumento, e ${productLabel} lo ha disattivato per lui. Segnalalo agli sviluppatori: https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: "Controlla l'API Key nella pagina Inizio delle impostazioni, dove puoi testare la connessione.",
       model: 'Controlla il nome del modello nella pagina Inizio delle impostazioni, dove puoi testare la connessione.',
@@ -36,6 +38,7 @@ const it: Translation<CoreText> = {
   quit: "Esci dall'app",
 
   status: {
+    computer: 'Uso di uno strumento desktop', mobile: 'Uso di uno strumento mobile', controls: 'Apertura impostazioni di controllo', notes: 'Gestione degli appunti', review: 'Verifica dei risultati',
     read: 'Legge', browse: 'Sfoglia', memory: 'memoria', find: 'Trova', search: 'Cerca', write: 'Scrive', edit: 'Modifica', append: 'Aggiunge a',
     delete: 'Elimina', moveFile: 'Sposta', save: 'Salva', screen: 'Guarda lo schermo', windows: 'Guarda le finestre aperte', rightClick: 'Fa clic destro', doubleClick: 'Fa doppio clic', click: 'Fa clic',
     move: 'Muove il mouse', drag: 'Trascina', mouseDown: 'Preme il tasto del mouse', mouseUp: 'Rilascia il tasto del mouse', scroll: 'Scorre', focus: 'Cambia finestra', type: 'Digita', key: 'Preme', wait: 'Aspetta',

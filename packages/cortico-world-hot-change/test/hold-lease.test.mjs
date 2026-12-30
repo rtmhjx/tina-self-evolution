@@ -203,6 +203,7 @@ test('IPC subprocess worker/busy notifications pass through and auto-resume TTL 
   try {
     await mgr.mount('ipc-busy-world', { ttlMs: 40 });
     await mgr.callTool('busy_ctl', { busy: true }, { worldId: 'ipc-busy-world' });
+    assert.equal(mgr.listMounted()[0].busy, true, 'busy is visible before the next TTL probe');
     await sleep(110);
     assert.equal(mgr.isMounted('ipc-busy-world'), true, 'IPC busy notification must suspend idle TTL reclaim');
 
@@ -210,9 +211,67 @@ test('IPC subprocess worker/busy notifications pass through and auto-resume TTL 
     assert.equal(status.mounted[0].busy, true);
 
     await mgr.callTool('busy_ctl', { busy: false }, { worldId: 'ipc-busy-world' });
+    assert.equal(mgr.listMounted()[0].busy, false);
     assert.equal(await waitFor(() => !mgr.isMounted('ipc-busy-world'), 3_000), true, 'TTL must resume after busy release');
   } finally {
     await mgr.dispose();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('exec releases only its own reference and an explicit false ends a hold even when a duration is present', async t => {
+  const manager = new DynamicWorldManager();
+  t.after(() => manager.dispose());
+  const id = 'retained-world';
+  manager.register(createPlainWorldFactory(id));
+  const bridge = manager.createOperatorBridgeTool();
+  const invoke = async args => JSON.parse(await bridge.handler({ id, ...args }));
+  const first = await invoke({ action: 'mount', hold: true, holdMaxMs: 60_000 });
+  assert.equal(first.held, true);
+  assert.ok(first.holdExpiresAt);
+  const once = await invoke({ action: 'exec', tool: 'plain_ping' });
+  assert.equal(once.autoUnmounted, false);
+  const [retained] = (await invoke({ action: 'status' })).mounted;
+  assert.equal(retained.refCount, 1);
+  assert.equal(retained.held, true);
+  const release = await invoke({ action: 'mount', hold: false, holdMaxMs: 60_000 });
+  assert.equal(release.held, false);
+  assert.ok(release.expiresAt);
+  const call = await invoke({ action: 'call', tool: 'plain_ping', ttlMs: 17_500 });
+  assert.equal(call.outcome, 'succeeded');
+  assert.equal((await invoke({ action: 'status' })).mounted[0].ttlMs, 17_500);
+  assert.equal((await invoke({ action: 'unmount' })).reason, 'still_referenced');
+  assert.equal((await invoke({ action: 'unmount' })).unmounted, true);
+});
+
+test('a late busy probe cannot reclaim a new generation or a renewed hold', async t => {
+  for (const replace of [false, true]) {
+    const id = 'slow-probe';
+    const probe = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    let now = 1_000;
+    let defer = false;
+    const manager = new DynamicWorldManager({ now: () => now });
+    t.after(() => manager.dispose());
+    manager.register(createPlainWorldFactory(id, {
+      isBusy() {
+        if (!defer) return false;
+        started.resolve();
+        return probe.promise;
+      },
+    }));
+    await manager.mount(id, { ttlMs: 60_000 });
+    now += 60_001;
+    defer = true;
+    const sweep = manager.sweepExpired();
+    await started.promise;
+    defer = false;
+    if (replace) await manager.unmount(id, { force: true });
+    const current = await manager.mount(id, { hold: true, holdMaxMs: 120_000 });
+    probe.resolve(false);
+    assert.deepEqual(await sweep, []);
+    assert.equal(manager.listMounted()[0].mountSeq, current.mountSeq);
+    assert.equal(manager.listMounted()[0].held, true);
+    assert.equal(manager.getMetrics().ttlReclaimedCount, 0);
   }
 });

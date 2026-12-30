@@ -2,8 +2,7 @@
 # macOS disk image and zip, or a Linux AppImage and deb.
 # scripts/pack.ts runs electron-builder with build/app as the project directory, so relative paths here start
 # from build/app, and electron-builder takes the app's node_modules from build/app's npm install.
-appId: io.github.rtmhjx.tina-self-evolution
-productName: Tina Self Evolution
+# scripts/pack.ts supplies appId. The product label, executable and shortcut follow the staged manifest.
 copyright: Copyright © 2026 Pal-AI-Lab, rtmhjx and contributors
 electronVersion: 44.4.4
 # Electron locale codes for the languages in app/i18n/index.cjs.
@@ -20,9 +19,8 @@ npmRebuild: false
 nodeGypRebuild: false
 files:
   - "**/*"
-# where app/updater.cjs looks for releases; with --publish never this only writes latest.yml (latest-arm64.yml
-# for Windows on Arm, scripts/pack.ts) and latest-linux.yml next to the installers (and app-update.yml into the
-# app), which the release workflow uploads
+# --publish never creates release metadata and app-update.yml for the local cache settings.
+# app/update-feed.cjs supplies the signed feed for deployments that enable updates.
 publish:
   provider: github
   owner: rtmhjx
@@ -36,7 +34,7 @@ win:
     - target: nsis
   icon: app/icons/icon.ico
   # the portable zip (COOPANION_CHANNEL=portable, scripts/pack.ts asks for the zip target); the installer is named under nsis
-  artifactName: tina-self-evolution-${version}-win-${arch}-portable.${ext}
+  artifactName: ${name}-${version}-win-${arch}-portable.${ext}
 # Asks where to install. Every file the app writes stays under that directory (data in data\),
 # so the start-menu entry, which Windows keeps under AppData, is not created.
 nsis:
@@ -47,7 +45,7 @@ nsis:
   script: setup.nsi
   createDesktopShortcut: true
   createStartMenuShortcut: false
-  shortcutName: Tina Self Evolution
+  packElevateHelper: false
   # the installer's own pages follow the system language among these (NSIS has one Spanish, es_ES);
   # the app's language is the app's own setting
   installerLanguages: [en_US, zh_CN, zh_TW, ja_JP, ko_KR, fr_FR, de_DE, es_ES, pt_BR, it_IT, ru_RU]
@@ -56,7 +54,7 @@ nsis:
   runAfterFinish: true
   deleteAppDataOnUninstall: false
   # the x64 installer; scripts/pack.ts names the Windows on Arm one tina-self-evolution-Setup-<version>-arm64.exe
-  artifactName: tina-self-evolution-Setup-${version}.exe
+  artifactName: ${name}-Setup-${version}.exe
 # Without a Developer ID the app is signed ad hoc ("-"), which Apple silicon needs to launch it at all;
 # the first open goes through Privacy & Security → Open Anyway (see the README). With one, scripts/pack.ts
 # replaces identity and hardenedRuntime and names the entitlements. It lives in the
@@ -70,7 +68,7 @@ mac:
   category: public.app-category.lifestyle
   icon: app/icons/icon.png
   identity: "-"
-  artifactName: tina-self-evolution-${version}-mac-${arch}.${ext}
+  artifactName: ${name}-${version}-mac-${arch}.${ext}
   hardenedRuntime: false
   gatekeeperAssess: false
   # The universal app of the Steam build has one app directory for both architectures (scripts/pack.ts). Its
@@ -94,14 +92,10 @@ linux:
       arch: [x64]
   icon: app/icons/icon.png
   category: Utility
-  executableName: tina-self-evolution
   synopsis: An AI companion pet on your desktop
   maintainer: rtmhjx <rtmhjx@users.noreply.github.com>
   # ${arch} would read x86_64 for the AppImage and amd64 for the deb
-  artifactName: tina-self-evolution-${version}-linux-x64.${ext}
-  desktop:
-    entry:
-      StartupWMClass: Tina Self Evolution
+  artifactName: ${name}-${version}-linux-x64.${ext}
 deb:
   # libxtst6/libxss1: computer use's input and idle time; xdotool types text; zenity asks before acting
   depends: [libgtk-3-0 | libgtk-3-0t64, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0 | libatspi2.0-0t64, libuuid1, libsecret-1-0, libasound2 | libasound2t64, xdotool, zenity]

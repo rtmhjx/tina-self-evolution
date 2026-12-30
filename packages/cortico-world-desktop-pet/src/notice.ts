@@ -20,8 +20,7 @@
  *   Both write paths (the settings window's forms and a World's own `persist`) change the live
  *   config object, which is read every second; changes in a row reach Coo as one event, after the
  *   bus's debounce. Changes the introduction makes are not told: the introduction's record tells them.
- * - When the introduction ends, walked through or closed, its record: Coo's lines and the
- *   person's answers, with what is Coo's to settle with the person after it.
+ * - The introduction records whether it finished, which lines the app scripted and how the person replied.
  *
  * - Wake-ups Coo sets for itself (`alarms.ts`): its tools, the event when one is due, and the `alarms`
  *   panel (`webui/alarms.ts`), which lists them and cancels one; a cancel there is told to Coo.
@@ -264,24 +263,22 @@ const zh = {
       say: directItems('无', '、'),
     },
     voice: { name: '语音输入', say: (v) => (v ? '开' : '关') },
-    cua: { name: '让你操作这台电脑', say: (v) => (v ? '开' : '关') },
-    control: { name: '允许你动鼠标键盘', say: (v) => (v ? '开' : '关') },
+    cua: { name: '桌宠电脑操作开关', say: (v) => (v ? '开' : '关') },
+    control: { name: '桌宠鼠标键盘输入开关', say: (v) => (v ? '开' : '关') },
     permission: {
-      name: '你操作电脑前什么时候先问对方',
+      name: '桌宠电脑操作的确认方式',
       say: named({ 'ask-each-turn': '每轮都问', 'ask-before-acting': '看屏幕不问,动鼠标键盘前每轮问', 'ask-once': '动手前问一次,同意后一段时间内不再问', 'never-ask': '都不问' }),
     },
   } as Record<WatchedKey, SettingText>,
   changedLine: (name: string) => `- ${name}:换了`,
   settingLine: (name: string, from: string, to: string) => `- ${name}:${from} → ${to}`,
-  changed: '[设置变化] 对方刚改了这些设置,已经生效:',
+  changed: '[设置变化] 桌宠设置有变动。实际可用功能以当前工具和回执为准。',
 
   updatedFrom: (from: string, to: string) => `[应用更新] Coopanion 刚从 ${from} 更新到 ${to}。`,
   updatedTo: (to: string) => `[应用更新] Coopanion 刚更新到 ${to}。`,
   noNotes: '这个版本没有附带更新说明。',
   notesIntro: (several: boolean) => `下面是${several ? '这之间各版本' : '这个版本'}的更新说明,原文是写给对方看的:`,
-  notesOutro: '\n挑对方用得上的新功能和修复,用你自己的话告诉对方,不用照念,也不用一次说完。',
   letterIntro: (version: string, url: string) => `开发者还随 ${version} 写了一封信,全文在下面,原文链接是 ${url}`,
-  letterOutro: '\n要不要转达、怎么转达由你决定:可以用自己的话讲,可以念原文,可以给对方原文链接,也可以先问对方想不想听。',
 
   menuChanged: (hover: string, max: number) => [
     `[右键菜单] 这个版本起,你的右键菜单右侧只放「悬停按钮」里选的动作,和鼠标停在你身上时旁边出现的是同一组;左侧的设置、暂停/继续和退出照旧。之前的版本会把其余动作也列在右键菜单里。对方的悬停按钮是默认的${hover}。`,
@@ -297,17 +294,9 @@ const zh = {
   ].join('\n'),
 
   someone: '对方',
-  guideFinished: (name: string) => `[启动引导] ${name}刚在你的气泡里走完了启动引导:定了你怎么称呼对方(「${name}」)、你平时活泼到什么程度、互动时你什么时候回应、用哪家模型服务,也看过了怎么语音输入、按钮和菜单在哪。`,
-  guideClosed: (name: string, step: number) => `[启动引导] ${name}在第 ${step} 步关掉了启动引导,后面的步骤没有走。`,
-  guideRecord: '下面是引导里的对话。引导按程序写好的台词走,「Coo:」那几行是程序替你说的:',
-  guideAfter: (name: string) => [
-    `接下来可以和${name}商量你们之间的设定:你的性格和说话方式、你怎么称呼对方、对方想怎么叫你、希望你平时做什么不做什么。`,
-    '- 你的人设是工作区里的 CONSTITUTION.md,每次开新 session 都放进你的系统前缀。商量出结果后你可以自己改它,下一次 session 生效。',
-    '- 对方的称呼是设置窗口「习惯」页的「称呼」,由对方自己改;商量好的称呼和其他偏好可以记进你的工作区。',
-    '- 工作区里的 PARTNER.md 每次都整份放进你的系统前缀,适合记你对对方的了解,要保持精简;细节写进 partner/ 目录下的文件,需要时再读。要不要写、写什么由你决定。',
-    '- 设置窗口的「系统提示词」页能看到并编辑你的整份系统提示词,CONSTITUTION 也在里面。可以引导对方去那里按自己的喜好改;对方想改什么,你也可以替对方改。',
-    '不用一次说完,看对方的兴致。',
-  ],
+  guideFinished: (name: string) => `[启动引导] ${name}已完成桌宠引导。称呼和行为偏好以当前设置为准。`,
+  guideClosed: (name: string, step: number) => `[启动引导] ${name}在第 ${step} 步关闭了引导，后续步骤未进行。`,
+  guideRecord: '以下是引导记录。标有「Coo:」的行由应用预先写好。',
 };
 
 const en: typeof zh = {
@@ -338,24 +327,22 @@ const en: typeof zh = {
       say: directItems('none', ', '),
     },
     voice: { name: 'voice input', say: (v) => (v ? 'on' : 'off') },
-    cua: { name: 'letting you operate this computer', say: (v) => (v ? 'on' : 'off') },
-    control: { name: 'letting you use the mouse and keyboard', say: (v) => (v ? 'on' : 'off') },
+    cua: { name: 'pet computer-use switch', say: (v) => (v ? 'on' : 'off') },
+    control: { name: 'pet mouse and keyboard input switch', say: (v) => (v ? 'on' : 'off') },
     permission: {
-      name: 'when you ask the person before using the computer',
+      name: 'pet computer-use confirmation policy',
       say: named({ 'ask-each-turn': 'every turn', 'ask-before-acting': 'not before looking at the screen; every turn before mouse or keyboard input', 'ask-once': 'once before acting, then not again for a while after a yes', 'never-ask': 'never' }),
     },
   },
   changedLine: (name) => `- ${name}: changed`,
   settingLine: (name, from, to) => `- ${name}: ${from} → ${to}`,
-  changed: '[settings changed] The person just changed these settings, now in effect:',
+  changed: '[settings changed] Desktop pet settings changed. Current tools and receipts show available actions.',
 
   updatedFrom: (from, to) => `[app update] Coopanion was just updated from ${from} to ${to}.`,
   updatedTo: (to) => `[app update] Coopanion was just updated to ${to}.`,
   noNotes: ' This version came without release notes.',
   notesIntro: (several) => ` Below are the release notes of ${several ? 'each version in between' : 'this version'}, written for the person to read:`,
-  notesOutro: '\nPick the new features and fixes the person can use and tell them in your own words; no need to read them out or to say it all at once.',
   letterIntro: (version, url) => `The developers also wrote a letter with ${version}, in full below; its link is ${url}`,
-  letterOutro: '\nWhether and how to pass it on is yours to decide: tell it in your own words, read it out, give them the link, or first ask whether they want to hear it.',
 
   menuChanged: (hover, max) => [
     `[right-click menu] From this version on, the right side of your right-click menu shows only the actions picked as hover buttons, the same ones that appear beside you while the pointer rests on you; settings, pause/resume and quit on its left are as before. Earlier versions listed every other action there too. The person's hover buttons are the default ones: ${hover}.`,
@@ -371,17 +358,9 @@ const en: typeof zh = {
   ].join('\n'),
 
   someone: 'the person',
-  guideFinished: (name) => `[introduction] ${name} just walked through the introduction in your bubble: settled what you call them ("${name}"), how lively you are day to day, when you respond to touches, and which model service to use, and saw how voice input works and where the buttons and the menu are.`,
-  guideClosed: (name, step) => `[introduction] ${name} closed the introduction at step ${step}; the steps after it were not walked through.`,
-  guideRecord: 'Below is the conversation from the introduction. It follows lines the app wrote; the "Coo:" lines were said by the app on your behalf:',
-  guideAfter: (name) => [
-    `Next you can work out with ${name} how things are between you: your personality and way of talking, what you call them, what they want to call you, what they would like you to do or not do day to day.`,
-    '- Your persona is CONSTITUTION.md in your workspace, which goes into your system prefix at the start of every new session. Once you have agreed on something you can edit it yourself; it takes effect from the next session.',
-    '- What you call them is "Your name" on the Habits page of the settings window, which they change themselves; a name you agreed on and other preferences can go into your workspace.',
-    '- PARTNER.md in your workspace goes into your system prefix whole every time, a place for what you know about them, so keep it short; details go in files under partner/, read when needed. Whether to write it and what goes in is yours to decide.',
-    '- The System prompt page of the settings window shows your whole system prompt, CONSTITUTION included, and lets them edit it. You can point them there to change it to their liking; you can also make the changes they want for them.',
-    'No need to cover it all at once; follow their interest.',
-  ],
+  guideFinished: (name) => `[introduction] ${name} completed the pet introduction. Current settings hold the name and behavior preferences.`,
+  guideClosed: (name, step) => `[introduction] ${name} closed the introduction at step ${step}. Later steps were skipped.`,
+  guideRecord: 'The introduction transcript follows. The app scripted the lines marked "Coo:".',
 };
 
 const NOTICE_TEXT: Record<ModelLanguage, typeof zh> = { zh, en };
@@ -390,9 +369,9 @@ function updatedText(from: string | null, to: string, notes: Array<{ version: st
   const t = NOTICE_TEXT[language];
   const head = from ? t.updatedFrom(from, to) : t.updatedTo(to);
   const lines = notes.length
-    ? [`${head}${t.notesIntro(notes.length > 1)}`, ...notes.map((n) => `\n<release version="${n.version}">\n${n.text}\n</release>`), t.notesOutro]
+    ? [`${head}${t.notesIntro(notes.length > 1)}`, ...notes.map((n) => `\n<release version="${n.version}">\n${n.text}\n</release>`)]
     : [`${head}${t.noNotes}`];
-  if (letter) lines.push(`\n${t.letterIntro(letter.version, letter.url)}`, `\n<letter version="${letter.version}">\n${letter.text}\n</letter>`, t.letterOutro);
+  if (letter) lines.push(`\n${t.letterIntro(letter.version, letter.url)}`, `\n<letter version="${letter.version}">\n${letter.text}\n</letter>`);
   return lines.join('\n');
 }
 
@@ -422,7 +401,6 @@ function guideText(end: GuideRecord, language: ModelLanguage = 'zh'): string {
     end.finished ? t.guideFinished(name) : t.guideClosed(name, end.step),
     t.guideRecord,
     '<guide>', ...end.transcript, '</guide>',
-    ...(end.finished ? t.guideAfter(name) : []),
   ].join('\n');
 }
 
@@ -589,7 +567,7 @@ export class AppNotices {
     }
     if (JSON.stringify(now) === JSON.stringify(this.seen)) return;
     this.seen = now;
-    // the notice says the change is in effect, so a change to a World's tools (computer use, voice input) reaches the prefix first
+    // A setting may affect which tools are available. The change is still observable if refresh fails.
     void this.a.refreshTools().then(() => this.tellChanges(), () => this.tellChanges());
   }
 

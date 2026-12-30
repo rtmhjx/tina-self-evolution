@@ -1,6 +1,7 @@
 package net.tina.mobile;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Default Android process owns device primitives, independently of the optional :engine process. */
 final class NativeBridgeOwner {
@@ -52,25 +54,67 @@ final class NativeBridgeOwner {
         }
         return current.endStreamAudio(streamId, completed);
     }
+    // Sync clients can overlap briefly when switching bots. Only one may
+    // claim a local operation and write its crash marker at a time.
+    private static final AtomicBoolean polling = new AtomicBoolean();
+    private static NativeEffectJournal journal;
+
     static void poll(Context context, Settings.Connection connection) throws Exception {
+        if (!polling.compareAndSet(false, true)) return;
+        try { pollCurrent(context, connection); }
+        finally { polling.set(false); }
+    }
+
+    private static NativeEffectJournal effects(Context context) {
+        if (journal == null) {
+            SharedPreferences records = context.getSharedPreferences("native_effects", Context.MODE_PRIVATE);
+            journal = new NativeEffectJournal(new NativeEffectJournal.Storage() {
+                public String read() { return records.getString("pending", "[]"); }
+                public void save(String json) { records.edit().putString("pending", json).apply(); }
+            });
+        }
+        return journal;
+    }
+
+    private static boolean isCurrent(Settings settings, Settings.Connection connection, String device) throws Exception {
+        Settings.Connection current = settings.connection();
+        return device.equals(settings.deviceId()) && connection.endpoint.equals(current.endpoint)
+                && connection.token().equals(current.token());
+    }
+
+    private static void pollCurrent(Context context, Settings.Connection connection) throws Exception {
         Settings settings = new Settings(context);
         NativeSurfaceServer bridge = ensure(context);
         String device = settings.deviceId();
+        if (!isCurrent(settings, connection, device)) return;
         JSONObject request = NativeCaptureBroker.json("device_id", device, "capabilities", bridge.invoke("/native/capabilities", new JSONObject()));
         JSONObject batch = request(connection, "/v1/native/poll", request);
         JSONArray operations = batch.optJSONArray("operations"); if (operations == null) return;
-        android.content.SharedPreferences receipts = context.getSharedPreferences("native_receipts", Context.MODE_PRIVATE);
+        // Old hosts only understand the original receipt. A new host must
+        // advertise both the effect protocol and its durable database identity.
+        String serverId = batch.optString("server_id");
+        boolean reportsEffects = batch.optBoolean("native_effects") && !serverId.isEmpty();
+        String scope = reportsEffects ? MediaStore.digest(new JSONArray().put(connection.endpoint).put(serverId)
+                .put(device).put(connection.token()).toString().getBytes(StandardCharsets.UTF_8)) : "";
+        NativeEffectJournal outbox = reportsEffects ? effects(context) : null;
+        SharedPreferences receipts = context.getSharedPreferences("native_receipts", Context.MODE_PRIVATE);
         for (int i = 0; i < operations.length(); i++) {
             JSONObject op = operations.getJSONObject(i); String id = op.getString("operation_id");
+            if (!isCurrent(settings, connection, device)) return;
+            if (!device.equals(op.optString("device_id"))) continue;
+            // Preserve the original key across upgrades, including the
+            // unknown marker written before a potentially irreversible action.
             String key = MediaStore.digest((connection.endpoint + "\n" + id).getBytes(StandardCharsets.UTF_8));
             String prior = receipts.getString(key, ""); JSONObject result;
-            if (!prior.isEmpty()) result = new JSONObject(prior);
-            else {
+            if (!prior.isEmpty()) {
+                String owner = receipts.getString("owner." + key, "");
+                result = owner.isEmpty() || owner.equals(scope) ? new JSONObject(prior)
+                        : NativeCaptureBroker.json("ok", false, "state", "unknown", "reason", "receipt_scope_changed");
+            } else {
                 result = NativeCaptureBroker.json("ok", false, "state", "unknown", "reason", "execution_receipt_pending");
-                if (!receipts.edit().putString(key, result.toString()).commit()) throw new IllegalStateException("native_receipt_not_saved");
-                Settings.Connection current = settings.connection();
-                if (!connection.endpoint.equals(current.endpoint) || !connection.token().equals(current.token())) continue;
-                if (!device.equals(op.optString("device_id"))) continue;
+                if (!receipts.edit().putString(key, result.toString()).putString("owner." + key, scope).commit()) {
+                    throw new IllegalStateException("native_receipt_not_saved");
+                }
                 JSONObject args = op.optJSONObject("args"); if (args == null) args = new JSONObject();
                 args.put("device_id", device);
                 if ("/native/audio".equals(op.optString("path")) && "play_media".equals(args.optString("action"))) {
@@ -81,16 +125,23 @@ final class NativeBridgeOwner {
                                 fetchErr.getMessage() == null ? "remote_media_fetch_failed" : fetchErr.getMessage());
                     }
                 }
+                String path = op.getString("path");
+                NativeEffectJournal.Playback playback = outbox == null ? null : outbox.observe(scope, id, path, args);
                 if ("unknown".equals(result.optString("state"))) {
-                    result = bridge.invoke(op.getString("path"), args);
+                    if (!isCurrent(settings, connection, device)) return;
+                    result = bridge.invoke(path, args, playback);
                 }
-                if (!result.has("state")) result.put("state", result.optBoolean("ok") ? "succeeded" : "unavailable");
+                if (!result.has("state")) {
+                    boolean snapshot = "/native/capabilities".equals(path) && result.optBoolean("ok");
+                    result.put("state", snapshot ? "succeeded" : result.optBoolean("ok") ? "unknown" : "unavailable");
+                }
                 String st = result.optString("state", "");
                 if (!ALLOWED_RESULT_STATES.contains(st)) {
                     result.put("raw_state", st);
-                    result.put("state", result.optBoolean("ok") ? "succeeded" : "unavailable");
+                    result.put("state", result.optBoolean("ok") ? "unknown" : "unavailable");
                 }
                 if (!receipts.edit().putString(key, result.toString()).commit()) throw new IllegalStateException("native_receipt_not_saved");
+                if (playback != null) playback.accepted(result);
             }
             JSONObject envelope = NativeCaptureBroker.json("device_id", device, "operation_id", id, "result", result);
             if ("succeeded".equals(result.optString("state")) && result.has("media_id")) {
@@ -102,10 +153,17 @@ final class NativeBridgeOwner {
                 }
             }
             try {
+                if (!isCurrent(settings, connection, device)) return;
                 request(connection, "/v1/native/result", envelope);
             } catch (Exception reportErr) {
                 if (isNetworkUnreachable(reportErr)) throw reportErr;
             }
+        }
+        if (outbox != null) {
+            outbox.drain(scope, device, envelope -> {
+                if (!isCurrent(settings, connection, device)) return null;
+                return request(connection, "/v1/native/effect", envelope);
+            });
         }
     }
 

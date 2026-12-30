@@ -2,15 +2,15 @@
   "schemaVersion": 1,
   "presetId": "1-flagship-2-workers",
   "title": "1 Flagship + 2 Cheaper Workers + Self-Evo + Self-Mem",
-  "description": "Privacy-free default swarm fleet: 1 strong flagship brain + 2 bounded loopback worker streams with Self-Evo guardrails and Self-Mem WAL recall.",
+  "description": "One flagship and two loopback workers with Self-Evo and Self-Mem WAL recall. Round settings are optional per node.",
   "security": {
     "bindHost": "127.0.0.1",
     "requireLoopback": true,
     "defaultMaxConcurrentNodes": 3,
     "workerAllowSelfPatch": false,
     "workerRounds": {
-      "soft": 24,
-      "hard": 30
+      "soft": 0,
+      "hard": 0
     }
   },
   "ports": {
@@ -46,8 +46,8 @@
     "model": "gpt-4.1",
     "allowSelfPatch": true,
     "rounds": {
-      "soft": 48,
-      "hard": 64
+      "soft": 0,
+      "hard": 0
     }
   },
   "workerTemplates": [
@@ -60,10 +60,9 @@
       "model": "deepseek-chat",
       "allowSelfPatch": false,
       "rounds": {
-        "soft": 24,
-        "hard": 30
-      },
-      "selfEvoMode": "shadow"
+        "soft": 0,
+        "hard": 0
+      }
     },
     {
       "suffix": "b",
@@ -74,10 +73,9 @@
       "model": "gemini-2.5-flash",
       "allowSelfPatch": false,
       "rounds": {
-        "soft": 24,
-        "hard": 30
-      },
-      "selfEvoMode": "shadow"
+        "soft": 0,
+        "hard": 0
+      }
     }
   ],
   "providers": {

@@ -205,8 +205,8 @@ function parseCoordinateQuad(argText, options = {}) {
 
 function parseCoordinatePath(argText, options = {}) {
   const parts = argText.split(',').map(p => p.trim());
-  if (parts.length < 4 || parts.length % 2 !== 0 || parts.length > 80 || parts.some(p => !p)) {
-    return { ok: false, errorCode: 'INVALID_COORDS', error: `Expected 2..40 "x,y" pairs for path; got "${argText}"` };
+  if (parts.length < 4 || parts.length % 2 !== 0 || parts.some(p => !p)) {
+    return { ok: false, errorCode: 'INVALID_COORDS', error: `Expected at least two "x,y" pairs for path; got "${argText}"` };
   }
   if (parts.some(p => !NUM_RE.test(p))) {
     return { ok: false, errorCode: 'INVALID_COORDS', error: `Path coordinates must be numeric; got "${argText}"` };

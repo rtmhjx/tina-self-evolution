@@ -1,6 +1,6 @@
 # CooDock 认证接入适配层
 
-**@coodock/auth-adapter 0.1.0-dev.2** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-dev.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**@coodock/auth-adapter 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-dev.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 2026-11-12 新增 `createStarpostProvider`（包子路径 `./starpost`）：宿主传入真实星邮 authenticate，以及可选的 requestCode / exchangeChannel。未提供 authenticate 时 pending；社交登录成功而通道交换缺失或失败时，保留星邮会话与旧通道会话，公开回执以 `state: partial` 和脱敏 `serviceStates` 分项说明。长期星邮 token 只交回身份端请求短期码，目标通道只收到 proof 与必要安装/配对字段，不接收原始密码、验证码和邮箱。该驱动不导入服务端或创建用户库；正式路由仍须部署方装配。独立的真实上游认证与一次性码候选见相邻 `starpost-identity/README.md`。
 
