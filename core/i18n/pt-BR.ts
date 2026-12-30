@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const ptBR: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "Atualizações automáticas", description: "Baixa atualizações automaticamente e as instala ao sair. Desativar esta opção interrompe imediatamente a busca e os downloads e impede a instalação automática de atualizações já baixadas." },
+    autoUpdate: { title: "Atualizações automáticas", description: "Baixa atualizações assinadas do endereço abaixo e as instala ao sair. Desativar esta opção interrompe as verificações, os downloads e a instalação." },
     language: { title: 'Idioma', description: 'A interface e Coo usam este idioma. Vale na hora.' },
-    telemetry: { title: 'Estatísticas de uso anônimas', description: 'Envia contagens de uso e configurações, nunca conversas, para ajudar a melhorar o Coopanion (survey.palailab.org). Os campos estão listados em docs/TELEMETRY.md.' },
+    telemetry: { title: "Estatísticas de uso", description: "Envia um ID de instalação aleatório e totais diários de aberturas, tokens, chamadas e erros. Exclui conversas, chaves e arquivos." },
     contextRing: { title: 'Anel de contexto', description: 'Mostra na caixa de texto da página Chat um anel com quanto falta para organizar a conversa anterior.' },
-    roundsSoft: { title: 'Lembrete para encerrar', suffix: 'solicitações', description: 'Depois dessa quantidade de solicitações ao modelo em um mesmo despertar, Coo recebe um lembrete para terminar o que está fazendo e encerrar o turno.' },
-    roundsHard: { title: 'Solicitações por despertar', suffix: 'solicitações', description: 'O máximo de solicitações ao modelo em um despertar; ao chegar nele, o turno termina.' },
+    roundsSoft: { title: 'Aviso de solicitações', suffix: 'solicitações', description: 'Avise Coo ao atingir esse número de solicitações por ativação. 0 desativa o aviso.' },
+    roundsHard: { title: 'Solicitações por despertar', suffix: 'solicitações', description: 'O turno termina ao atingir o limite. 0 remove o limite e pode aumentar os custos.' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `Minhas últimas ${n} solicitações ao modelo falharam. Erro${status ? ` ${status}` : ''}: ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `Minhas últimas ${n} solicitações ao modelo falharam: este serviço exige que o raciocínio seja reenviado antes de cada chamada de ferramenta, e o Tina Self Evolution está com isso desativado para ele. Por favor, avise os desenvolvedores: https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `Minhas últimas ${n} solicitações ao modelo falharam: este serviço exige que o raciocínio seja reenviado antes de cada chamada de ferramenta, e o ${productLabel} está com isso desativado para ele. Por favor, avise os desenvolvedores: https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: 'Confira a API Key na página Início das configurações, onde você pode testar a conexão.',
       model: 'Confira o nome do modelo na página Início das configurações, onde você pode testar a conexão.',
@@ -36,6 +38,7 @@ const ptBR: Translation<CoreText> = {
   quit: 'Sair do app',
 
   status: {
+    computer: 'Usando ferramenta do computador', mobile: 'Usando ferramenta do celular', controls: 'Abrindo ajustes de controle', notes: 'Organizando notas', review: 'Revisando resultados',
     read: 'Lendo', browse: 'Consultando', memory: 'memória', find: 'Procurando', search: 'Pesquisando', write: 'Escrevendo', edit: 'Editando', append: 'Acrescentando a',
     delete: 'Excluindo', moveFile: 'Movendo', save: 'Salvando', screen: 'Olhando a tela', windows: 'Olhando as janelas abertas', rightClick: 'Clicando com o botão direito', doubleClick: 'Clicando duas vezes', click: 'Clicando',
     move: 'Movendo o mouse', drag: 'Arrastando', mouseDown: 'Pressionando o botão do mouse', mouseUp: 'Soltando o botão do mouse', scroll: 'Rolando', focus: 'Trocando de janela', type: 'Digitando', key: 'Pressionando', wait: 'Esperando',

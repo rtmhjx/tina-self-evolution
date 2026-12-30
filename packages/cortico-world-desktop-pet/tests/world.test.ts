@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dryMountWorld, fakeWorldContext } from 'cortico/extensions/dry-mount.ts';
 import { renderTemplate } from 'cortico/core/template.ts';
+import { baseLanguage, LANGUAGES, type Language } from 'cortico/core/language.ts';
+import { renderWorldEnvPrompt } from 'cortico/core/prefix.ts';
 import { DESKTOP_PET, desktopPetDefinition } from '../src/definition.ts';
 import { BUBBLE_HOLD_MAX, DESKTOP_PET_DEFAULTS, FADE_MAX, SELF_DEFAULT, type DesktopPetConfigSection } from '../src/config.ts';
 import { DesktopPetWorld, type DesktopPetWorldOptions, type PetBotControls } from '../src/world.ts';
@@ -82,6 +84,53 @@ describe('definition', () => {
     const report = await dryMountWorld(DESKTOP_PET as never, { scratchDir: mkdtempSync(join(tmpdir(), 'pet-dry-')), packageDir: fileURLToPath(new URL('../', import.meta.url)), hasWebUiClient: true });
     expect(report.failures).toEqual([]);
     expect(report.warnings).toEqual([]);
+  });
+});
+
+describe('desktop pet channel', () => {
+  it('scopes language, bubbles and current permissions to the pet in every app language', async () => {
+    let language: Language = 'zh';
+    const { world, cfg } = makeWorld((c) => { c.user = 'Sam'; c.cua.enabled = false; }, {
+      modelLanguage: () => baseLanguage(language), language: () => language,
+      replyLanguage: () => language, controls: { openChat() {} },
+    });
+    for (language of LANGUAGES) {
+      const { text } = await renderWorldEnvPrompt(world);
+      const zh = baseLanguage(language) === 'zh';
+      expect(text).toContain(zh ? '桌宠通道' : 'Desktop pet channel');
+      expect(text).toContain(zh ? '其他通道' : 'another channel');
+      expect(text).toContain(zh ? '桌宠对话页' : 'pet chat page');
+      expect(text).toContain(zh ? '语言偏好为' + language : 'options is ' + language);
+      expect(text).not.toMatch(/\{\{|pet_cua_click|one or two sentences|一两句/i);
+      for (const match of text.matchAll(/`(pet_[a-z_]+)`/g)) {
+        expect(world.tools().map((tool) => tool.name)).toContain(match[1]);
+      }
+    }
+    cfg.selfAdjust = 'off';
+    const vars = await world.envPromptVars();
+    expect(vars['pet.dress']).toBe('');
+    expect(vars['pet.self']).toContain('pet_quiet');
+    cfg.selfAdjust = 'any';
+    expect((await world.envPromptVars())['pet.dress']).not.toBe('');
+  });
+
+  it('queues a bubble, accepts a written answer with no options, and distinguishes dispatch from the later reply', async () => {
+    const { world, host } = await mounted();
+    const page = await FakePage.open(origin(world));
+    cleanup.push(() => page.close());
+    const say = tool(world, 'pet_say');
+    const ask = tool(world, 'pet_ask');
+    expect(JSON.stringify([say, ask])).not.toMatch(/one or two sentences|one sentence|1–3 short|do not call/i);
+    expect(await say.handler({ script: '第一句。第二句。第三句。' }, ctx)).toMatchObject({ text: expect.stringContaining('[sent]') });
+    await page.next((m) => m.t === 'say');
+    expect(await ask.handler({ question: '写什么？', options: [], allowOwnAnswer: false }, ctx)).toMatchObject({ failed: true });
+    expect(await ask.handler({ question: '写什么？', options: [] }, ctx)).toMatchObject({ text: expect.stringContaining('[sent]') });
+    const open = await page.next((m) => m.t === 'ask');
+    expect(open).toMatchObject({ options: [], own: true });
+    expect(host.events).toHaveLength(0);
+    page.send({ t: 'answer', askId: open.id, text: '几何证明' });
+    await expect.poll(() => host.events[0]?.text).toContain('几何证明');
+    expect(host.events[0]?.type).toBe('desktop-pet.answer');
   });
 });
 
@@ -1236,6 +1285,7 @@ describe('holidays', () => {
 
     await expect.poll(() => model.turns.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
     expect(seen(0)).toContain('fireworks_2027');
+    expect(seen(0)).not.toMatch(/说声新年快乐|say happy New Year/i);
     expect(seen(1)).toContain('[pet_act 没执行]');
 
     // shown again the same day: the stored event keeps it from being sent twice

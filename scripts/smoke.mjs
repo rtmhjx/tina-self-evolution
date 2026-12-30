@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const active = ['console', 'desktop-pet', 'free-search', 'step45'];
-const dormant = ['workspace', 'hot-change', 'peer-stream', 'milkcoo-app', 'bloom', 'starpost', 'fast-cua', 'step5'];
+const active = ['console', 'desktop-pet', 'free-search'];
+const dormant = ['workspace', 'hot-change', 'peer-stream', 'milkcoo-app', 'bloom', 'starpost', 'fast-cua', 'step45', 'step5'];
 const workshop = process.argv.indexOf('--workshop');
 if (workshop >= 0) {
   if (!process.argv[workshop + 1]) throw new Error('Provide the path to the original Workshop .tgz');
@@ -80,7 +80,8 @@ try {
       pnpm_config_store_dir: join(temp, 'pnpm/store'), pnpm_config_cache_dir: join(temp, 'pnpm/cache'),
       pnpm_config_state_dir: join(temp, 'pnpm/state'),
       CORTICO_DESKTOP_PET_HOST: JSON.stringify([process.execPath, '-e', 'process.exit(0)', '--']),
-      COOPANION_TELEMETRY_URL: 'http://127.0.0.1:9/', COOPANION_SYSTEM_LANGUAGE: 'zh',
+      TINA_TELEMETRY_ORIGIN: '', TINA_OTA_CONFIG: '', COOPANION_SELF_UPDATE: '0',
+      COOPANION_SYSTEM_LANGUAGE: 'zh',
       HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost',
     },
   });
@@ -114,7 +115,10 @@ try {
     assert.equal(tina.values['selfMem.enabled'], true);
     assert.equal(tina.values['selfMem.allowSelfPatch'], false);
     assert.equal(tina.values['selfEvo.mode'], 'shadow');
-    assert.ok(settings.some(g => g.values['companion.telemetry'] === false), 'Telemetry is on');
+    const companion = settings.find(g => g.group.id === 'companion');
+    assert.ok(companion, 'Desktop configuration group is missing');
+    assert.ok(!Object.keys(companion.values).some(key => /^companion\.(telemetry|autoUpdate|usage_|updates_)/.test(key)),
+      'Consent switches must be absent without a configured destination');
     if (workshop >= 0) {
       assert.ok(ext.extensions.some(x => x.name === 'cortico-world-avatar-workshop' && x.state === 'loaded'), 'Workshop did not load');
     }

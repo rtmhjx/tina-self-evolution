@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
+import { MOBILE_TEMPLATE_NAME } from '../src/apk-bootstrap.mjs';
 
-// Optional, checksum-locked templates from the public 0.6.0-beta.1 package.
-export const companion = new URL('../client/CooDock-0.6.0-beta.1-companion-debug.apk', import.meta.url);
+// Use the selected Companion slot, independently of the optional workbench.
+export const neutral = new URL('../client/' + MOBILE_TEMPLATE_NAME, import.meta.url);
+export const companion = existsSync(neutral) ? neutral : new URL('../client/CooDock-0.6.0-beta.1-companion-debug.apk', import.meta.url);
 export const workbench = new URL('../client/CooDock-0.6.0-beta.1-workbench-debug.apk', import.meta.url);
 export const iosSource = new URL('../client/MilkCoo-iOS-0.2.2-source.zip', import.meta.url);
 export const iosUnsigned = new URL('../client/MilkCoo-unsigned-0.2.2.ipa', import.meta.url);

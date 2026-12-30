@@ -37,7 +37,8 @@ export interface Phone {
   front(): boolean;
   /** Whether a line said while it is not can reach the person as a notification. */
   notifies(): boolean;
-  say(beats: readonly Beat[]): void;
+  // True only after checking the inserted lines. 仅确认聊天行写入。
+  say(beats: readonly Beat[]): boolean | void;
   ask(q: { askId: string; question: string; options: string[]; own: boolean }): void;
   act(actions: string[]): void;
   status(status: PetStatus | null): void;
@@ -52,7 +53,7 @@ export interface Phone {
 const TOOLS: Array<Omit<ToolDef, 'handler'>> = [
   {
     name: 'phone_say', tags: ['speak'],
-    description: "Say something in a speech bubble above your body on the person's phone. Expressions and motions go into the script as markers: 【…】 plays them first and then starts a new bubble; <…> plays them when the typing reaches that point. While the person cannot see you on the phone it becomes a notification. The receipt says which, and roughly how long it stays on screen.",
+    description: "Say something in a speech bubble above your body on the person's phone. Expressions and motions go into the script as markers: 【…】 plays them first and then starts a new bubble; <…> plays them when the typing reaches that point. The receipt confirms at most that the app inserted the lines into its chat. Delivery of notifications and reading are unknown.",
     parameters: { type: 'object', properties: { script: { type: 'string', description: 'What to say, with optional 【expression, motion】 and <expression> markers. One or two short sentences per bubble. Do not call this when you have nothing to say.' } }, required: ['script'] },
   },
   {
@@ -158,23 +159,34 @@ export class CoolinkWorld implements World {
 
   tools(): ToolDef[] {
     const run: Record<string, ToolDef['handler']> = {
-      phone_say: async (args) => this.say(str(args.script)),
+      phone_say: async (args, ctx) => this.say(str(args.script), ctx?.callId),
       phone_ask: async (args) => this.ask(str(args.question), Array.isArray(args.options) ? args.options.map(str).filter(Boolean) : [], args.allowOwnAnswer !== false),
       phone_act: async (args) => this.act(Array.isArray(args.actions) ? args.actions : []),
     };
     return TOOLS.map((tool) => ({ ...tool, handler: run[tool.name]! }));
   }
 
-  private say(script: string): string | ToolOutcome {
+  private say(script: string, callId?: string): string | ToolOutcome {
     const f = this.phone.figure(), { beats, dropped } = parseScript(script, f?.vocab ?? []);
     if (!beats.some((b) => b.text || b.actions.length)) return { text: this.text.sayEmpty, failed: true };
     const now = Date.now(), selfSec = estimateSeconds(beats, 1), waitSec = Math.max(0, (this.busyUntil - now) / 1000);
     const front = this.phone.front(), replaced = this.replace();
     if (front) this.busyUntil = Math.max(now, this.busyUntil) + selfSec * 1000;
     this.endSteps();
-    this.phone.say(beats);
-    this.record({ kind: 'say', beats: beats.filter((b) => b.text).map((b) => { const mood = this.mood(b, f); return { text: b.text, ...(mood ? { mood } : {}) }; }) });
-    return this.text.sayReceipt({ waitSec, selfSec, dropped, replaced, where: this.where() });
+    const written = this.phone.say(beats) === true;
+    const receipt = {
+      world_id: COOLINK_ID, operation_id: callId ?? crypto.randomUUID(), action: 'phone_say',
+      ...(written ? { phase: 'completed', outcome: 'succeeded', evidence: 'chat_dom' }
+        : { phase: 'accepted', outcome: 'pending', evidence: 'world_only' }),
+    };
+    this.record({
+      kind: 'say', source_kind: 'phone_receipt', reply_channel: 'none', ...receipt,
+      beats: beats.filter(b => b.text).map(b => {
+        const mood = this.mood(b, f);
+        return { text: b.text, ...(mood ? { mood } : {}) };
+      }),
+    });
+    return JSON.stringify(receipt) + '\n' + this.text.sayReceipt({ waitSec, selfSec, dropped, replaced, where: this.where() });
   }
   private where(): Where { return this.phone.front() ? 'screen' : this.phone.notifies() ? 'notification' : 'nowhere'; }
   /** The first expression of a beat, named in each language the pack has. */
@@ -226,7 +238,9 @@ export class CoolinkWorld implements World {
 
   /* ---------- what the person does ---------- */
   message(text: string, images: Array<{ bytes: Uint8Array; mime: string; name?: string }> = []): void {
-    this.push('coolink-app.message', this.text.typed(this.user, text), { text, via: 'chat' }, 'preempt', images.map((im, i) => ({ ...im, fallbackText: this.text.image(this.user, i + 1, images.length) })));
+    const meta = { text, via: 'chat', source_kind: 'phone', reply_channel: COOLINK_ID };
+    this.push('coolink-app.message', this.text.typed(this.user, text), meta, 'preempt',
+      images.map((im, i) => ({ ...im, fallbackText: this.text.image(this.user, i + 1, images.length) })));
   }
   speech(text: string): void { this.push('coolink-app.speech', this.text.heard(this.user, text), { text }, 'interrupt'); }
   /** The answer to the question that stands: an option by its place, own words, or null for closed. */

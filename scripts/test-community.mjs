@@ -13,5 +13,6 @@ check('CooDock · protocol fixtures', 'packages/cortico-world-milkcoo-app', [
 ]);
 check('CooDock · vendored Core', '.', [vitest, 'run', '--config', 'packages/cortico-world-milkcoo-app/test/vitest.core.config.mjs', '--configLoader', 'runner']);
 check('CooLink · source lock', 'mobile/coolink-ffa', ['scripts/check-source.mjs']);
+check('CooLink · Coo loopback', '.', ['--import', 'tsx', ...test, 'scripts/coolink-loopback.test.mjs']);
 check('FFAHub · signed catalog', '.', [...test, 'tina/verified/verify.test.mjs']);
 check('CooDock · mobile source contract', '.', ['mobile/android/scripts/check-contract.mjs']);

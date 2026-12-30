@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DynamicWorldError, ERR } from './errors.mjs';
 
 export const DEFAULT_MARKET_CATALOG_URL =
   'https://raw.githubusercontent.com/Pal-AI-Lab/cortico-extensions/main/catalog.json';
@@ -79,6 +80,7 @@ function writeCache(cacheFile, catalog, nowMs) {
 }
 
 export async function loadMarketCatalog(options = {}) {
+  if (options.signal?.aborted) throw new DynamicWorldError('ERR_MARKET_ABORTED', 'Market lookup cancelled.');
   const nowMs = typeof options.now === 'function' ? options.now() : Date.now();
   const catalogFile = typeof options.catalogFile === 'string' ? options.catalogFile.trim() : '';
   if (catalogFile) {
@@ -114,18 +116,21 @@ export async function loadMarketCatalog(options = {}) {
   const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
   timer.unref?.();
   try {
-    const res = await fetchImpl(url, { signal: controller.signal });
+    const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+    const res = await fetchImpl(url, { signal });
     if (!res || !res.ok) {
       const error = new Error(`Market catalog HTTP ${res?.status ?? 'error'}`);
       error.code = 'ERR_MARKET_FETCH_FAILED';
       throw error;
     }
     const text = await res.text();
+    signal.throwIfAborted();
     const catalog = parseCatalogJson(text, url);
     writeCache(cacheFile, catalog, nowMs);
     return catalog;
   } catch (err) {
-    if (err?.code?.startsWith('ERR_MARKET_')) throw err;
+    if (options.signal?.aborted) throw new DynamicWorldError('ERR_MARKET_ABORTED', 'Market lookup cancelled.');
+    if (typeof err?.code === 'string' && err.code.startsWith('ERR_MARKET_')) throw err;
     const error = new Error(`Market catalog fetch failed: ${err?.message || String(err)}`);
     error.code = err?.name === 'AbortError' || /timeout/i.test(String(err?.message || ''))
       ? 'ERR_MARKET_TIMEOUT'
@@ -210,10 +215,10 @@ export function browseMarketCatalog(catalog, options = {}) {
       keywords: Array.isArray(meta?.keywords) ? meta.keywords : [],
       author: meta?.author || '',
       stickyFlags,
-      riskWarning: stickyFlags.length > 0 ? `风险提示：${stickyFlags.join(', ')}` : null,
+      riskWarning: stickyFlags.length > 0 ? `Registry flags: ${stickyFlags.join(', ')}` : null,
       npmUrl,
       safeFetchCommand: `npm pack ${pkgName}@${version} --ignore-scripts`,
-      installHint: `先拆解核验后再挂载：npm install --no-save --ignore-scripts ${pkgName}@${version}`,
+      installHint: `npm install --no-save --ignore-scripts ${pkgName}@${version}`,
     });
     if (recommendations.length >= limit) break;
   }
@@ -227,11 +232,42 @@ export function browseMarketCatalog(catalog, options = {}) {
     skippedUnsafe,
     returned: recommendations.length,
     recommendations,
-    nextAction:
-      recommendations.length > 0
-        ? '优先复用已推荐的现成 World 拆解热挂；若需本地拉取审阅，请使用市场安全下载（--ignore-scripts，不自动执行安装脚本）。'
-        : '未匹配到符合条件的扩展；可放宽 query 或 kind="all" 后再试。',
+    nextAction: recommendations.length
+      ? 'Market entries carry publisher metadata. Local installation and registration are separate.'
+      : 'No matches. kind=all includes other categories.',
   };
+}
+
+// Only a host setting can select an offline catalog. Queries are evaluated
+// locally, so an online catalog request carries no task text or search term.
+export async function searchMarket(params, { catalogFile, signal, maxOutputChars = 12_000 } = {}) {
+  const { query, kind, limit, excludeUnsafe = false } = params;
+  if ((query !== undefined && typeof query !== 'string') ||
+      (kind !== undefined && typeof kind !== 'string') ||
+      typeof excludeUnsafe !== 'boolean' ||
+      (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 100))) {
+    throw new DynamicWorldError(ERR.INVALID_ARGS, 'market takes query, kind, limit (1..100) and excludeUnsafe.');
+  }
+  const catalog = await loadMarketCatalog({ catalogFile, signal });
+  const result = browseMarketCatalog(catalog, { query, kind, limit, excludeUnsafe });
+  // Keep read-only discovery compact and avoid turning unverified package
+  // names into install commands. A truncated result retains all risk labels.
+  let remaining = maxOutputChars;
+  let truncated = false;
+  const recommendations = [];
+  for (const item of result.recommendations) {
+    const { packageName, kind, version, displayName, stickyFlags } = item;
+    const entry = { packageName, kind, version, displayName, stickyFlags };
+    const metadataChars = JSON.stringify(entry).length;
+    if (metadataChars > remaining) { truncated = true; break; }
+    remaining -= metadataChars;
+    const description = typeof item.description === 'string' ? item.description : '';
+    entry.description = description.slice(0, remaining);
+    remaining -= entry.description.length;
+    if (entry.description.length !== description.length) truncated = true;
+    recommendations.push(entry);
+  }
+  return { ...result, recommendations, returned: recommendations.length, truncated };
 }
 
 export async function fetchMarketTarball(catalog, options = {}) {

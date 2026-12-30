@@ -9,7 +9,7 @@ import {
   resolveWithinSwarmDir,
   swarmError,
 } from './platform.mjs';
-import { DEFAULT_WORKER_ROUNDS } from './schema.mjs';
+import { resolveSelfEvo } from './schema.mjs';
 import { fetchJsonStatus, loadSwarmConfig, statusSwarm } from './up-down-status.mjs';
 import { diffWorktree, listWorktrees, resolveRepoRoot } from './worktree.mjs';
 import { renderBoardHtml } from './board-html.mjs';
@@ -89,6 +89,9 @@ function readEpisodesSnapshot(episodesPath, maxRecent = 50) {
     const normalized = {
       ts: row.ts || null,
       event: row.event || null,
+      kind: row.kind ?? null,
+      attempt: Number.isSafeInteger(row.attempt) ? row.attempt : null,
+      awaitingAsync: row.awaitingAsync === true,
       taskId: row.taskId || null,
       target: row.target || null,
       status: row.status || null,
@@ -109,6 +112,7 @@ function readEpisodesSnapshot(episodesPath, maxRecent = 50) {
       statusCounts[normalized.status] = (statusCounts[normalized.status] || 0) + 1;
     }
     if (normalized.taskId) {
+      // A revision keeps the old task ID and updates that task's state.
       latestByTask.set(normalized.taskId, normalized);
     }
   }
@@ -773,7 +777,7 @@ export async function collectBoardSnapshot({
       provider: cfgNode.provider ?? null,
       model: cfgNode.model ?? null,
       apiKeyEnv: cfgNode.apiKeyEnv ?? null,
-      selfEvoMode: cfgNode.selfEvoMode ?? (cfgNode.role === 'flagship' ? cfg.selfEvo?.flagshipMode : cfg.selfEvo?.workerMode) ?? null,
+      selfEvoMode: resolveSelfEvo(cfg, cfgNode).mode,
       nonBlocking: online && typeof live?.nonBlocking === 'boolean' ? live.nonBlocking : null,
       activeTaskId,
       assignmentRev,
@@ -789,7 +793,9 @@ export async function collectBoardSnapshot({
       },
       runPhase: online ? (live?.runPhase ?? null) : null,
       allowSelfPatch: typeof live?.allowSelfPatch === 'boolean' ? live.allowSelfPatch : Boolean(cfgNode.allowSelfPatch),
-      rounds: live?.rounds ?? cfgNode.rounds ?? null,
+      rounds: liveNode?.rounds ?? cfgNode.rounds,
+      roundsSource: liveNode?.roundsSource ?? 'config',
+      configuredRounds: cfgNode.rounds,
       worktreePath: live?.worktreePath ?? liveNode?.worktreePath ?? wtEntry?.worktreePath ?? null,
       idleWhileRunningMs: online ? (live?.idleWhileRunningMs ?? 0) : null,
       unreadSteerCount: online ? (live?.unreadSteerCount ?? 0) : null,
@@ -798,6 +804,9 @@ export async function collectBoardSnapshot({
     };
   });
 
+  // A single worker pair is meaningful only when every worker agrees.
+  const pairs = fleet.filter((n) => n.role === 'worker').map((n) => n.rounds);
+  const workerRoundsMixed = pairs.some((r) => r.soft !== pairs[0].soft || r.hard !== pairs[0].hard);
   const selfMem = await resolveSelfMemSnapshot({ cfg, targetSwarmDir, status });
   const selfEvo = readSelfEvoSummary({ selfEvoAuditPath, targetSwarmDir, cfg, cwd });
   const deviceSafety = readDeviceSafetySummary({ devicesPath, targetSwarmDir, cfg, cwd, now });
@@ -817,7 +826,8 @@ export async function collectBoardSnapshot({
       totalConfigured: status.totalConfigured,
       concurrencyLimit: cfg.concurrencyLimit,
       allowLargeFleet: Boolean(cfg.allowLargeFleet),
-      workerRounds: cfg.workers?.[0]?.rounds || DEFAULT_WORKER_ROUNDS,
+      workerRounds: workerRoundsMixed ? null : pairs[0],
+      workerRoundsMixed,
       selfEvoConfig: cfg.selfEvo || null,
     },
     fleet,

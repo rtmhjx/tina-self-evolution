@@ -6,7 +6,7 @@
  * 0. the app language: Coo calls out in no language, each card says hello in a language over its name, and the
  *    language in force is picked (the system's on a first start); the rest speaks the one picked;
  * 1. hello, what to call the person (the desktop-pet World's `user`), and where they heard of
- *    Coopanion (for the usage statistics; one of the buttons skips it);
+ *    Coopanion (optional);
  * 2. who Coo is, while its self-description is still one the app ships (the bot package's PERSONAS, limited to available
  *    figure packs): each card dresses Coo in its colours while it is picked and has Coo say a line in that
  *    voice; the pick becomes the self-description (the prefix is reloaded) and the look, which the dressing page changes later;
@@ -115,8 +115,6 @@ export interface GuideDeps {
   openDress: () => void;
   /** The introduction ended, walked through or closed. */
   onEnd?: (end: GuideEnd) => void;
-  /** Usage statistics: each step reached, the source answer, a model connected, the voice model download, and how the introduction ended. */
-  track?: (type: string, fields: Record<string, unknown>) => void;
   /** The app's language: the lines, the order and names of the model services, and which of a service's platforms a new endpoint is on. Read at each step. */
   language: () => Language;
   /** Coo's workspace, where the persona picked is written. */
@@ -240,20 +238,18 @@ interface ConnectState {
  * The pages, for `walk`, that ask in the bubble which service to use and then for its model and key, or for a
  * ChatGPT sign-in, until it connects or the person puts it off. The service cards are the services for the language
  * and a last card that unfolds the `more` ones, shown from the start when the service in use is one of them. `ask`
- * is the question over the cards and `later` the answer that puts it off, both read as each page shows; `show` gets
- * each line with its name for the usage statistics (`guide_closed.at`); `onConnected` hears of each service
- * connected. The service in use stays on its platform; another one goes on the platform for the language.
+ * is the question over the cards and `later` the answer that puts it off, both read as each page shows.
+ * The service in use stays on its platform. A new one uses the platform for the language.
  */
-function connectPages(show: (d: PetDialog, at: string) => Promise<PetDialogAnswer>, call: WebUiCall, pet: () => DesktopPetWorld | null,
-  ask: () => Omit<PetDialog, 'input'>, later: () => string, language: () => Language, onConnected: (vendor: Vendor) => void): { pages: Page[]; state: ConnectState } {
+function connectPages(show: (d: PetDialog) => Promise<PetDialogAnswer>, call: WebUiCall, pet: () => DesktopPetWorld | null,
+  ask: () => Omit<PetDialog, 'input'>, later: () => string, language: () => Language): { pages: Page[]; state: ConnectState } {
   const s: ConnectState = { current: null, vendor: null, model: null, key: null, connected: null };
   const card = (v: Vendor) => ({ label: vendorName(v, language()), image: logo(v) });
   const connected = async (vendor: Vendor) => {
     const { model } = await currentConnection(call);
     const name = vendorName(vendor, language());
-    await show({ ...ask(), text: lines(language()).keyOk(name, model), marks: [name], actions: ['love', 'jump'] }, 'key-ok');
+    await show({ ...ask(), text: lines(language()).keyOk(name, model), marks: [name], actions: ['love', 'jump'] });
     s.connected = vendor;
-    onConnected(vendor);
   };
 
   const vendorPage: Page = async (back) => {
@@ -267,7 +263,7 @@ function connectPages(show: (d: PetDialog, at: string) => Promise<PetDialogAnswe
         kind: 'choices', confirm: S.vendorOk, value: Math.max(0, list.indexOf(s.vendor ?? s.current.vendor ?? list[0]!)),
         options: shown.map(card), ...(more.length ? { more: { label: S.moreVendors, image: MORE_ICON, options: more.map(card) } } : {}),
       },
-    }, 'vendor');
+    });
     if ('closed' in picked) throw new Closed();
     if ('back' in picked) return 'back';
     s.vendor = list['index' in picked ? picked.index : 0]!;
@@ -281,7 +277,7 @@ function connectPages(show: (d: PetDialog, at: string) => Promise<PetDialogAnswe
     const m = await show({
       ...ask(), text: S.pickModel(v.model), marks: [v.model], actions: ['thinking'], back,
       input: { kind: 'text', submit: S.modelOk, value: s.model?.vendor === v ? s.model.name : v.model, maxLength: 120, suggestions: [v.model, ...(v.models ?? [])] },
-    }, 'model');
+    });
     if ('closed' in m) throw new Closed();
     if ('back' in m) return 'back';
     s.model = { vendor: v, name: 'text' in m ? m.text.trim() : v.model };
@@ -300,7 +296,7 @@ function connectPages(show: (d: PetDialog, at: string) => Promise<PetDialogAnswe
     };
     let line: PetDialog = { ...ask(), text: S.askKey(name), actions: ['thinking'], back, input: { ...box, value: s.key?.vendor === v ? s.key.text : undefined } };
     for (;;) {
-      const a = await show(line, 'key');
+      const a = await show(line);
       if ('closed' in a) throw new Closed();
       if ('back' in a) return 'back';
       if (!('text' in a)) { s.connected = null; return 'answered'; }
@@ -324,7 +320,7 @@ function connectPages(show: (d: PetDialog, at: string) => Promise<PetDialogAnswe
     const S = lines(language());
     let line: PetDialog = { ...ask(), text: S.chatgptAsk, actions: ['thinking'], back, input: { kind: 'buttons', options: [{ label: S.chatgptGo, primary: true }, { label: later() }] } };
     for (;;) {
-      const a = await show(line, 'sign-in');
+      const a = await show(line);
       if ('closed' in a) throw new Closed();
       if ('back' in a) return 'back';
       if (!('index' in a) || a.index !== 0) { s.connected = null; return 'answered'; }
@@ -353,21 +349,10 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
   const t = talker(deps.pet);
   const call = api(deps.console, deps.language);
   let reached = 0;
-  /** The line on screen, by name: where a close happened. */
-  let at = '';
   let name: string | null = null;
   const transcript: string[] = [];
-  /** The answers the statistics count, one of each type, sent when the introduction ends: answering again after the back button replaces it. */
-  const answers = new Map<string, Record<string, unknown>>();
-  const answer = (type: string, fields: Record<string, unknown>) => { answers.set(type, fields); };
-  const sendAnswers = () => {
-    for (const [type, fields] of answers) deps.track?.(type, fields);
-    answers.clear();
-  };
-  const step = (n: number, line: string, d: PetDialog): Promise<PetDialogAnswer> => {
-    if (n > reached) { reached = n; deps.track?.('guide_step', { step: n }); }
-    at = line;
-    // step 0, the language page, is the first dot; the numbers the statistics count (guide_step) stay as they were
+  const step = (n: number, d: PetDialog): Promise<PetDialogAnswer> => {
+    reached = Math.max(n, reached);
     return t.show({ ...d, step: [n + 1, STEPS], closable: true }).then((a) => {
       transcript.push(...noteStep(d, a, deps.modelLanguage?.() ?? 'zh'));
       if ('closed' in a) throw new Closed();
@@ -396,17 +381,17 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
     /** The speech model download was offered: once the model is there, the page shows that it is. */
     let voiceOffered = false;
     let dress = false;
-    const connect = connectPages((d, line) => step(5, line, d), call, deps.pet,
+    const connect = connectPages((d) => step(5, d), call, deps.pet,
       () => ({ text: S.askVendor(vendorName(vendorsFor(language).shown[0]!, language)), actions: ['thinking'], step: [6, STEPS] }),
-      () => S.keyLater, () => language, (vendor) => answer('model_connected', { via: 'guide', vendor: vendor.id }));
+      () => S.keyLater, () => language);
     const keyAlready = (k: Connection) =>
-      step(5, 'key-ready', { text: S.keyAlready([k.vendor ? vendorName(k.vendor, language) : '', k.model].filter(Boolean).join(' · ')), actions: ['happy'] });
+      step(5, { text: S.keyAlready([k.vendor ? vendorName(k.vendor, language) : '', k.model].filter(Boolean).join(' · ')), actions: ['happy'] });
 
     const pages: Page[] = [
       // 0 the language
       async () => {
         const current = deps.language();
-        const l = await step(0, 'language', {
+        const l = await step(0, {
           text: LANGUAGE_PAGE.ask, marks: [LANGUAGE_PAGE.ask], actions: ['happy'],
           input: { kind: 'choices', confirm: LANGUAGE_PAGE.ok, value: LANGUAGES.indexOf(current), options: LANGUAGES.map(languageCard) },
         });
@@ -419,11 +404,11 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
       },
 
       // 1 hello, a name, and where they heard of Coopanion
-      async (back) => answered(await step(1, 'hello', { text: S.hello, marks: ['Coo'], actions: ['happy', 'hop'], back, input: { kind: 'buttons', options: [{ label: S.helloReply, primary: true }] } })),
+      async (back) => answered(await step(1, { text: S.hello, marks: ['Coo'], actions: ['happy', 'hop'], back, input: { kind: 'buttons', options: [{ label: S.helloReply, primary: true }] } })),
       async (back) => {
         const saved = typeof values[USER_KEY] === 'string' ? values[USER_KEY] as string : '';
         const defaultName = petText(language).defaultUser;
-        const a = await step(1, 'name', {
+        const a = await step(1, {
           text: S.askName, actions: ['thinking'], back,
           input: { kind: 'text', submit: S.nameSend, placeholder: defaultName, value: saved && saved !== OLD_DEFAULT_USER ? saved : '', maxLength: capFor(USER_MAX, language) },
         });
@@ -431,18 +416,17 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         const named = 'text' in a ? a.text : saved || defaultName;
         name = named;
         if (named !== saved) await setPet(USER_KEY, named);
-        await step(1, 'name-ok', { text: S.gotName(named), actions: ['love'] });
+        await step(1, { text: S.gotName(named), actions: ['love'] });
         return 'answered';
       },
       async (back) => {
-        const src = await step(1, 'source', {
+        const src = await step(1, {
           text: S.askSource, actions: ['thinking'], back,
           input: { kind: 'buttons', options: S.sources.map(([label, id]) => ({ label, primary: id === source })) },
         });
         if ('back' in src) return 'back';
         source = S.sources['index' in src ? src.index : S.sources.length - 1]?.[1] ?? 'skip';
-        answer('source', { answer: source });
-        if (source !== 'skip') await step(1, 'source-ok', { text: S.sourceThanks, actions: ['nod'] });
+        if (source !== 'skip') await step(1, { text: S.sourceThanks, actions: ['nod'] });
         return 'answered';
       },
 
@@ -452,7 +436,7 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         const shipped = personaOf(deps.workspace);
         if (!shipped) return 'passed';
         const ids = PERSONAS.filter((id) => id !== 'whale' || deps.whale);
-        const p = await step(2, 'persona-pick', {
+        const p = await step(2, {
           text: S.askPersona, actions: ['thinking'], back,
           input: {
             kind: 'choices', list: true, confirm: S.roamOk, value: Math.max(0, ids.indexOf(shipped)),
@@ -462,7 +446,6 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         });
         if ('back' in p) return 'back';
         const picked = ids['index' in p ? p.index : 0] ?? 'coo';
-        answer('persona', { id: picked });
         deps.pet()?.dress(PERSONA_LOOKS[picked].skin);
         if (picked !== shipped) {
           applyPersona(deps.workspace, picked, language);
@@ -475,7 +458,7 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
       // 3 how lively: each card plays out while it is picked
       async (back) => {
         const cur = ROAMS.indexOf(values[ROAM_KEY] as Roam);
-        const r = await step(3, 'roam', {
+        const r = await step(3, {
           text: S.askRoam, back,
           input: {
             kind: 'choices', confirm: S.roamOk, value: cur < 0 ? 1 : cur,
@@ -484,21 +467,21 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         });
         if ('back' in r) return 'back';
         await setPet(ROAM_KEY, ROAMS['index' in r ? r.index : 1] ?? 'calm');
-        await step(3, 'roam-ok', { text: S.roamDone, actions: ['nod'] });
+        await step(3, { text: S.roamDone, actions: ['nod'] });
         return 'answered';
       },
 
       // 4 the response mode
       async (back) => {
         const wakeNow = WAKES.indexOf(values[WAKE_KEY] as Wake);
-        const w = await step(4, 'wake', {
+        const w = await step(4, {
           text: S.askWake, marks: [S.wakeTitle], actions: ['thinking'], back,
           input: { kind: 'choices', confirm: S.roamOk, value: wakeNow < 0 ? 1 : wakeNow, options: WAKES.map((id) => S.wake[id]) },
         });
         if ('back' in w) return 'back';
         const wake = WAKES['index' in w ? w.index : 1] ?? 'poke';
         if (wake !== values[WAKE_KEY]) await setPet(WAKE_KEY, wake);
-        await step(4, 'wake-ok', { text: S.roamDone, actions: ['nod'] });
+        await step(4, { text: S.roamDone, actions: ['nod'] });
         return 'answered';
       },
 
@@ -516,7 +499,7 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         // put off after the back button returned to a service connected before: that one is still in use
         const k = await currentConnection(call);
         if (k.ready) await keyAlready(k);
-        else await step(5, 'key-later', { text: S.keySkipped, actions: ['sad'] });
+        else await step(5, { text: S.keySkipped, actions: ['sad'] });
         return 'passed';
       },
 
@@ -527,17 +510,16 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         const model = engine ? voice?.model : undefined;
         if (!model || (model.phase === 'ready' && !voiceOffered)) return 'passed';
         // downloaded since it was offered: the page says so, and nothing is downloaded again
-        if (model.phase === 'ready') return answered(await step(6, 'voice-ready', { text: S.downloaded, actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.next, primary: true }] } }));
+        if (model.phase === 'ready') return answered(await step(6, { text: S.downloaded, actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.next, primary: true }] } }));
         voiceOffered = true;
         const mb = Math.round(model.bytes / 1048576);
-        const d = await step(6, 'voice-download', {
+        const d = await step(6, {
           text: S.askModel(engine === 'whisper' ? 'Whisper' : 'FunASR', mb), actions: ['thinking'], back,
           input: { kind: 'buttons', options: [{ label: S.download, primary: true }, { label: S.notNow }] },
         });
         if ('back' in d) return 'back';
         if (!('index' in d) || d.index !== 0) {
-          answer('voice_model', { result: 'later' });
-          await step(6, 'voice-later', { text: S.modelLater });
+          await step(6, { text: S.modelLater });
           return 'answered';
         }
         const bar = deps.pet()?.dialog({ text: S.downloading, step: [7, STEPS], input: { kind: 'progress', label: `${mb} MB` } });
@@ -551,9 +533,8 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         }
         bar?.close();
         const ready = m?.phase === 'ready';
-        answer('voice_model', { result: ready ? 'ready' : 'failed' });
-        if (ready) await step(6, 'voice-ready', { text: S.downloaded, actions: ['love', 'hop'] });
-        else await step(6, 'voice-failed', { text: S.downloadFail(m?.detail ?? '?'), actions: ['sad'] });
+        if (ready) await step(6, { text: S.downloaded, actions: ['love', 'hop'] });
+        else await step(6, { text: S.downloadFail(m?.detail ?? '?'), actions: ['sad'] });
         return 'answered';
       },
       // the World words the hint for the key and mode in force; the key cap acts out the taps and the hold
@@ -561,7 +542,7 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         const voice = deps.pet()?.voiceState() as VoiceState | undefined;
         const on = voice?.enabled !== false && !!voice?.input?.hint;
         const keyed = on && voice?.input?.mode !== 'always';
-        return answered(await step(6, 'talk', {
+        return answered(await step(6, {
           text: `${on ? S.talk(voice!.input!.hint!) : S.talkOff}${S.talkType}`, back,
           input: { kind: 'buttons', keys: keyed ? voice?.input?.keyLabel : undefined, taps: voice?.input?.taps, options: [{ label: S.gotIt, primary: true }] },
         }));
@@ -571,7 +552,7 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
       async (back) => {
         const saved = hoverButtonList(typeof values[HOVER_KEY] === 'string' ? values[HOVER_KEY] as string : 'chat,voice');
         const names = petText(language).consent.actions;
-        const a = await step(7, 'buttons', {
+        const a = await step(7, {
           text: S.buttons, actions: ['wink'], back,
           input: {
             kind: 'pick', confirm: S.ok, min: 0, max: MAX_HOVER_BUTTONS, value: saved.map((id) => PET_ACTIONS.indexOf(id)),
@@ -581,13 +562,12 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
         if ('back' in a) return 'back';
         // in the actions' order, as the Habits page keeps them; none picked is an answer too: no hover buttons
         const picked = 'picked' in a ? a.picked.map((i) => PET_ACTIONS[i]).filter((id): id is PetAction => !!id).slice(0, MAX_HOVER_BUTTONS) : saved;
-        answer('hover_buttons', { ids: picked });
         if (picked.join(',') !== values[HOVER_KEY]) await setPet(HOVER_KEY, picked.join(','));
         return 'answered';
       },
-      async (back) => answered(await step(7, 'persona', { text: S.persona, marks: [S.personaMark], actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.personaOk, primary: true }] } })),
+      async (back) => answered(await step(7, { text: S.persona, marks: [S.personaMark], actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.personaOk, primary: true }] } })),
       async (back) => {
-        const end = await step(7, 'finish', { text: S.finish, actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.go, primary: true }, { label: S.dress }] } });
+        const end = await step(7, { text: S.finish, actions: ['happy'], back, input: { kind: 'buttons', options: [{ label: S.go, primary: true }, { label: S.dress }] } });
         if ('back' in end) return 'back';
         dress = 'index' in end && end.index === 1;
         return 'answered';
@@ -595,21 +575,16 @@ export async function runGuide(deps: GuideDeps): Promise<void> {
     ];
     await walk(pages, () => S.back);
     markDone(deps.doneFile);
-    sendAnswers();
-    deps.track?.('guide_finished', {});
     deps.onEnd?.({ finished: true, name, step: reached, transcript });
     if (dress) deps.openDress();
   } catch (err) {
     if (!(err instanceof Closed)) throw err;
-    sendAnswers();
-    deps.track?.('guide_closed', { step: reached, at });
     markDone(deps.doneFile);
     const closed = lines(deps.language()).closed;
     await t.show({ text: closed, actions: ['nod'] });
     transcript.push(RECORD_TEXT[deps.modelLanguage?.() ?? 'zh'].coo(closed));
     deps.onEnd?.({ finished: false, name, step: reached, transcript });
   } finally {
-    sendAnswers();
     running = false;
   }
 }
@@ -631,7 +606,7 @@ const KEY_POLL_MS = 2000;
  * Coo (what they said waits, undelivered, for the key), Coo first says no model is connected and
  * asks whether to connect one now.
  */
-export async function askForKey(deps: Pick<GuideDeps, 'pet' | 'console' | 'track' | 'language'>, keySet: () => boolean, talked: () => boolean, firstAfterMs: number): Promise<void> {
+export async function askForKey(deps: Pick<GuideDeps, 'pet' | 'console' | 'language'>, keySet: () => boolean, talked: () => boolean, firstAfterMs: number): Promise<void> {
   const t = talker(deps.pet);
   const call = api(deps.console, deps.language);
   let lastAsk = Date.now() - ASK_AGAIN_MS + firstAfterMs;
@@ -652,10 +627,9 @@ export async function askForKey(deps: Pick<GuideDeps, 'pet' | 'console' | 'track
       await sleep(POLL_MS);
     }
   };
-  const connect = async (text: string, via: string) => {
+  const connect = async (text: string) => {
     // a failed call ends this ask only; the introduction taking over ends it too, and the loop waits for it
-    const { pages } = connectPages(show, call, deps.pet, () => ({ text, actions: ['thinking'], closable: true }), () => lines(deps.language()).askLater, deps.language,
-      (vendor) => deps.track?.('model_connected', { via, vendor: vendor.id }));
+    const { pages } = connectPages(show, call, deps.pet, () => ({ text, actions: ['thinking'], closable: true }), () => lines(deps.language()).askLater, deps.language);
     await walk(pages).catch((err: unknown) => { if (err instanceof Closed) throw err; });
   };
   while (!keySet()) {
@@ -668,10 +642,9 @@ export async function askForKey(deps: Pick<GuideDeps, 'pet' | 'console' | 'track
           input: { kind: 'buttons', options: [{ label: S.noModelGo, primary: true }, { label: S.noModelLater }] },
         });
         const go = 'index' in a && a.index === 0;
-        deps.track?.('key_prompt', { answer: go ? 'connect' : 'later' });
-        if (go) await connect(S.askVendor(vendorName(vendorsFor(deps.language()).shown[0]!, deps.language())), 'prompt');
+        if (go) await connect(S.askVendor(vendorName(vendorsFor(deps.language()).shown[0]!, deps.language())));
       } else if (ready && Date.now() - lastAsk >= ASK_AGAIN_MS) {
-        await connect(asked ? S.askAgain : S.askFirst, 'ask');
+        await connect(asked ? S.askAgain : S.askFirst);
       } else {
         await sleep(KEY_POLL_MS);
         continue;

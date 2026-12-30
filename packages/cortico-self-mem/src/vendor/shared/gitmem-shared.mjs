@@ -344,7 +344,7 @@ export class SharedGitMem {
     await this._authority(async () => {
       const head = await this._head();
       const targetBotFile = this._botPath(botId);
-      if (!(await this._show(this.authorityDir, head, targetBotFile))) {
+      if (await this._show(this.authorityDir, head, targetBotFile) === null) {
         let template;
         try { template = await readFile(join(this.presetsDir, 'LEDGER.template.md'), 'utf8'); }
         catch (error) { if (error.code !== 'ENOENT') throw error; template = '# Window Ledger · <agentId>\n\nTrack active goals and refs here.\n'; }
@@ -354,17 +354,17 @@ export class SharedGitMem {
       this.registeredBots.add(botId);
     });
   }
-  async _withBot(botId, work, { requireWorkspace = true } = {}) {
+  async _withBot(botId, work, { requireWorkspace = true, seedLedger = true } = {}) {
     identity(botId, 'botId'); await this.init();
     if (!requireWorkspace && !this.syncWorkspaces) {
-      await this._ensureBotRegistered(botId);
+      if (seedLedger) await this._ensureBotRegistered(botId);
       return work(null);
     }
     const directory = join(this.workspacesDir, encodeURIComponent(botId));
     return serial(`workspace:${lockKey(directory)}`, async () => {
       await mkdir(this.workspacesDir, { recursive: true });
       if (!(await exists(join(directory, '.git')))) {
-        await this._ensureBotRegistered(botId);
+        if (seedLedger) await this._ensureBotRegistered(botId);
         // Run git clone outside the global SQLite authority mutex so large repos
         // never starve concurrent writers across processes (per-bot serial still guards directory).
         await git(this.workspacesDir, ['clone', '--no-hardlinks', this.authorityDir, directory]);
@@ -748,12 +748,17 @@ export class SharedGitMem {
         result: { previousRev } };
     }), { requireWorkspace: false });
   }); }
-  writeBotEntry({ botId, operationId = randomUUID(), content }) { return this._track(async () => {
+  writeBotEntry({ botId, operationId = randomUUID(), content, checkCurrent }) { return this._track(async () => {
     if (typeof content !== 'string') throw fail('INVALID_CONTENT', 'Bot entry content must be text');
     opaqueId(operationId, 'operationId');
     const digest = hash(canonical({ kind: 'bot', botId, content }));
-    return this._withBot(botId, directory => this._operation(directory, { botId, operationId, digest, kind: 'bot', id: botId }, async () =>
-      ({ file: this._botPath(botId), text: content })), { requireWorkspace: false });
+    // Creating a template before a conditional first write would change its expected revision.
+    return this._withBot(botId, directory => this._operation(directory, { botId, operationId, digest, kind: 'bot', id: botId }, async (_base, head) => {
+      const file = this._botPath(botId);
+      // A conditional edit checks this file under the same authority lock that publishes it.
+      if (checkCurrent) await checkCurrent((await this._show(this.authorityDir, head, file)) ?? '');
+      return { file, text: content };
+    }), { requireWorkspace: false, seedLedger: !checkCurrent });
   }); }
   async lookupSelfCanvasOperation({ botId, operationId, command }) {
     identity(botId, 'botId'); opaqueId(operationId, 'operationId');

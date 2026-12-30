@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { createServer } from 'node:http';
+import { MobileStore } from '../src/store.mjs';
 import { localSpeech } from '../src/auto-tts.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -46,12 +47,20 @@ async function setupWorld(t) {
   return { world, host };
 }
 
-test('coodock_use toolSchemas concisely documents read-only actions and optional reply fields', () => {
-  const desc = toolSchemas[0].description;
-  assert.match(desc, /device_id/);
-  assert.match(desc, /in_reply_to/);
-  assert.match(desc, /pet_actions/);
-  assert.match(desc, /devices\/status\/screen\/camera/);
+test('coodock_use advertises actions once and keeps optional legacy fields in reply help', async t => {
+  const { world } = await setupWorld(t);
+  const [{ description, parameters }] = toolSchemas;
+  assert.match(description, /device_id/);
+  assert.match(description, /\[in_reply_to\]/);
+  assert.doesNotMatch(description, /pet_actions|devices\/status\/screen\/camera/);
+  for (const action of ['devices', 'status', 'screen', 'camera']) assert.ok(parameters.properties.action.enum.includes(action));
+  const help = await world.tools()[0].handler({ action: 'help', argsJson: '{"action":"reply"}' });
+  for (const { parameters } of JSON.parse(help).variants) {
+    assert.ok(parameters.required.includes('device_id'));
+    assert.ok(!parameters.required.includes('in_reply_to'));
+    if (parameters.required.includes('text')) assert.match(parameters.properties.pet_actions.description, /ignored/);
+    else assert.equal(parameters.properties.pet_actions, undefined);
+  }
 });
 
 test('actionArgs failure reports field-level detail for unexpected, missing, and mistyped keys', async t => {
@@ -222,10 +231,12 @@ test('W-1148: parameterless actions omit argsJson while argument-requiring actio
   assert.equal(camera.failed, true);
   assert.equal(JSON.parse(camera.text).error, 'SPECIFY_DEVICE');
 
+  const roomRead = await useDock({ action: 'room_read' }, { role: 'tina', callId: 'read-room' });
+  assert.notEqual(JSON.parse(roomRead.text).error, 'INVALID_COODOCK_INPUT');
+
   // Actions requiring arguments still fail fast with INVALID_COODOCK_INPUT + example
   for (const [action, expectedSnippet] of [
     ['reply', /device_id/],
-    ['room_read', /limit/],
     ['room_post', /text/],
   ]) {
     const res = await useDock({ action }, { role: 'tina', callId: `w1148-req-${action}` });
@@ -247,6 +258,93 @@ test('W-1148: parameterless actions omit argsJson while argument-requiring actio
   const mixedBody = JSON.parse(mixed.text);
   assert.equal(mixedBody.error, 'INVALID_COODOCK_INPUT');
   assert.match(mixedBody.detail, /Do not mix argsJson with top-level keys/);
+});
+
+// These checks exercise the SQLite and tool boundary without connecting a device.
+function replies(t) {
+  const world = new TinaMobileWorld({ botDir: 'fixture', cfg: {} });
+  world.host = makeHost();
+  world.store = new MobileStore(':memory:');
+  t.after(() => world.store.close());
+  const message = (id, device_id = 'a') => world.store.insert({
+    id, device_id, text: 'question', created_at: new Date().toISOString(),
+  }, 'user_message');
+  const send = async (callId, input = {}) => {
+    const result = await world.tools()[0].handler({ action: 'reply', device_id: 'a', text: 'answer', ...input },
+      { role: 'main', callId });
+    return JSON.parse(result.text ?? result);
+  };
+  return { world, store: world.store, message, send };
+}
+
+test('implicit replies skip discarded messages and retries keep their original recipient', async t => {
+  const { store, message, send } = replies(t);
+  message('first');
+  message('hidden');
+  message('other', 'b');
+  store.settle('hidden', 'discarded');
+  const saved = await send('implicit');
+  assert.equal(store.get(saved.id).in_reply_to, 'first');
+  store.settle('first', 'discarded');
+  assert.equal((await send('empty')).error, 'PHONE_MESSAGE_NOT_FOUND');
+  assert.deepEqual(await send('implicit'), saved);
+  const explicit = await send('explicit', { in_reply_to: 'hidden' });
+  assert.equal(store.get(explicit.id).in_reply_to, 'hidden');
+});
+
+test('attachment retries preserve the handle and never claim synthesized speech', async t => {
+  const { store, message, send } = replies(t);
+  message('question');
+  const input = { handle: 'mem:img-1' };
+  const saved = await send('image', input);
+  assert.equal(saved.state, 'queued_for_phone');
+  assert.deepEqual(await send('image', input), saved);
+  assert.equal((await send('image')).error, 'ID_PAYLOAD_CONFLICT');
+  const rows = store.feed('a', 0, 20).items.filter(row => row.kind === 'assistant_message');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source_ref, 'coo-media:' + saved.id);
+  assert.equal(store.get(saved.id).source_ref, rows[0].source_ref);
+});
+
+test('old media retains its original receipt without inferring how it was created', async t => {
+  const { store, message, send } = replies(t);
+  message('question');
+  const input = { handle: 'mem:img-1' };
+  const saved = await send('legacy', input);
+  // Older records have the same public media reference as the phone feed.
+  store.db.prepare('UPDATE records SET source_ref=? WHERE id=?').run('coo-media:' + saved.id, saved.id);
+  assert.deepEqual(await send('legacy', input), saved);
+  const replay = await send('legacy');
+  assert.equal(replay.id, saved.id);
+  assert.equal(replay.auto_tts, undefined);
+  assert.equal((await send('legacy', { text: 'changed' })).error, 'ID_PAYLOAD_CONFLICT');
+  assert.equal(store.feed('a', 0, 20).items.length, 2);
+});
+
+test('a pending implicit reply cannot follow a message discarded during speech synthesis', async t => {
+  const { world, store, message, send } = replies(t);
+  message('question');
+  const ready = Promise.withResolvers(), release = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async () => {
+    ready.resolve();
+    await release.promise;
+    return Response.json({ ok: true, audio_base64: Buffer.from('voice').toString('base64') });
+  });
+  world.context.cfg.autoTts = { enabled: true };
+  world.nativeDevices = { devices: () => [{ device_id: 'a', seen_at: new Date().toISOString(),
+    capabilities: { tts: { voice_enabled: true, bluetooth_connected: true } } }] };
+  const pending = send('voice');
+  await ready.promise;
+  store.settle('question', 'discarded');
+  message('later');
+  release.resolve();
+  assert.equal((await pending).error, 'PHONE_MESSAGE_NOT_FOUND');
+  assert.ok(!store.feed('a', 0, 20).items.some(row => row.kind === 'assistant_message'));
+  const spoken = await send('spoken');
+  const replay = await send('spoken');
+  assert.equal(replay.id, spoken.id);
+  assert.equal(replay.auto_tts.reused, true);
+  assert.equal((await send('spoken', { handle: 'mem:img-1' })).error, 'ID_PAYLOAD_CONFLICT');
 });
 
 test('reply stays on one phone, reuses the original message on retry and synthesizes at most once', async t => {
@@ -286,6 +384,82 @@ test('reply stays on one phone, reuses the original message on retry and synthes
   assert.equal(calls[0].speed, 1.2);
 });
 
+test('concurrent speech retries reuse one reply and still check device, text and cancellation', { timeout: 10000 }, async t => {
+  const ready = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let renders = 0;
+  const endpoint = createServer(async (req, res) => {
+    for await (const _ of req) { /* consume the request */ }
+    const index = ++renders;
+    if (index === 1) {
+      ready.resolve();
+      await release.promise;
+    }
+    res.end(JSON.stringify({ ok: true, audio_base64: Buffer.from('audio-' + index).toString('base64') }));
+  });
+  await new Promise(resolve => endpoint.listen(0, '127.0.0.1', resolve));
+  t.after(() => { release.resolve(); endpoint.close(); endpoint.closeAllConnections(); });
+  const { world } = await setupWorld(t);
+  world.context.cfg.autoTts = { enabled: true, endpoint: 'http://127.0.0.1:' + endpoint.address().port };
+  world.nativeDevices.poll({ device_id: 'a',
+    capabilities: { tts: { voice_enabled: true, bluetooth_connected: true } } });
+  const message = (id, device_id) => world.store.insert({ id, device_id, text: 'test',
+    created_at: new Date().toISOString() }, 'user_message');
+  message('question', 'a');
+  message('other-device', 'b');
+  const send = async (args = {}, ctx = {}) => {
+    const reply = await world.tools()[0].handler({ action: 'reply', device_id: 'a', text: 'answer', ...args },
+      { role: 'main', callId: 'repeated', ...ctx });
+    return JSON.parse(reply.text ?? reply);
+  };
+  const first = send();
+  await ready.promise;
+  message('later', 'a');
+  const cancel = new AbortController();
+  const retries = [
+    send(), send({ device_id: 'b' }), send({ text: 'different' }), send({}, { signal: cancel.signal }),
+  ];
+  cancel.abort();
+  // A different call can finish before the first renderer is released.
+  const separate = await send({}, { callId: 'independent' });
+  release.resolve();
+  const [original, retry, device, changed, aborted] = await Promise.all([first, ...retries]);
+  assert.equal(renders, 2);
+  assert.equal(original.state, 'queued_for_phone');
+  assert.equal(retry.id, original.id);
+  assert.equal(retry.server_seq, original.server_seq);
+  assert.equal(retry.auto_tts.reused, true);
+  assert.equal(world.store.get(retry.id).in_reply_to, 'question');
+  assert.equal(world.store.get(separate.id).in_reply_to, 'later');
+  assert.equal(device.error, 'PHONE_MESSAGE_NOT_FOUND');
+  assert.equal(changed.error, 'ID_PAYLOAD_CONFLICT');
+  assert.equal(aborted.error, 'CALL_CANCELLED');
+  assert.equal(world.store.feed('a', 0, 20).items.filter(item => item.kind === 'assistant_message').length, 2);
+});
+
+test('stopping the World cancels in-flight speech and its retries before a new deployment can receive them', { timeout: 10000 }, async t => {
+  const ready = Promise.withResolvers();
+  let renders = 0;
+  const endpoint = createServer(req => { req.resume(); renders++; ready.resolve(); });
+  await new Promise(resolve => endpoint.listen(0, '127.0.0.1', resolve));
+  t.after(() => { endpoint.close(); endpoint.closeAllConnections(); });
+  const { world, host } = await setupWorld(t);
+  world.context.cfg.autoTts = { enabled: true, endpoint: 'http://127.0.0.1:' + endpoint.address().port };
+  world.nativeDevices.poll({ device_id: 'a', capabilities: { tts: { voice_enabled: true, bluetooth_connected: true } } });
+  world.store.insert({ id: 'source', device_id: 'a', text: 'test', created_at: new Date().toISOString() }, 'user_message');
+  const send = () => world.tools()[0].handler({ action: 'reply', device_id: 'a', text: 'late reply' },
+    { role: 'main', callId: 'same-call' });
+  const first = send();
+  await ready.promise;
+  const repeated = send();
+  await world.stop();
+  await world.start(host);
+  const results = await Promise.all([first, repeated]);
+  assert.deepEqual(results.map(result => JSON.parse(result.text).error), ['MOBILE_STOPPED', 'MOBILE_STOPPED']);
+  assert.equal(renders, 1);
+  assert.equal(world.store.feed('a', 0, 20).items.filter(row => row.kind === 'assistant_message').length, 0);
+});
+
 test('speech requires opt-in, current phone consent and inline audio from a local endpoint', async () => {
   const run = (cfg, capabilities = {}, overrides = {}) => localSpeech({
     cfg, input: { text: 'hello' }, deviceId: 'a', limit: 64,
@@ -301,4 +475,62 @@ test('speech requires opt-in, current phone consent and inline audio from a loca
   assert.equal((await run({ enabled: true })).receipt.reason, 'tts_audio_missing');
   assert.equal((await run({ enabled: true }, {}, { fetchImpl: async () => Response.json({ ok: true,
     audio_base64: Buffer.from('audio').toString('base64'), sha256: 'mismatch' }) })).receipt.reason, 'tts_hash_mismatch');
+});
+
+test('implicit replies respect a failed discard before and after the phone feed catches up', async t => {
+  const { store, message, send } = replies(t);
+  message('older');
+  message('removed');
+  store.db.exec(`CREATE TEMP TRIGGER no_state BEFORE INSERT ON feed WHEN NEW.kind='message_state'
+    BEGIN SELECT RAISE(ABORT,'busy'); END`);
+  assert.throws(() => store.settleBatch(new Map([['removed', 'discarded']])), /busy/);
+  assert.equal(store.get('removed').delivery_state, 'accepted');
+  const pending = await send('pending');
+  assert.equal(store.get(pending.id).in_reply_to, 'older');
+  assert.throws(() => store.settleBatch(new Map([['older', 'discarded']])), /busy/);
+  assert.equal((await send('none')).error, 'PHONE_MESSAGE_NOT_FOUND');
+  const explicit = await send('explicit', { in_reply_to: 'removed' });
+  assert.equal(store.get(explicit.id).in_reply_to, 'removed');
+  store.db.exec('DROP TRIGGER no_state');
+  store.settleBatch();
+  assert.equal((await send('after')).error, 'PHONE_MESSAGE_NOT_FOUND');
+  assert.deepEqual(await send('pending'), pending);
+});
+
+test('a hidden host event excludes its original even before the archive cursor commits', async t => {
+  const { world, message, send, store } = replies(t);
+  message('archived');
+  const meta = { device_id: 'a', message_id: 'archived' };
+  await world.host.pushEvent({ source: world.id, type: 'coo_mobile.message', senderKey: 'archived',
+    contextDelivery: 'archive-only', meta });
+  assert.equal((await send('implicit')).error, 'PHONE_MESSAGE_NOT_FOUND');
+  const explicit = await send('explicit', { in_reply_to: 'archived' });
+  assert.equal(store.get(explicit.id).in_reply_to, 'archived');
+});
+
+test('overlapping voice retries cannot retarget when the first render loses its original', async t => {
+  const { world, message, send, store } = replies(t);
+  const ready = Promise.withResolvers(), release = Promise.withResolvers();
+  const synth = t.mock.method(globalThis, 'fetch', async () => {
+    ready.resolve();
+    await release.promise;
+    return Response.json({ ok: true, audio_base64: Buffer.from('voice').toString('base64') });
+  });
+  world.context.cfg.autoTts = { enabled: true };
+  world.nativeDevices = { devices: () => [{ device_id: 'a', seen_at: new Date().toISOString(),
+    capabilities: { tts: { voice_enabled: true, bluetooth_connected: true } } }] };
+  message('removed');
+  const first = send('voice');
+  await ready.promise;
+  const retry = send('voice');
+  store.db.exec(`CREATE TEMP TRIGGER no_state BEFORE INSERT ON feed WHEN NEW.kind='message_state'
+    BEGIN SELECT RAISE(ABORT,'busy'); END`);
+  assert.throws(() => store.settleBatch(new Map([['removed', 'discarded']])), /busy/);
+  message('later');
+  release.resolve();
+  for (const result of await Promise.all([first, retry])) assert.equal(result.error, 'PHONE_MESSAGE_NOT_FOUND');
+  assert.equal(synth.mock.callCount(), 1);
+  assert.ok(!store.feed('a', 0, 20).items.some(row => row.kind === 'assistant_message'));
+  const next = await send('independent');
+  assert.equal(store.get(next.id).in_reply_to, 'later');
 });

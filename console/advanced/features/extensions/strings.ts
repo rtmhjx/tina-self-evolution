@@ -1,3 +1,4 @@
+import { productLabel } from '../../../product.ts';
 import { pick } from '../../../base/language.ts';
 import { S as zhHant } from './strings.zh-Hant.ts';
 import { S as ja } from './strings.ja.ts';
@@ -53,7 +54,7 @@ const zh = {
   removeInUseProvider: '还有模型连接在用这个供应商，先删除这些连接。',
   removeBody: '将从共享扩展目录移除此扩展包，重启进程后生效。使用它的其他 Bot 也会受到影响。不会删除 Memory、已有配置或本地扩展源码。',
   builtin: '内置扩展',
-  builtinNote: '随 Tina Self Evolution 提供，版本跟随 Tina Self Evolution，不能单独删除或更换版本。',
+  builtinNote: `随 ${productLabel} 提供，版本跟随 ${productLabel}，不能单独删除或更换版本。`,
 
   installedAction: '安装',
   updatedAction: '更新',
@@ -267,7 +268,7 @@ export const en: typeof zh = {
   removeInUseProvider: 'A model connection still uses this provider. Delete that connection first.',
   removeBody: 'Removes this package from the shared extensions directory; takes effect after the process restarts. Other Bots using it are affected. Memory, saved configuration and local source directories are kept.',
   builtin: 'Built in',
-  builtinNote: 'Included with Tina Self Evolution and kept at its version; cannot be deleted or switched to another version separately.',
+  builtinNote: `Included with ${productLabel} and kept at its version; cannot be deleted or switched to another version separately.`,
 
   installedAction: 'Install',
   updatedAction: 'Update',

@@ -3,6 +3,13 @@
 All notable changes to `cortico-world-step5-advisory` are documented in this file.
 Maintained by Coopanion Self Evolution.
 
+## Unreleased
+
+- Added removal of an ordered tool schema, candidate digests, UTF-8 byte counts and optional candidate output.
+- Preserved the existing tuple, object and ESM replay interfaces. Unresolved cases, receipt basis and paired cost coverage now appear separately. Both-passed costs exclude faster failures. A token total with no reported counts is now null.
+- Case budgets now apply only when configured. An existing positive `maxToolCases` is honored by both the tool schema and the handler.
+- Added Chinese and English model prompts, localized UI text and silent mount events. All analyses explicitly identify their offline scope.
+
 ## 0.1.0-beta.2
 
 - **Cortico 0.3.0 extension-check contract (P1-1 & P1-2)**: added `envPromptVars()` on `Step5World` and updated `webUi().config` to the standard `ConfigGroup` schema (`id: 'step5-limits'`, `owner: 'world:step5'`, `schema.properties['worlds.step5.maxToolCases']`) so `pnpm check:extension` passes with zero errors and zero owner warnings.

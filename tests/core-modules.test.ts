@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,7 +9,7 @@ import { writeCoreModules } from '../scripts/core-modules.ts';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 /** An app directory with the Core's entries, small, one importing a package and one failing on a known line. */
-async function app(): Promise<string> {
+async function app(overrides: Record<string, string> = {}): Promise<string> {
   // Node resolves a file's links; the test removes the entry from disk, so the path it starts has to be the real one (macOS links /var)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'coo-modules-')));
   const files: Record<string, string> = {
@@ -36,6 +36,7 @@ async function app(): Promise<string> {
     'node_modules/pack/package.json': '{"name":"pack","type":"module","main":"index.js"}',
     'node_modules/pack/index.js': `export const named = 'from the package';\n`,
     'extension.ts': `export { shared } from './build/cortico/src/shared.ts';\n`,
+    ...overrides,
   };
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
@@ -62,4 +63,30 @@ it('runs the Core from the one file, with its modules’ own URLs, source lines 
   const said = JSON.parse(run.stdout) as { url: string; named: string; same: boolean; stack: string };
   expect(said).toMatchObject({ url: url('core/companion.ts'), named: 'from the package', same: true });
   expect(said.stack).toMatch(/companion\.ts:10:/);
+});
+
+it('keeps JSON data out of the JavaScript cache and honors import attributes', async () => {
+  const dir = await app({
+    'core/tools.json': '{"revision":1}',
+    'core/boot.ts': [
+      'import tools from "./tools.json" with { type: "json" };',
+      'const version: number = tools.revision;',
+      'console.log(version);',
+    ].join('\n'),
+  });
+  try {
+    const loader = join(dir, 'core/modules.mjs');
+    const config = join(dir, 'core/tools.json');
+    const index = JSON.parse(readFileSync(join(dir, 'build/core-modules.json'), 'utf8'));
+    expect(index.sources['core/boot.ts']).toBeTruthy();
+    expect(index.sources).not.toHaveProperty(['core/tools.json']);
+    // This detects a cache that transpiles the data into a stale JS object too.
+    writeFileSync(config, '{"revision":2}');
+    const result = execFileSync(process.execPath, ['--import', pathToFileURL(loader).href, 'core/boot.ts'], {
+      cwd: dir, encoding: 'utf8', timeout: 10_000,
+    });
+    expect(result.trim()).toBe('2');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

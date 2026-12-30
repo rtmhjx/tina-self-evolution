@@ -1,11 +1,11 @@
+import { productLabel } from '../../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
   launchAtLoginLabel: "開機啟動",
-  launchAtLogin: "開機時自動啟動 Tina Self Evolution",
+  launchAtLogin: `開機時自動啟動 ${productLabel}`,
   autoUpdateLabel: "自動更新",
   autoUpdate: "自動下載和安裝更新",
-  autoUpdateHint: "自動下載並在結束應用程式時安裝更新。關閉後立即停止檢查和下載，已下載的更新也不會自動安裝。",
   nav: '習慣',
   language: '語言',
   languageHint: '介面和 Coo 說話都使用這種語言。',
@@ -117,8 +117,7 @@ export const S: Partial<typeof en> = {
   popupCancel: '取消',
   actions: { chat: '打字', voice: '語音輸入', roam: '走動', theme: '夜間模式', sound: '音效', through: '滑鼠穿透', size: '大小', fade: "透明度", dress: '裝扮', cua: "電腦操作", hide: '隱藏桌寵', worlds: '我的 World' },
   saveFailed: (why: string) => `沒有儲存：${why}`,
-  stats: '傳送匿名使用統計',
-  statsHint: '傳送使用次數、時長和設定，不含對話內容、Key 和檔案。 (Coopanion · survey.palailab.org)',
+  stats: "傳送每日用量",
   statsDoc: '具體傳送哪些欄位',
   groupGeneral: '一般',
   groupBehavior: '行為與互動',

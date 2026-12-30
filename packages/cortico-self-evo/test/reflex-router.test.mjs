@@ -16,7 +16,7 @@ const PKG_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CATALOG_PATH = join(PKG_ROOT, 'catalog', 'default-reflexes.json');
 const sha256 = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
-test('reflex-router enforces strong-clear 0-injection, error-channel L1 rescue, brain-fog escalation, and cross-tool disambiguation', () => {
+test('reflex-router enforces strong-clear 0-injection, only fact-based corrections under pressure and tool overlap', () => {
   const store = new ReflexStore(':memory:');
   store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'test-schema'));
   const router = new ReflexRouter(store);
@@ -36,7 +36,7 @@ test('reflex-router enforces strong-clear 0-injection, error-channel L1 rescue, 
   assert.equal(strongClear.fogState, 'clear');
   assert.equal(strongClear.selected.length, 0);
   assert.equal(strongClear.reflexTokens, 0);
-  assert.ok(strongClear.suppressed.some((s) => s.reason === 'strong-clear-zero-gate'));
+  assert.equal(strongClear.tailText, '');
 
   // 2) Same strong model hits real ERR_WORLD_NOT_MOUNTED -> instant L1 error rescue
   const strongError = router.route({
@@ -68,7 +68,7 @@ test('reflex-router enforces strong-clear 0-injection, error-channel L1 rescue, 
   });
   assert.equal(strongFoggy.fogState, 'foggy');
   assert.ok(strongFoggy.brainFog > 10);
-  assert.ok(strongFoggy.selected.length >= 1);
+  assert.equal(strongFoggy.tailText, '');
 
   // 4) Built-in read_file vs workspace_read collision triggers disambiguation card
   const readCollision = router.route({
@@ -82,7 +82,7 @@ test('reflex-router enforces strong-clear 0-injection, error-channel L1 rescue, 
     allowedTools: ['read_file', 'workspace_read', 'workspace_edit'],
     ctxRatio: 0.40,
   });
-  assert.ok(readCollision.selected.some((s) => s.reflex.id === 'builtin-vs-workspace-read-guard'));
+  assert.equal(readCollision.tailText, '');
 
   // 5) Cross-platform directory path glob matching triggers workspace-search-scope-guard on Windows & POSIX roots
   const winRootScan = router.route({
@@ -94,7 +94,7 @@ test('reflex-router enforces strong-clear 0-injection, error-channel L1 rescue, 
     allowedTools: ['workspace_search'],
     targetPaths: ['C:\\Users\\'],
   });
-  assert.ok(winRootScan.selected.some((s) => s.reflex.id === 'workspace-search-scope-guard'));
+  assert.equal(winRootScan.tailText, '');
 
   // 6) Casual chat & anti-trigger suppress completely
   const chat = router.route({
@@ -158,9 +158,9 @@ test('reflex-router pure outbound requestTail overlay preserves SessionLog, syst
     { version: 2, item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'ok' }] }, context: {} },
   ];
   const overlayAst = buildRequestTailOverlay(assistantEnd, route);
-  assert.equal(overlayAst.outbound.length, 3);
-  assert.equal(overlayAst.outbound[2].item.role, 'user');
-  assert.equal(overlayAst.outbound[2].context.ephemeral, true);
+  assert.equal(overlayAst.mutated, false);
+  assert.equal(overlayAst.outbound.length, 2);
+  assert.equal(overlayAst.tailText, '');
   assert.equal(sha256(assistantEnd[1]), sha256(overlayAst.outbound[1]));
 
   store.close();

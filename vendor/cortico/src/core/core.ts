@@ -284,7 +284,7 @@ export class Core<C extends CoreConfig = CoreConfig> {
   discardPendingEvents(): number {
     const dropped = this.bus.drainPending((item) =>
       item.event !== undefined || item.candidate !== undefined);
-    const events = dropped.flatMap((item) => item.event ? [item.event] : []);
+    const events = dropped.flatMap((item) => item.event ? [item.event] : item.candidate?.sourceEvents ?? []);
     this.loop.acknowledgeDiscarded(events);
     this.loop.notifySettled(events, 'discarded');
     return dropped.length;
@@ -519,7 +519,7 @@ export class Core<C extends CoreConfig = CoreConfig> {
     return {
       // origin 由 World 指定，默认 external；决定后续投递方式。
       pushEvent: async (
-        e: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery'> & { origin?: EventOrigin },
+        e: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'finalArchive'> & { origin?: EventOrigin },
         opts?: PushOptions,
       ): Promise<EventEnvelope> => {
         if (!lease.active) throw new Error(`World ${mod.id}: ${HOST_LIFECYCLE_ENDED}`);
@@ -533,6 +533,7 @@ export class Core<C extends CoreConfig = CoreConfig> {
           ...(blobs ? { blobs } : {}),
           origin: e.origin ?? 'external',
           contextDelivery: deliver ? 'deliver' : 'archive-only',
+          finalArchive: deliver ? undefined : true,
         });
         // 隐藏 World 的事件仍归档，不投递。
         if (deliver) {
@@ -559,6 +560,8 @@ export class Core<C extends CoreConfig = CoreConfig> {
         if (spec.sourceEvents.length === 0) throw new Error('候选票据至少需要一条原始事件');
         for (const event of spec.sourceEvents) this.onWorldPush(mod.id, event.type);
         const origin = spec.origin ?? 'external';
+        // 一张候选票据只判断一次可见性，原文和投递使用同一结论。
+        const visible = this.isWorldVisible(mod.id);
         const sourceEvents = spec.sourceEvents.map(({ blobs: inputs, ...event }) => {
           const blobs = this.internBlobs(inputs);
           return this.store.append({
@@ -569,9 +572,10 @@ export class Core<C extends CoreConfig = CoreConfig> {
             source: mod.id,
             origin,
             contextDelivery: 'archive-only',
+            finalArchive: visible ? undefined : true,
           });
         });
-        if (this.isWorldVisible(mod.id)) {
+        if (visible) {
           this.bus.push({
             candidate: {
               source: mod.id,

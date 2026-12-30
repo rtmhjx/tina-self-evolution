@@ -7,6 +7,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { spawn } from 'node:child_process';
+import product from '../app/product.cjs';
+import { claimData } from '../app/product-data.cjs';
 import { once } from 'node:events';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -24,8 +26,8 @@ const portable = options['--portable'];
 const application = portable ? join(portable, 'resources/app') : root;
 if (portable) {
   const pkg = JSON.parse(readFileSync(join(application, 'package.json'), 'utf8'));
-  if (pkg.name !== 'tina-self-evolution' || pkg.coopanion?.channel !== 'portable') {
-    throw new Error('Expected an unpacked Tina Self Evolution portable directory');
+  if (pkg.name !== product.slug || pkg.productName !== product.label || pkg.coopanion?.channel !== 'portable') {
+    throw new Error(`Expected an unpacked ${product.label} portable directory`);
   }
 }
 const lock = JSON.parse(readFileSync(join(root, 'tina/locks', mobile ? 'coodock.json' : 'avatar-workshop.json'), 'utf8'));
@@ -85,6 +87,7 @@ if (mobile && !options['--archive'] && lock.assets.every(matches)) {
   } else {
     if (digest(data) !== lock.sha256) throw new Error('Avatar Workshop release mismatch');
     const dataRoot = resolve(options['--data'] || process.env.CORTICO_COMPANION_DATA || (portable ? join(portable, 'data') : join(root, 'build/data')));
+    claimData(dataRoot);
     const pnpm = join(application, 'node_modules/pnpm/bin/pnpm.cjs');
     const payload = join(application, 'build/builtin-packages');
     if (!existsSync(join(payload, 'index.json'))) throw new Error('Run pnpm run build:cortico before installing Workshop.');

@@ -53,10 +53,11 @@ import { toSimplified } from './asr/simplify.ts';
 import { estimateSeconds, parseActions, parseScript, vocabChange, vocabTable, type VocabWord } from './script.ts';
 import { AppNotices, type GuideRecord, type PetAppAssembly } from './notice.ts';
 import { ActivityGroup, ChatSockets, SELF_TYPE, chatHistory, chatItem, chatRefs, type ChatFigure } from './chat.ts';
-import { ASK_OPTION_MAX, petToolDecls } from './tools.ts';
+import { ASK_OPTION_MAX, IMAGES_MAX, WALK_TIMEOUT_MS, petToolDecls } from './tools.ts';
 import { COO, figurePacks, lookOf, modelName, nameIn, packFor, type FigurePack, type MoveTarget, type PackProblem, type PackScan } from './packs.ts';
 import { moveChange, moveTable, readMove } from './moves.ts';
 import { Cua } from './cua/cua.ts';
+import { cuaReceipt } from './cua/receipt.ts';
 import { CUA_OFF_TOOL_DECLS } from './cua/tools.ts';
 import type { Answer } from './cua/engine-ipc.ts';
 import { PackImporter } from './pack-import.ts';
@@ -89,7 +90,6 @@ const ENV_PROMPT_FILES: Record<ModelLanguage, string> = {
 /** Longest `pet_quiet`: a quiet that outlasts a day is a setting, which `pet_set` changes. */
 const QUIET_MAX_MIN = 24 * 60;
 const FRAME_MS = 20;
-const WALK_TIMEOUT_MS = 30_000;
 /**
  * How long `pet_see_self` waits for the pet page's picture. The page waits up to 400 ms for its frame and the
  * display's (web/pet-app.js), the window takes about 50 ms to copy a frame (host/overlay.cjs) and less than that
@@ -109,7 +109,6 @@ const CHAT_TEXT_MAX = 4000;
 /** Text cut to these: the pet's typing box, and a written answer to `pet_ask` from either page. The pages are told each cap and hold back longer text. */
 const BOX_TEXT_MAX = 500;
 const ANSWER_TEXT_MAX = 500;
-const IMAGES_MAX = 8;
 const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 /** How often config edits from the console reach the pages: short enough that the size slider moves the pet with it. */
@@ -884,9 +883,12 @@ export class DesktopPetWorld implements World {
     return !this.cfg.cua.enabled && this.cua.unsupported() === null && !!this.opts.controls?.openCuaSettings;
   }
 
-  private openCuaSettings(): ToolOutcome {
+  private openCuaSettings(signal?: AbortSignal): ToolOutcome {
+    if (!this.cuaCanOpen || signal?.aborted) {
+      return cuaReceipt(true, { state: signal?.aborted ? 'rejected' : 'unavailable', failed: true, text: this.t.cuaSettingsUnavailable });
+    }
     this.opts.controls?.openCuaSettings?.();
-    return { text: this.t.cuaSettingsOpened(this.userName) };
+    return cuaReceipt(true, { text: this.t.cuaSettingsOpened(this.userName) });
   }
 
   outputTap(): OutputTap | undefined {
@@ -2348,7 +2350,7 @@ export class DesktopPetWorld implements World {
       pet_see_self: () => this.seeSelf(),
       pet_set: (args) => this.setSettings(args),
       pet_quiet: (args) => this.setQuiet(args),
-      pet_cua_open_settings: async () => this.openCuaSettings(),
+      pet_cua_open_settings: async (_, ctx) => this.openCuaSettings(ctx.signal),
     };
     const own = petToolDecls(this.appLanguage).map((decl) => ({ ...decl, handler: handlers[decl.name], ...(decl.name === 'pet_move_to' ? { interruptible: true } : {}) }));
     const alarms = this.notices?.tools() ?? [];
@@ -2586,7 +2588,7 @@ export class DesktopPetWorld implements World {
       'pet.moves': moveTable(this.moves(), language),
       'pet.voice': this.cfg.asr.enabled ? t.on : t.off,
       'pet.body': this.bodyText(this.currentPack()),
-      'pet.dress': dressTable(this.packs(), language),
+      'pet.dress': selfAdjustMode(this.cfg.selfAdjust) === 'off' ? '' : dressTable(this.packs(), language),
       'pet.self': this.selfText(),
       'pet.chat': this.opts.controls?.openChat ? t.chatPage(user) : '',
       'pet.reply': reply ? t.reply(user, reply) : '',

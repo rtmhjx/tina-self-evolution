@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.0.0 · Step 4
+
+Use a local registry of trusted Worlds. This package provides world_hot_change for manual and on-demand loading. Keep your current rules file when upgrading.
+
+
 ## 0.1.6
 
 - 为挂载 World 补充只读 `host.store` 代理，暴露 `latestCursor` / `get` / `range` / `around` / `grep` 五个同步方法，不暴露 `append` 等写入接口；租约失效后调用会被拦截并返回安全空值。

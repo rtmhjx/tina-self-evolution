@@ -1,8 +1,8 @@
 {
   "name": "cortico-world-hot-change",
-  "version": "0.1.7-tina.0",
+  "version": "4.0.0",
   "type": "module",
-  "description": "World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。",
+  "description": "Step 4 · World 扩展按需热加载与空闲自动卸载桥：可视化设置常驻 System 保护名单、动态按需池与独立空闲超时，零重启热重读，子进程隔离并保护前缀缓存。",
   "main": "./src/world.mjs",
   "exports": {
     ".": "./src/world.mjs",
@@ -29,7 +29,9 @@
     "hot-load",
     "dynamic-world",
     "kv-cache",
-    "experience-card"
+    "experience-card",
+    "step4",
+    "self-evolution"
   ],
   "cortico": {
     "kind": "world",
@@ -60,6 +62,7 @@
     "examples",
     "scripts",
     "ENV_PROMPT.md",
+    "ENV_PROMPT.en.md",
     "describe.json",
     "CHANGELOG.md",
     "LICENSE",
@@ -77,10 +80,11 @@
   "author": "rtmhjx (https://github.com/rtmhjx)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-hot-change.git"
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/cortico-world-hot-change"
   },
-  "homepage": "https://github.com/rtmhjx/cortico-world-hot-change#readme",
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-world-hot-change#readme",
   "bugs": {
-    "url": "https://github.com/rtmhjx/cortico-world-hot-change/issues"
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

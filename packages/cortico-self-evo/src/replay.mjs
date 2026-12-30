@@ -7,10 +7,13 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { taskIdentity, targetKey } from './evidence.mjs';
 import { ReflexRouter } from './reflex-router.mjs';
 import { loadCatalogFiles, mergeCatalogs, ReflexStore } from './reflex-store.mjs';
 import {
-  callSignature,
+  deviceResult,
+  transportFailed,
+  verifiedRetry,
   classifyModel,
   detectShellGravity,
   detectToolSurfaceOverlap,
@@ -195,14 +198,16 @@ export function loadDiagnosticsFile(filePath, { hours = null, nowMs = null } = {
     records.push({
       ...rec,
       run: rec.run || runId,
+      stream: rec.stream ?? rec.streamId ?? rec.streamName ?? parsed.run?.stream ?? parsed.run?.streamId ?? parsed.stream ?? parsed.streamId,
+      taskId: rec.taskId === null ? null : taskIdentity(rec) ?? taskIdentity(parsed.run),
       _tsMs: tsMs ?? refNowMs,
     });
   }
 
   const endpointModel = parsed.endpoint?.spec?.model || null;
   const endpointKind = parsed.endpoint?.kind || '';
-  const allowedTools = Array.isArray(parsed.toolSchemas) && parsed.toolSchemas.length > 0
-    ? parsed.toolSchemas.map((s) => s?.name).filter(Boolean)
+  const allowedTools = Array.isArray(parsed.toolSchemas)
+    ? parsed.toolSchemas.map((s) => typeof s === 'string' ? s : s?.name).filter(Boolean)
     : null;
   const maxContextTokens = Number.isFinite(parsed.status?.context?.maxTokens)
     ? parsed.status.context.maxTokens
@@ -374,10 +379,29 @@ export function loadReplayBatches({
         });
       }
     }
-    normalizedBatches.push({
-      streamName: batch.streamName,
-      runs,
-    });
+    // An explicit path is an input container, not an exemption from the
+    // stream selector. Never inherit a requested label for unlabelled rows.
+    const grouped = new Map();
+    for (const run of runs) {
+      const partitions = new Map();
+      for (const rec of run.records) {
+        if (typeof rec.tool !== 'string' || !rec.tool.trim()) continue;
+        const source = rec.stream ?? rec.streamId ?? rec.streamName ?? rec.meta?.streamId;
+        if (hasInput && stream !== 'all' && !source) continue;
+        const label = source ?? batch.streamName;
+        if (typeof label !== 'string' || (stream !== 'all' && label !== stream)) continue;
+        const id = rec.run || run.runId;
+        const part = JSON.stringify([label, id]);
+        if (!partitions.has(part)) {
+          const subset = { ...run, runId: id, records: [] };
+          if (!grouped.has(label)) grouped.set(label, []);
+          grouped.get(label).push(subset);
+          partitions.set(part, subset);
+        }
+        partitions.get(part).records.push(rec);
+      }
+    }
+    for (const [streamName, entries] of grouped) normalizedBatches.push({ streamName, runs: entries });
   }
 
   return {
@@ -397,11 +421,12 @@ function groupIntoRounds(records) {
   let cur = null;
   for (let i = 0; i < records.length; i++) {
     const rec = records[i];
-    const key = rec.resp
+    const roundKey = rec.resp
       ? `resp:${rec.resp}`
       : Number.isInteger(rec.round)
         ? `round:${rec.round}`
         : `idx:${i}`;
+    const key = JSON.stringify([roundKey, rec.model, rec.provider, taskIdentity(rec)]);
     if (!cur || cur.key !== key) {
       cur = { key, round: Number.isInteger(rec.round) ? rec.round : null, calls: [rec] };
       rounds.push(cur);
@@ -436,25 +461,6 @@ function matchesReflexOutcome(reflexItem, outcome) {
   return false;
 }
 
-function buildHintText(calls, prevRound) {
-  const parts = [];
-  for (const rec of calls) {
-    if (rec.tool && rec.tool !== 'end_turn') parts.push(rec.tool);
-    if (rec.args && typeof rec.args === 'object') {
-      if (typeof rec.args.action === 'string') parts.push(rec.args.action);
-      if (typeof rec.args.path === 'string') {
-        const ext = extname(rec.args.path);
-        if (ext) parts.push(ext);
-      }
-    }
-  }
-  if (prevRound?.lastTool) parts.push(prevRound.lastTool);
-  return parts.join(' ');
-}
-
-/**
- * Runs read-only shadow replay over `toolcalls.jsonl` streams and/or `cortico-diagnostics-*.json` exports.
- */
 export function runShadowReplay({
   input = null,
   hours = undefined,
@@ -469,6 +475,7 @@ export function runShadowReplay({
   store: externalStore = null,
   nowMs = undefined,
   persistShadowToStore = false,
+  coverage = null,
   includeGauge = false,
   warmup = true,
   respectCooldowns = true,
@@ -483,12 +490,40 @@ export function runShadowReplay({
     batches,
   } = loadReplayBatches({ input, hours, stream, streamDirs, usageFiles, nowMs });
 
-  const ownsStore = !externalStore;
-  const store = externalStore ?? new ReflexStore(dbPath);
+  // Isolate each replay policy. An experiment must never replace an active
+  // catalog, import another trial's mastery, or reactivate a retired rule.
+  const sink = persistShadowToStore ? (externalStore ?? new ReflexStore(dbPath)) : null;
+  const store = new ReflexStore(':memory:');
+  try {
+    return simulate({ batches, effectiveHours, effectiveNowMs, cutoffMs, tStart, stream,
+      catalog, catalogPath, extraCatalogPaths, store, sink, warmup, respectCooldowns, modelOverride,
+      maxTokensPerSession, maxCardsPerRound, includeGauge, coverage });
+  } finally {
+    store.close();
+    if (sink && sink !== externalStore) sink.close();
+  }
+}
+
+function simulate({ batches, effectiveHours, effectiveNowMs, cutoffMs, tStart, stream,
+  catalog, catalogPath, extraCatalogPaths, store, sink, warmup, respectCooldowns, modelOverride,
+  maxTokensPerSession, maxCardsPerRound, includeGauge, coverage }) {
   const resolvedCatalog = Array.isArray(catalog)
     ? mergeCatalogs([catalog], 'replay')
     : loadCatalogFiles([catalogPath, ...(extraCatalogPaths || [])], 'replay');
   store.seedCatalog(resolvedCatalog, effectiveNowMs);
+  // An explicitly empty report store can be initialized. An existing store
+  // owns its catalog, so a different replay policy cannot silently extend it.
+  const persisted = new Set();
+  if (sink) {
+    if (!sink.listReflexes({ status: null }).length) sink.seedCatalog(resolvedCatalog);
+    for (const rule of resolvedCatalog) {
+      const current = sink.getReflex(rule.id);
+      if (!current) continue;
+      const { updatedAtMs, schemaHash, ...stored } = current;
+      const { schemaHash: replaySchema, ...proposed } = rule;
+      if (JSON.stringify(stored) === JSON.stringify(proposed)) persisted.add(rule.id);
+    }
+  }
   const router = new ReflexRouter(store, {
     respectCooldowns,
     maxTokensPerSession,
@@ -511,7 +546,17 @@ export function runShadowReplay({
   let totalEstChars = 0;
   let preFlightSalvageableHits = 0;
   let next1to3SameFailureHits = 0;
-  let errorChannelRecoveries = 0;
+  const errorChannelRecoveries = 0; // compatibility: replay has no causal outcomes
+  const independent = new Set();
+  const errorFacts = new Set();
+  const tasksByStream = new Map();
+  const triggeredTasks = new Set();
+  const byRuleTasks = new Map();
+  const byRuleFacts = new Map();
+  const deviceResults = {};
+  let transportFailures = 0;
+  let observedSameTargetRetries = 0;
+  let roundsWithoutToolSchemas = 0;
   let gatedButFailedHits = 0;
   let shellGravityCalls = 0;
   let maxShellGravityStreak = 0;
@@ -521,8 +566,8 @@ export function runShadowReplay({
   let precisionGateSuppressed = 0;
   let budgetSuppressed = 0;
 
-  const byStream = {};
-  const byModel = {};
+  const byStream = Object.create(null);
+  const byModel = Object.create(null);
   const byChannel = { error: 0, transition: 0, lexical: 0 };
   const byLevel = { L3: 0, L2: 0, L1: 0, L0: 0 };
   const byReflex = new Map();
@@ -540,6 +585,8 @@ export function runShadowReplay({
         estTokens: 0,
         estChars: 0,
         preFlightSalvageable: 0,
+        independentTasks: 0,
+        matchedErrorFacts: 0,
         next1to3SameFailure: 0,
         errorRecoveries: 0,
         gatedButFailed: 0,
@@ -574,6 +621,8 @@ export function runShadowReplay({
       if (surfaceOverlapInfo.overlap) toolSurfaceOverlapDetected = true;
 
       const rounds = groupIntoRounds(records);
+      if (!tasksByStream.has(streamName)) tasksByStream.set(streamName, new Set());
+      const knownTasks = tasksByStream.get(streamName);
       const roundDetails = rounds.map((rnd) => ({
         ...rnd,
         callOutcomes: rnd.calls.map((c) => {
@@ -584,7 +633,8 @@ export function runShadowReplay({
             rec: c,
             failed,
             assertionFailed: !failed && isBusinessAssertionFailure(c),
-            curErrCode: extractToolErrorCode(c.receipt, failed),
+            curErrCode: failed ? extractToolErrorCode(c.receipt, true) : null,
+            target: targetKey(c.tool, c.args, taskIdentity(c)),
             curSmells: extractBadSmells(c.tool, c.args, c.receipt, failed),
             preSignals,
             gravity,
@@ -595,7 +645,10 @@ export function runShadowReplay({
 
       let prevSig = null;
       let dupStreak = 0;
-      let prevState = {
+      let previousScope;
+      const initialState = {
+        signals: [],
+        paths: [],
         lastTool: null,
         lastErrorCode: null,
         badSmells: [],
@@ -609,8 +662,25 @@ export function runShadowReplay({
         jobPollingStreak: 0,
       };
 
+      let prevState = initialState;
       for (let k = 0; k < roundDetails.length; k++) {
         const rnd = roundDetails[k];
+        const leadRec = rnd.calls[0];
+        const task = taskIdentity(leadRec);
+        if (task) {
+          independent.add(task);
+          knownTasks.add(task);
+        }
+        const usageInfo = Number.isInteger(rnd.round)
+          ? usageLookup.byRunRound.get(`${runEntry.runId}::${rnd.round}`) : null;
+        const rawModel = leadRec.model || usageInfo?.model || fallbackModel || 'unknown';
+        const scope = JSON.stringify([filesScanned, streamName, runEntry.runId, task, rawModel, leadRec.provider, leadRec.role]);
+        if (previousScope !== scope) {
+          prevState = initialState;
+          prevSig = null;
+          dupStreak = 0;
+        }
+        previousScope = scope;
         totalRoundsSimulated += 1;
         streamStats.rounds += 1;
         totalCallsScanned += rnd.calls.length;
@@ -623,6 +693,9 @@ export function runShadowReplay({
         const rndPreSignals = new Set();
 
         for (const co of rnd.callOutcomes) {
+          const device = deviceResult(co.rec);
+          if (transportFailed(co.rec)) transportFailures++;
+          if (device) deviceResults[device] = (deviceResults[device] ?? 0) + 1;
           if (co.failed) rndFailedCount += 1;
           if (co.assertionFailed) assertionFailuresObserved += 1;
           if (co.rec.tool === 'workspace_run') rndHasRun = true;
@@ -644,23 +717,14 @@ export function runShadowReplay({
           maxShellGravityStreak = effectiveGravityStreak;
         }
 
-        const routeSignals = new Set(rndPreSignals);
+        const routeSignals = new Set(prevState.signals);
         if (prevState.prevLongWait) routeSignals.add('long_wait');
         if (prevState.bgJobStarted) routeSignals.add('bg_job_started');
         if (prevState.bgJobTurnsRemaining > 0) routeSignals.add('bg_job_active');
         if (prevState.jobPollingStreak >= 1) routeSignals.add('job_polling');
-        if (prevState.pendingRunAfterWrite && rndHasRun) routeSignals.add('script_after_write');
+        if (prevState.pendingRunAfterWrite) routeSignals.add('script_after_write');
         if (prevState.runFailed) routeSignals.add('run_failed');
 
-        const leadRec = rnd.calls.find((c) => c.tool !== 'end_turn') || rnd.calls[0];
-        const usageInfo = Number.isInteger(rnd.round)
-          ? (usageLookup.byRunRound.get(`${runEntry.runId}::${rnd.round}`) || usageLookup.byRound.get(rnd.round))
-          : null;
-        const rawModel = leadRec.model
-          || usageInfo?.model
-          || usageLookup.byRunLatestModel.get(runEntry.runId)
-          || fallbackModel
-          || 'unknown';
         const baseModelInfo = classifyModel(rawModel, leadRec.provider || endpointKind);
         const modelInfo = modelOverride
           ? {
@@ -674,9 +738,9 @@ export function runShadowReplay({
         const effectiveWindow = maxContextTokens || modelInfo.contextWindow;
         const ctxRatio = Number.isFinite(leadRec.ctxRatio)
           ? leadRec.ctxRatio
-          : promptTokens > 0
+          : promptTokens > 0 && effectiveWindow > 0
             ? Math.min(1.0, promptTokens / effectiveWindow)
-            : 0.35;
+            : 0;
 
         const mBucket = (byModel[modelInfo.modelFamily] ??= {
           modelFamily: modelInfo.modelFamily,
@@ -690,27 +754,26 @@ export function runShadowReplay({
         mBucket.rounds += 1;
         mBucket.calls += rnd.calls.length;
 
-        const activeTools = [...new Set(rnd.calls.map((c) => c.tool).filter((t) => t && t !== 'end_turn'))];
+        const currentTools = [...new Set(rnd.calls.map((c) => c.tool).filter((t) => t && t !== 'end_turn'))];
         const targetPaths = [...new Set(rnd.calls.flatMap((c) => extractTargetPaths(c.tool, c.args)))];
 
+        const available = leadRec.activeTools ?? leadRec.allowedTools ?? allowedTools;
+        if (!Array.isArray(available)) roundsWithoutToolSchemas++;
         const route = router.route({
-          sessionId: runEntry.runId,
+          sessionId: scope,
           modelFamily: modelInfo.modelFamily,
           modelTier: modelInfo.modelTier,
           wireFormat: leadRec.wireFormat || modelInfo.wireFormat,
           channel: 'direct',
           role: leadRec.role || 'main',
-          userText: buildHintText(rnd.calls, prevState),
-          // Retrospective replay has the actual calls for this round.
-          observedTools: activeTools,
-          allowedTools,
+          userText: typeof leadRec.userText === 'string' ? leadRec.userText : '',
+          activeTools: Array.isArray(available) ? available : [],
           lastTool: prevState.lastTool,
           lastErrorCode: prevState.lastErrorCode,
           badSmells: prevState.badSmells,
           signals: [...routeSignals],
-          shellGravityStreak: rndHasRun ? effectiveGravityStreak : 0,
-          toolSurfaceOverlap: surfaceOverlapInfo.overlap,
-          targetPaths,
+          shellGravityStreak: prevState.shellGravityStreak,
+          targetPaths: prevState.paths,
           ctxRatio,
           dupStreak,
           stalledOrResynced: prevState.hadResync,
@@ -743,8 +806,8 @@ export function runShadowReplay({
               gatedButFailedHits += 1;
               rb.gatedButFailed += 1;
             }
-            if (persistShadowToStore) {
-              store.recordShadowObservation({
+            if (sink && persisted.has(g.id)) {
+              sink.recordShadowObservation({
                 modelFamily: modelInfo.modelFamily,
                 reflexId: g.id,
                 channel: g.channel || 'transition',
@@ -773,10 +836,15 @@ export function runShadowReplay({
           const primaryChannel = route.selected[0].channel;
           byChannel[primaryChannel] = (byChannel[primaryChannel] || 0) + 1;
 
+          const sameRetry = co => prevState.target && prevState.target === co.target
+            && (co.rec.model ?? fallbackModel) === (leadRec.model ?? fallbackModel)
+            && co.rec.provider === leadRec.provider && co.rec.role === leadRec.role;
           const lookaheadRounds = roundDetails.slice(k + 1, k + 4);
+          const retry = rnd.callOutcomes.find(sameRetry);
+          if (retry && prevState.lastErrorCode && verifiedRetry(retry.rec)) observedSameTargetRetries++;
           let roundSalvageable = false;
           let roundFollowUpFail = false;
-          let roundErrorRecovery = false;
+
 
           for (const sel of route.selected) {
             if (sel.reflex.id === 'workspace-shell-gravity-nudge') {
@@ -798,9 +866,27 @@ export function runShadowReplay({
             rb.estTokens += sel.projected.tokens;
             rb.estChars += projChars;
 
-            const curMatches = rnd.callOutcomes.some((co) => matchesReflexOutcome(sel, co));
+            const id = sel.reflex.id;
+            if (task) {
+              triggeredTasks.add(task);
+              if (!byRuleTasks.has(id)) byRuleTasks.set(id, new Set());
+              byRuleTasks.get(id).add(task);
+              rb.independentTasks = byRuleTasks.get(id).size;
+            }
+            if (sel.matchedError && sel.matchedError === prevState.lastErrorCode) {
+              const key = JSON.stringify([task ?? scope, prevState.lastTool, sel.matchedError]);
+              errorFacts.add(key);
+              // Private to the comparator. Exact coverage cannot be replaced
+              // by equal counts of different errors or tasks.
+              coverage?.add(JSON.stringify([id, streamName, rawModel, key]));
+              if (!byRuleFacts.has(id)) byRuleFacts.set(id, new Set());
+              byRuleFacts.get(id).add(key);
+              rb.matchedErrorFacts = byRuleFacts.get(id).size;
+            }
+            const repeated = co => co.failed && sameRetry(co) && matchesReflexOutcome(sel, co);
+            const curMatches = rnd.callOutcomes.some(repeated);
             const futureMatches = lookaheadRounds.some((nr) =>
-              nr.callOutcomes.some((co) => matchesReflexOutcome(sel, co)),
+              nr.callOutcomes.some(repeated),
             );
 
             if (curMatches) {
@@ -811,13 +897,8 @@ export function runShadowReplay({
               rb.next1to3SameFailure += 1;
               roundFollowUpFail = true;
             }
-            if (sel.channel === 'error' && !curMatches && !futureMatches) {
-              rb.errorRecoveries += 1;
-              roundErrorRecovery = true;
-            }
-
-            if (persistShadowToStore) {
-              store.recordShadowObservation({
+            if (sink && persisted.has(sel.reflex.id)) {
+              sink.recordShadowObservation({
                 modelFamily: modelInfo.modelFamily,
                 reflexId: sel.reflex.id,
                 channel: sel.channel,
@@ -840,14 +921,14 @@ export function runShadowReplay({
             streamStats.salvageableSignals += 1;
           }
           if (roundFollowUpFail) next1to3SameFailureHits += 1;
-          if (roundErrorRecovery) errorChannelRecoveries += 1;
+
 
           if (sampleEvents.length < 25 && (roundSalvageable || roundFollowUpFail || primaryChannel === 'error')) {
             sampleEvents.push({
               ts: leadRec.ts,
               stream: streamName,
               round: rnd.round,
-              tools: activeTools,
+              tools: currentTools,
               model: modelInfo.modelFamily,
               fogState: route.fogState,
               brainFog: route.brainFog,
@@ -864,15 +945,14 @@ export function runShadowReplay({
           }
         }
 
-        const nonEndOutcomes = rnd.callOutcomes.filter((co) => co.rec.tool !== 'end_turn');
-        const lastNonEnd = nonEndOutcomes.at(-1) || rnd.callOutcomes.at(-1);
-        const firstErrCo = rnd.callOutcomes.find((co) => co.curErrCode) || null;
-        const roundSmells = [...new Set(rnd.callOutcomes.flatMap((co) => co.curSmells))];
+        const last = rnd.callOutcomes.at(-1);
+        const lastError = last.curErrCode ? last : null;
+        const roundSmells = last.curSmells;
 
-        const curSig = lastNonEnd ? callSignature(lastNonEnd.rec.tool, lastNonEnd.rec.args) : null;
-        if (curSig && prevSig === curSig && lastNonEnd.rec.tool !== 'end_turn') {
+        const curSig = last.target;
+        if (curSig && prevSig === curSig && last.rec.tool !== 'end_turn') {
           dupStreak += 1;
-        } else if (firstErrCo && prevState.lastErrorCode && firstErrCo.rec.tool === prevState.lastTool) {
+        } else if (lastError && prevState.lastErrorCode && lastError.rec.tool === prevState.lastTool) {
           dupStreak += 1;
         } else {
           dupStreak = 0;
@@ -905,10 +985,13 @@ export function runShadowReplay({
         else if (dupStreak >= 1 && rndHasRun) nextJobPolling = prevState.jobPollingStreak + 1;
 
         prevState = {
-          lastTool: lastNonEnd?.rec.tool ?? prevState.lastTool,
-          lastErrorCode: firstErrCo?.curErrCode ?? null,
+          signals: rndPreSignals,
+          paths: targetPaths,
+          target: curSig,
+          lastTool: last.rec.tool,
+          lastErrorCode: lastError?.curErrCode ?? null,
           badSmells: roundSmells,
-          hadResync: firstErrCo?.curErrCode === 'WORKSPACE_TRANSPORT_RESYNCED',
+          hadResync: lastError?.curErrCode === 'WORKSPACE_TRANSPORT_RESYNCED',
           pendingRunAfterWrite: nextPendingWrite,
           prevLongWait: rndLongWait,
           bgJobStarted: rndBgStarted,
@@ -918,6 +1001,7 @@ export function runShadowReplay({
           jobPollingStreak: nextJobPolling,
         };
       }
+      streamStats.independentTasks = knownTasks.size;
     }
   }
 
@@ -940,7 +1024,16 @@ export function runShadowReplay({
     streamFilter: stream,
     inputFormats: [...inputKinds].sort(),
     runtimeMs: totalRuntimeMs,
+    evidenceKind: 'shadow_replay',
+    measuredBenefit: null,
     summary: {
+      independentTasks: independent.size,
+      independentTriggeredTasks: triggeredTasks.size,
+      observedSameTargetRetries,
+      matchedErrorFacts: errorFacts.size,
+      roundsWithoutToolSchemas,
+      deviceResults,
+      transportFailures,
       filesScanned,
       totalCallsScanned,
       totalRoundsSimulated,
@@ -992,7 +1085,6 @@ export function runShadowReplay({
     sampleEvents,
   };
 
-  if (ownsStore) store.close();
   return report;
 }
 
@@ -1009,7 +1101,7 @@ export function formatReplayTerminal(report) {
     `门控抑制: 精准门控=${s.precisionGateSuppressed} | 冷却抑制=${s.cooldownSuppressed} | 预算抑制=${s.budgetSuppressed}`,
     `预计注入 Token: 总计 ${s.totalEstTokens} tok | 触发轮均值 ${s.avgEstTokensPerInjectedRound} tok | 全局均摊 ${s.avgEstTokensPerAllRounds} tok/轮`,
     `Shell Gravity: 纯读搜=${s.shellGravityCalls}次 (最长连续=${s.maxShellGravityStreak}) | 轻推触发=${s.shellGravityNudges}次 | 工具面重叠=${s.toolSurfaceOverlap ? '是' : '否'}`,
-    `潜在可挽救信号: 当轮前哨命中=${s.preFlightSalvageableHits} | 后1-3轮同类失败=${s.next1to3SameFailureHits} | 报错L1自愈=${s.errorChannelRecoveries} | 门控放行错失=${s.gatedButFailedHits}`,
+    `影子回放: 同目标失败复现=${s.preFlightSalvageableHits} | 后1-3轮同类失败=${s.next1to3SameFailureHits} | 同目标重试成功=${s.observedSameTargetRetries}，收益未测 | 门控放行错失=${s.gatedButFailedHits}`,
     `首命中触发通道(按轮): error=${report.byChannel.error} | transition=${report.byChannel.transition} | lexical=${report.byChannel.lexical}`,
     '',
     '按流/源汇总:',

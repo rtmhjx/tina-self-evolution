@@ -3,6 +3,8 @@
  * for Self-Mem handoff navigation, unpromoted recall, and timeline views.
  */
 
+import { isReasoningBlock } from './capture-filter.mjs';
+
 export const OUTWARD_REPLY_TOOLS = new Set([
   'mobile_reply',
   'console_send',
@@ -14,7 +16,7 @@ export const OUTWARD_REPLY_TOOLS = new Set([
 export const CHANNEL_REPLY_ACTIONS = new Set(['reply', 'camera_say', 'room_post']);
 export const SKIPPED_SOURCE_KINDS = new Set(['handoff', 'checkpoint', 'legacy-foundation-record']);
 
-const EVENT_BLOCK_START_RE = /^(?:\[(?:device-input|companion-touch)(?=[\s\]])|Workspace job\s+\S+\s+(?:completed|failed)\b|A self-authored intention is due\b|\[system\]\s*上下文即将触发|\[系统\]\s*你刚才卡住了|\[(?:\d{2}-\d{2}\s+\S+\s+)?\d{2}:\d{2}\]\s*(?:\[(?:typed|voice|answer|touch)\]|控制台:|console:))/i;
+const EVENT_BLOCK_START_RE = /^(?:\[(?:device-input|companion-touch)(?=[\s\]])|Workspace job\s+\S+\s+(?:completed|failed)\b|A self-authored intention is due\b|\[system\]\s*(?:上下文即将触发|当前上下文约|Context pressure\.|Runtime recovered)|\[系统\]\s*你刚才卡住了|\[(?:\d{2}-\d{2}\s+\S+\s+)?\d{2}:\d{2}\]\s*(?:\[(?:typed|voice|answer|touch)\]|控制台:|console:))/i;
 const STANDALONE_SYSTEM_START_RE = /^(?:Daily status summary:|\[空闲自动唤醒(?:\s*[·\]]|$)|\[idle-wake(?:\s*[·\]]|$))/i;
 const EVENT_FRAME_OUTPUT_RE = /^\[(?:\d+\s+new\s+events?\b|(?:device-input|companion-touch)(?=[\s\]])|(?:\d{2}-\d{2}\s+\S+\s+)?\d{2}:\d{2}\]\s*(?:\[(?:typed|voice|answer|touch)\]|控制台:|console:))/m;
 
@@ -32,13 +34,13 @@ export function excerptText(value, max = 140) {
 
 export function textOf(record) {
   const item = record?.item;
-  if (!item || ['reasoning', 'thinking', 'reasoning_text'].includes(item.type)) return '';
+  if (!item || isReasoningBlock(item)) return '';
   if (item.type === 'function_call') return canonicalValue({ name: item.name, arguments: item.arguments });
   const value = item.content ?? item.output ?? item.summary;
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
     return value
-      .filter((p) => !['reasoning', 'thinking', 'reasoning_text', 'summary_text'].includes(p.type))
+      .filter((p) => p && !isReasoningBlock(p))
       .map((p) => p.text ?? p.refusal ?? '')
       .join('');
   }
@@ -130,7 +132,7 @@ export function isAutomationBlock(block) {
     || /^\s*Daily status summary:/im.test(s)
     || /^\s*Workspace job\s+\S+\s+(?:completed|failed)\b/im.test(s)
     || /^\s*A self-authored intention is due\b/im.test(s)
-    || /^\s*\[system\]\s*上下文即将触发/im.test(s)
+    || /^\s*\[system\]\s*(?:上下文即将触发|当前上下文约|Context pressure\.|Runtime recovered)/im.test(s)
     || /^\s*\[系统\]\s*你刚才卡住了/m.test(s)
   );
 }
@@ -292,11 +294,11 @@ export function summarizeSingleSystemBlock(block) {
     }
     return { tag: '[sys:intention]', detail, collapseKey: id ? `intention:${id}` : 'intention' };
   }
-  if (/上下文即将触发/.test(s)) {
-    return { tag: '[sys:handoff-pressure]', detail: '上下文即将触发交接提醒', collapseKey: 'handoff-pressure' };
+  if (/上下文即将触发|当前上下文约|Context pressure\./.test(s)) {
+    return { tag: '[sys:handoff-pressure]', detail: 'Handoff reminder', collapseKey: 'handoff-pressure' };
   }
-  if (/你刚才卡住了/.test(s)) {
-    return { tag: '[sys:stall]', detail: excerptText(s.replace(/^\[系统\]\s*/, ''), 80), collapseKey: 'stall' };
+  if (/你刚才卡住了|Runtime recovered/.test(s)) {
+    return { tag: '[sys:stall]', detail: excerptText(s.replace(/^\[(?:系统|system)\]\s*/, ''), 80), collapseKey: 'stall' };
   }
   return { tag: '[sys:event]', detail: excerptText(s, 96), collapseKey: `event:${excerptText(s, 40)}` };
 }
@@ -458,7 +460,7 @@ export async function classifyStoredSource(row, { skipAutomation = false, allowD
 
 export function formatHandoffEntry(entry, ref, normalizeFn, confirmedReplyCallIds, _failedToolCallIds) {
   const item = entry?.item;
-  if (!item || ['reasoning', 'thinking', 'reasoning_text'].includes(item.type)) return null;
+  if (!item || isReasoningBlock(item)) return null;
 
   if (item.type === 'function_call') {
     if (item.name === 'end_turn' || item.name === 'external_event_frame') return null;

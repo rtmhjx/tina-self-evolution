@@ -11,6 +11,7 @@
  *
  * Run: `pnpm run console:test`, then open the printed address. `pnpm run build:cortico` first when
  * `console/` or the submodule changed; the page is read from `build/console` on every request.
+ * `--test-services` shows opt-in settings for loopback destinations only.
  * `--reset` deletes the test home before starting. `--port <n>` puts the Core on n and the page on
  * n + 1; `--data <dir>` replaces the temp directory. Ctrl-C, or the parent closing the IPC channel
  * when it started this script with one, stops both.
@@ -30,6 +31,7 @@ const option = (name: string): string | undefined => {
 };
 const DATA = resolve(option('--data') ?? join(tmpdir(), 'coopanion-console-test'));
 const HOME = join(DATA, 'home');
+const TEST_SERVICES = process.argv.includes('--test-services');
 const CORE_PORT = Number(option('--port') ?? 17790);
 const PAGE_PORT = CORE_PORT + 1;
 const CORE_ORIGIN = `http://127.0.0.1:${CORE_PORT}`;
@@ -51,7 +53,6 @@ seed(HOME, 'zh');
 const config = JSON.parse(readFileSync(configFile, 'utf8'));
 if (fresh) {
   config.web = { ...config.web, port: CORE_PORT };
-  config.companion = { ...config.companion, telemetry: false };
   writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n');
 }
 const language: string = config.language ?? 'zh';
@@ -65,8 +66,12 @@ const core = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'core', 'boo
     CORTICO_HOME: HOME,
     CORTICO_EXTENSIONS_DIR: join(DATA, 'extensions'),
     // the pet window command exits at once, so no second pet appears
-    CORTICO_DESKTOP_PET_HOST: JSON.stringify([process.execPath, '-e', '']),
-    COOPANION_TELEMETRY_URL: 'http://127.0.0.1:9/',
+    CORTICO_DESKTOP_PET_HOST: JSON.stringify([process.execPath, '-e', 'void 0', '--']),
+    TINA_TELEMETRY_ORIGIN: TEST_SERVICES ? 'http://127.0.0.1:9' : '',
+    COOPANION_SELF_UPDATE: TEST_SERVICES ? '1' : '0',
+    TINA_OTA_CONFIG: '',
+    TINA_OTA_ORIGIN: TEST_SERVICES ? 'http://127.0.0.1:9' : '',
+    TINA_OTA_FINGERPRINT: TEST_SERVICES ? '0'.repeat(64) : '',
     COOPANION_SYSTEM_LANGUAGE: language,
   },
 });

@@ -6,7 +6,9 @@ import { assertLoopbackHost, assertLoopbackUrl, isLoopbackHost, swarmError } fro
 export const DEFAULT_PRESET_ID = '1-flagship-2-workers';
 export const DEFAULT_BASE_PORT = 4310;
 export const DEFAULT_MAX_CONCURRENT_NODES = 3; // 1 flagship + 2 workers
-export const DEFAULT_WORKER_ROUNDS = Object.freeze({ soft: 24, hard: 30 });
+export const DEFAULT_ROUNDS = Object.freeze({ soft: 0, hard: 0 });
+// Keep the public worker-specific name for consumers of the v1 scaffold.
+export const DEFAULT_WORKER_ROUNDS = DEFAULT_ROUNDS;
 export const PLACEHOLDER_API_KEY_ENVS = Object.freeze([
   'OPENAI_API_KEY',
   'GEMINI_API_KEY',
@@ -30,6 +32,73 @@ const SECRET_VALUE_RX = new RegExp(
 );
 
 /**
+ * Zero leaves that setting unset, independently of the other field. Preserve
+ * the JSON representation here. Only the bot translates zeros at run time.
+ */
+export function resolveRounds(value = {}, field = 'rounds', defaults = DEFAULT_ROUNDS) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw swarmError('INVALID_ROUNDS', `${field} must be an object`);
+  }
+  const { soft = defaults.soft, hard = defaults.hard } = value;
+  if (!Number.isSafeInteger(soft) || soft < 0 || !Number.isSafeInteger(hard) || hard < 0) {
+    throw swarmError('INVALID_ROUNDS', `${field}.soft and .hard must be nonnegative safe integers (0 = unset)`);
+  }
+  if (hard > 0 && soft > hard) {
+    throw swarmError('INVALID_ROUNDS', `${field}.soft cannot exceed a positive hard limit`);
+  }
+  return { soft, hard };
+}
+
+/**
+ * Provider tiers are open-ended. Omit both fields for an untouched endpoint.
+ * Disabling thinking suppresses any stale effort, including in launch plans.
+ */
+export function resolveReasoning({ thinking, reasoningEffort } = {}, field = 'node') {
+  if (thinking !== undefined && typeof thinking !== 'boolean') {
+    throw swarmError('INVALID_REASONING', `${field}.thinking must be a boolean`);
+  }
+  if (reasoningEffort !== undefined) {
+    if (typeof reasoningEffort !== 'string' || !/^[^\s\p{Cc}\p{Cf}]{1,64}$/u.test(reasoningEffort)) {
+      throw swarmError('INVALID_REASONING', `${field}.reasoningEffort must be a provider tier of 1–64 characters without whitespace`);
+    }
+    if (thinking !== false) return { thinking: true, reasoningEffort };
+  }
+  return thinking === undefined ? {} : { thinking };
+}
+
+// Keep the default hint sizes in one place. Explicit null means no
+// session token budget in the Self-Evo hook, so it must survive round trips.
+export function resolveEvolutionDefaults(evo = {}) {
+  const { enabled = true, flagshipMode = 'active', workerMode = 'shadow',
+    maxTokensPerSession = 2400, maxCardsPerRound = 2 } = evo ?? {};
+  return { enabled, flagshipMode, workerMode, maxTokensPerSession, maxCardsPerRound };
+}
+
+export function resolveSelfEvo(cfg, node) {
+  const evo = resolveEvolutionDefaults(cfg.selfEvo);
+  const mode = node === cfg.flagship || node.role === 'flagship'
+    ? evo.flagshipMode : node.selfEvoMode ?? evo.workerMode;
+  return {
+    mode: evo.enabled === false ? 'off' : mode,
+    maxTokensPerSession: evo.maxTokensPerSession,
+    maxCardsPerRound: evo.maxCardsPerRound,
+  };
+}
+
+function checkNodeOptions(errors, node, field) {
+  try {
+    resolveRounds(node.rounds, `${field}.rounds`);
+  } catch (err) {
+    errors.push(err.message);
+  }
+  try {
+    resolveReasoning(node, field);
+  } catch (err) {
+    errors.push(err.message);
+  }
+}
+
+/**
  * Load a preset definition by built-in id (e.g. "1-flagship-2-workers") or JSON file path.
  *
  * @param {string} [presetNameOrPath=DEFAULT_PRESET_ID]
@@ -46,9 +115,13 @@ export function loadPreset(presetNameOrPath = DEFAULT_PRESET_ID) {
     try {
       const parsed = JSON.parse(readFileSync(candidate, 'utf8'));
       if (parsed && typeof parsed === 'object') {
+        // A copy of the whole preset is saved, including unused templates.
+        const hits = scanObjectForSecrets(parsed);
+        if (hits.length) throw swarmError('INVALID_PRESET', hits.join('; '));
         return { ...parsed, _presetPath: candidate };
       }
     } catch (err) {
+      if (err.code === 'INVALID_PRESET') throw err;
       lastErr = err;
     }
   }
@@ -103,6 +176,7 @@ export function validateSwarmConfig(cfg) {
   if (!cfg.flagship || typeof cfg.flagship !== 'object') {
     errors.push('Missing "flagship" configuration object');
   } else {
+    checkNodeOptions(errors, cfg.flagship, 'flagship');
     if (cfg.flagship.host && !isLoopbackHost(cfg.flagship.host)) {
       errors.push(`flagship.host must be loopback; got ${cfg.flagship.host}`);
     }
@@ -143,20 +217,7 @@ export function validateSwarmConfig(cfg) {
       if (w.allowSelfPatch !== false) {
         errors.push(`Worker "${w.id}" violates security guardrail: allowSelfPatch must be false`);
       }
-      const soft = w.rounds?.soft;
-      const hard = w.rounds?.hard;
-      if (
-        !Number.isSafeInteger(soft) ||
-        !Number.isSafeInteger(hard) ||
-        soft < 1 ||
-        hard < soft ||
-        soft > DEFAULT_WORKER_ROUNDS.soft ||
-        hard > DEFAULT_WORKER_ROUNDS.hard
-      ) {
-        errors.push(
-          `Worker "${w.id}" rounds must satisfy 1 <= soft <= ${DEFAULT_WORKER_ROUNDS.soft} and soft <= hard <= ${DEFAULT_WORKER_ROUNDS.hard}; got ${JSON.stringify(w.rounds)}`,
-        );
-      }
+      checkNodeOptions(errors, w, `workers[${w.id}]`);
       if (!isLoopbackHost(w.host || cfg.bindHost)) {
         errors.push(`Worker "${w.id}" host must be loopback; got ${w.host}`);
       }
@@ -187,6 +248,16 @@ export function validateSwarmConfig(cfg) {
     }
   }
 
+  if (cfg.selfEvo?.enabled !== undefined && typeof cfg.selfEvo.enabled !== 'boolean') {
+    errors.push('selfEvo.enabled must be a boolean');
+  }
+  const { maxTokensPerSession, maxCardsPerRound } = resolveEvolutionDefaults(cfg.selfEvo);
+  if (maxTokensPerSession !== null && (!Number.isSafeInteger(maxTokensPerSession) || maxTokensPerSession < 0)) {
+    errors.push('selfEvo.maxTokensPerSession must be a nonnegative safe integer or null');
+  }
+  if (!Number.isSafeInteger(maxCardsPerRound) || maxCardsPerRound < 0) {
+    errors.push('selfEvo.maxCardsPerRound must be a nonnegative safe integer');
+  }
   if (cfg.selfMem?.enabled) {
     if (!isLoopbackHost(cfg.selfMem.host || cfg.bindHost)) {
       errors.push(`selfMem.host must be loopback; got ${cfg.selfMem.host}`);
@@ -218,15 +289,15 @@ export function validateBuiltInPresets() {
   if (preset.security?.workerAllowSelfPatch !== false) {
     throw swarmError('INVALID_PRESET', 'Preset security.workerAllowSelfPatch must be false');
   }
-  if (
-    preset.security?.workerRounds?.soft !== DEFAULT_WORKER_ROUNDS.soft ||
-    preset.security?.workerRounds?.hard !== DEFAULT_WORKER_ROUNDS.hard
-  ) {
-    throw swarmError('INVALID_PRESET', 'Preset security.workerRounds must be { soft: 24, hard: 30 }');
+  // Keep the shipped defaults explicit on every role. User presets may set
+  // any valid budgets and are checked while generating the requested nodes.
+  const templates = preset.workerTemplates;
+  if (!Array.isArray(templates) || !templates.length) {
+    throw swarmError('INVALID_PRESET', 'Preset workerTemplates must be a non-empty array');
   }
-  const secretHits = scanObjectForSecrets(preset);
-  if (secretHits.length > 0) {
-    throw swarmError('INVALID_PRESET', secretHits.join('; '));
+  const defaults = [preset.security.workerRounds, preset.flagship?.rounds, ...templates.map((w) => w?.rounds)];
+  if (defaults.some((r) => r?.soft !== DEFAULT_ROUNDS.soft || r?.hard !== DEFAULT_ROUNDS.hard)) {
+    throw swarmError('INVALID_PRESET', 'Built-in flagship and worker round settings must both be unset (0)');
   }
   return { ok: true, presetId: preset.presetId };
 }

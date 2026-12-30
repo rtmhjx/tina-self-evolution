@@ -29,7 +29,8 @@ function phone() {
   let extraTool = false;
   let label = '手机';
   let onStop: ((ctx: WorldContext<PhoneSection>, host: WorldHost) => void) | null = null;
-  let release: (() => void) | null = null;
+  let signalWait!: () => void;
+  const waitStarted = new Promise<void>((resolve) => { signalWait = resolve; });
   const definition: WorldDefinition<PhoneSection> = {
     id: 'phone', get label() { return label; },
     defaults: () => ({ enabled: false, greeting: 'hi' }),
@@ -41,7 +42,10 @@ function phone() {
       tools: () => [
         { name: 'phone_echo', description: '', parameters: {}, tags: ['read'], handler: async (args) => ({ text: `${ctx.cfg.greeting} ${String(args.word)} ${ctx.secret('PHONE_KEY')}`, blobs: [{ bytes: new Uint8Array([1, 2, 3]), mime: 'image/png', fallbackText: '[图]' }] }) },
         { name: 'phone_wait', description: '', parameters: {}, tags: ['act'], interruptible: true, handler: async (_args, call) => {
-          await new Promise<void>((done) => { release = done; call.signal?.addEventListener('abort', () => done()); });
+          await new Promise<void>((done) => {
+            call.signal?.addEventListener('abort', () => done());
+            signalWait();
+          });
           return call.signal?.aborted ? 'cancelled' : 'released';
         } },
         ...(extraTool ? [{ name: 'phone_extra', description: '', parameters: {}, tags: ['read' as const], handler: async () => 'extra' }] : []),
@@ -67,7 +71,7 @@ function phone() {
     definition: definition as unknown as WorldDefinition<WorldSection>, seen,
     get host() { return host!; },
     get ctx() { return given!; },
-    release: () => release?.(),
+    waitStarted,
     addTool: () => { extraTool = true; },
     rename: (next: string) => { label = next; },
     whenStopping: (work: typeof onStop) => { onStop = work; },
@@ -138,6 +142,14 @@ function attach(world: ReturnType<typeof phone>, token: string, line: { connect(
   return body;
 }
 
+// 本体进入 start 时已经拿到 host，宿主要收到启动应答后才允许调用工具。
+function waitForPhone(app: Bot, body?: ReturnType<typeof phone>, options?: { timeout: number }) {
+  return vi.waitFor(() => {
+    if (body) expect(body.host).toBeTruthy();
+    expect(app.assembly.slots.find((slot) => slot.id === 'phone')?.mounted).toBe(true);
+  }, options);
+}
+
 const instanceOf = (app: Bot): World => app.assembly.slots.find((slot) => slot.id === 'phone')!.instance;
 const call = (app: Bot, name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<string | ToolOutcome> =>
   instanceOf(app).tools().find((tool) => tool.name === name)!.handler(args, { role: 'main', log: nullLogger(), ...(signal ? { signal } : {}) });
@@ -150,7 +162,8 @@ describe('Cortico Link', () => {
     const { app, local, remote } = await startBot({ port });
     const world = phone();
     const body = attach(world, await pair(local, remote), cable(port));
-    await vi.waitFor(() => expect(world.seen.starts).toBe(1));
+    await waitForPhone(app, world);
+    expect(world.seen.starts).toBe(1);
     expect(body.state).toBe('online');
     expect(app.core.config).toMatchObject({ worlds: { phone: { enabled: true, greeting: 'hi' } } });
 
@@ -182,7 +195,7 @@ describe('Cortico Link', () => {
     const { app, llm, local, remote } = await startBot({ port });
     const world = phone();
     attach(world, await pair(local, remote), cable(port));
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     llm.fallback = () => textReply('好');
     const other = app.core.store.append({ type: 'other.note', source: 'other', origin: 'external', ts: new Date().toISOString(), text: '别人的' });
 
@@ -210,11 +223,11 @@ describe('Cortico Link', () => {
     const world = phone();
     const line = cable(port);
     const body = attach(world, await pair(local, remote), line);
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     app.core.bus.setPaused(true);
 
     const waiting = call(app, 'phone_wait');
-    await new Promise((done) => setTimeout(done, 50));
+    await world.waitStarted;
     line.unplug();
     expect(await waiting).toMatchObject({ failed: true, text: expect.stringContaining('不确定') });
     expect(await call(app, 'phone_echo', { word: 'x' })).toMatchObject({ failed: true, text: expect.stringContaining('没有执行') });
@@ -236,7 +249,7 @@ describe('Cortico Link', () => {
     const first = await startBot({ port });
     const world = phone();
     attach(world, await pair(first.local, first.remote), cable(port));
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(first.app, world);
     await first.app.stop();
     bot = null;
     const pending = spoken(world.host, '重启期间说的');
@@ -256,7 +269,7 @@ describe('Cortico Link', () => {
     const { app, local, remote } = await startBot({ port });
     const world = phone();
     attach(world, await pair(local, remote), cable(port), { coreUrl: () => remote });
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     (app.core.config as unknown as { worlds: { phone: PhoneSection } }).worlds.phone.greeting = 'yo';
     Object.assign(app.core.config, { language: 'ja', displayName: '改名了' });
     expect((await call(app, 'phone_echo', { word: '1' }) as ToolOutcome).text).toBe('yo 1 ');
@@ -281,10 +294,11 @@ describe('Cortico Link', () => {
     const { app, local, remote } = await startBot({ port });
     const world = phone();
     attach(world, await pair(local, remote), cable(port));
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     const control = new AbortController();
     const waiting = call(app, 'phone_wait', {}, control.signal);
-    setTimeout(() => control.abort(), 50);
+    await world.waitStarted;
+    control.abort();
     expect(await waiting).toMatchObject({ text: 'cancelled' });
   });
 
@@ -295,7 +309,7 @@ describe('Cortico Link', () => {
     const token = await pair(local, remote);
     const states: string[] = [];
     attach(world, token, cable(port), { onState: (state, detail) => states.push(detail?.code ?? state) });
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     await app.assembly.deactivate('phone');
     expect(world.seen).toMatchObject({ starts: 1, stops: 1 });
     await app.assembly.activate('phone');
@@ -385,7 +399,7 @@ it('本体自己退出时,World 停下途中写回的配置和推的事件都送
     void spoken(host, '临走说的');
   });
   const body = attach(world, '', { connect: connectTo(first.local) });
-  await vi.waitFor(() => expect(world.host).toBeTruthy());
+  await waitForPhone(first.app, world);
   await body.stop();
   expect(first.app.core.config).toMatchObject({ worlds: { phone: { greeting: '再见' } } });
   expect(first.app.core.store.range({ source: 'phone' }).map((event) => event.text)).toEqual(['临走说的']);
@@ -397,7 +411,8 @@ it('本体自己退出时,World 停下途中写回的配置和推的事件都送
   const again = phone();
   again.rename('新手机');
   attach(again, '', { connect: connectTo(second.local) });
-  await vi.waitFor(() => expect(again.seen.starts).toBe(1));
+  await waitForPhone(second.app, again);
+  expect(again.seen.starts).toBe(1);
   expect(second.app.assembly.labelOf('phone')).toBe('新手机');
   expect(lifecycle).toEqual([]);
   // 同机的本体连着时只有 World 自己的灯,断开了才说
@@ -413,21 +428,31 @@ it('手机重装后重新配对:原来那台没连着时 World 归到新的一�
   const refusal = (token: string): Promise<string | undefined> => new Promise((done) => {
     attach(phone(), token, cable(port), { onState: (state, detail) => { if (state === 'rejected') done(detail?.code); } });
   });
-  const holder = async (): Promise<string[]> => (await (await fetch(`${local}/api/link`)).json() as { hubs: Array<{ worlds: string[] }> }).hubs.map((hub) => hub.worlds.join());
+  const status = async () => {
+    const response = await fetch(`${local}/api/link`);
+    return await response.json() as { hubs: Array<{ worlds: string[] }>; worlds: Array<{ id: string; connected: boolean }> };
+  };
+  const disconnect = async (body: LinkBody): Promise<void> => {
+    await body.stop();
+    // 宿主收到关闭通知才允许交接。即使旧手机离线，这个 World 也仍然挂载。
+    await vi.waitFor(async () => {
+      expect((await status()).worlds.find((world) => world.id === 'phone')?.connected).toBe(false);
+    });
+  };
   const oldToken = await pair(local, remote);
   const first = attach(phone(), oldToken, cable(port));
-  await vi.waitFor(() => expect(app.assembly.slots.find((slot) => slot.id === 'phone')?.mounted).toBe(true));
+  await waitForPhone(app);
 
   const newToken = await pair(local, remote);
   expect(await refusal(newToken)).toBe('world-taken');
-  await first.stop();
+  await disconnect(first);
   expect(await refusal(await pair(local, remote, 'other-app'))).toBe('world-taken');
 
   const again = phone();
   const second = attach(again, newToken, cable(port));
-  await vi.waitFor(() => expect(again.host).toBeTruthy());
-  expect(await holder()).toEqual(['', 'phone', '']);
-  await second.stop();
+  await waitForPhone(app, again);
+  expect((await status()).hubs.map((hub) => hub.worlds.join())).toEqual(['', 'phone', '']);
+  await disconnect(second);
   expect(await refusal(oldToken)).toBe('world-taken');
 }, 20_000);
 
@@ -435,15 +460,14 @@ it('在电脑上移除手机再重新配对:App 自己的 World 直接能用,其
   const port = await freePort();
   const { app, local, remote } = await startBot({ port });
   attach(phone(), await pair(local, remote), cable(port));
-  await vi.waitFor(() => expect(app.assembly.slots.find((slot) => slot.id === 'phone')?.mounted).toBe(true));
+  await waitForPhone(app);
   const { hubs } = await (await fetch(`${local}/api/link`)).json() as { hubs: Array<{ id: string }> };
   await post(`${local}/api/link/hubs/${hubs[0]!.id}/remove`);
   expect(app.assembly.definitions).toEqual([]);
 
   const again = phone();
   attach(again, await pair(local, remote), cable(port));
-  await vi.waitFor(() => expect(again.host).toBeTruthy());
-  expect(app.assembly.slot('phone').mounted).toBe(true);
+  await waitForPhone(app, again);
 }, 20_000);
 
 it('全新的部署,从没配对过:本机的本体直接连上来就挂好,没装上的不留半截记录', async () => {
@@ -454,9 +478,9 @@ it('全新的部署,从没配对过:本机的本体直接连上来就挂好,没�
   const world = phone();
   attach(world, '', { connect });
   // 第一次没装上,断开后本体自己重连,当成没见过的重新来
-  await vi.waitFor(() => expect(world.seen.starts).toBe(1), { timeout: 5000 });
+  await waitForPhone(app, world, { timeout: 5000 });
+  expect(world.seen.starts).toBe(1);
   expect(add).toHaveBeenCalledTimes(2);
-  expect(app.assembly.slot('phone').mounted).toBe(true);
 }, 15_000);
 
 describe('不让过的', () => {
@@ -479,7 +503,7 @@ describe('不让过的', () => {
 
     const world = phone();
     attach(world, app.webApp!.localToken()!, { connect });
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(app, world);
     const { url: api, headers } = world.host.coreApi!()!;
     expect((await fetch(`${api}/api/status`, { headers })).status).toBe(200);
     expect((await fetch(`${api}/api/status`)).status).toBe(401);
@@ -527,7 +551,7 @@ describe('不让过的', () => {
     const first = await startBot({ port, worlds: [slow] });
     const world = phone();
     attach(world, await pair(first.local, first.remote), cable(port));
-    await vi.waitFor(() => expect(world.host).toBeTruthy());
+    await waitForPhone(first.app, world);
     const stopping = first.app.stop();
     await new Promise((done) => setTimeout(done, 200));
     const pushed = spoken(world.host, '关机途中说的');

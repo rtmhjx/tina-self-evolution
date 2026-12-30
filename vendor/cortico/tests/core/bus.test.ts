@@ -42,6 +42,26 @@ function candidate(n: number, text = `c${n}`): WakeItem {
   };
 }
 
+describe('WakeBus 启动恢复', () => {
+  it('逐条识别同一候选的原文，不提前或推迟原有计时', async () => {
+    const bus = new WakeBus({ quietGapMs: 20, minBatchAgeMs: 0, maxBatchAgeMs: 5000, maxBatchSize: 2 });
+    const source = candidate(4).candidate!;
+    const grouped = { ...source, sourceEvents: [...source.sourceEvents, ...candidate(5).candidate!.sourceEvents] };
+    bus.push(evt(3));
+    bus.push({ candidate: grouped }, { trigger: 'piggyback' });
+    await vi.advanceTimersByTimeAsync(10);
+    bus.prependRecovered([evt(1).event!, evt(2).event!]);
+    expect(bus.queuedCursors('all')).toEqual(new Set([1, 2, 3, 4, 5]));
+    expect(bus.queuedCursors('piggyback')).toEqual(new Set([1, 2, 4, 5]));
+    expect(bus.pendingImmediate()).toBe(1);
+    await vi.advanceTimersByTimeAsync(9);
+    expect(bus.takeIfReady()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(bus.takeIfReady()).toEqual([evt(1), evt(2), evt(3), { candidate: grouped }]);
+    expect(bus.queuedCursors('all').size).toBe(0);
+  });
+});
+
 describe('WakeBus 投递时刻:四条判据', () => {
   it("minBatchAge 将间隔超过 quietGap 的事件合并投递", async () => {
     // 事件间隔超过 quietGap；minBatchAge 仍应阻止逐条投递。

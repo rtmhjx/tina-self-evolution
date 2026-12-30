@@ -3,10 +3,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { TASK_ID_RE } from 'cortico-world-peer-stream';
 import * as cli from 'cortico-swarm-cli';
 import { HOST, RUNTIME, prepare, serviceEnv, stopFile, token, topology } from './config.mjs';
 
 export const help = [
+  '  result    --worker <id> --task <id> [--wait] [--timeout-sec <n>] [--dir <path>] [--json]',
   '  selftest  Run offline dispatch, shared memory and shutdown checks in temporary directories.',
   '            Tina BYOK: [--model-url http://127.0.0.1:<port>/v1] [--model <name>] [--ttl-sec <n>]',
 ];
@@ -27,7 +29,7 @@ function currentTopology(root, state) {
 
 function assertNoWorktree(options) {
   if (options.worktree) {
-    throw cli.swarmError('WORKTREE_UNAVAILABLE', 'Tina BYOK workers use only memory and reporting tools. Omit --worktree.');
+    throw cli.swarmError('WORKTREE_UNAVAILABLE', 'BYOK has one private workspace per node and run. Omit --worktree to leave external repositories untouched.');
   }
 }
 
@@ -109,10 +111,20 @@ export async function statusSwarm(options) {
   const { root, state, managed } = inspect(options.dir);
   if (!managed) return cli.statusSwarm(options);
   const { memory, nodes } = currentTopology(root, state);
-  const online = await Promise.all([memory, ...nodes].map(async ({ id, role, url }) => {
-    const pid = state.services[id]?.pid;
+  const online = await Promise.all([memory, ...nodes].map(async ({ id, role, url, rounds }) => {
+    const started = state.services[id];
+    const pid = started?.pid;
     const alive = cli.isPidAlive(pid);
-    const node = { id, role, url, pid, alive, httpReachable: false };
+    const node = {
+      id, role, url, pid, alive, httpReachable: false,
+      ...(rounds ? {
+        configuredRounds: rounds,
+        rounds: started?.rounds ?? rounds,
+        roundsSource: started?.rounds ? 'startup' : 'config',
+        ...(role === 'worker' && started?.strictFence !== undefined ? { strictFence: started.strictFence } : {}),
+        spec: started?.spec, protocol: started?.protocol, selfEvo: started?.selfEvo,
+      } : {}),
+    };
     if (!alive) return node;
     try {
       const mem = role === 'self-mem';
@@ -133,9 +145,7 @@ export async function statusSwarm(options) {
   };
 }
 
-export async function dispatchTask(options) {
-  const { root, state, managed } = inspect(options.dir);
-  if (!managed) return cli.dispatchTask(options);
+function connected({ root, state }, options) {
   assertNoWorktree(options);
   if (state.stoppedAt) throw cli.swarmError('SWARM_STOPPED', 'Start the swarm first.');
   const { nodes } = currentTopology(root, state);
@@ -147,19 +157,93 @@ export async function dispatchTask(options) {
   }
   const timeoutSec = options.timeoutSec ?? 90;
   if (timeoutSec < 1 || timeoutSec > 86_400) throw cli.swarmError('INVALID_ARGS', 'Invalid --timeout-sec.');
-  const peerToken = token(root, 'peer-stream');
+  return { worker, inbox: nodes[0], peerToken: token(root, 'peer-stream'), timeoutSec };
+}
+
+export async function dispatchTask(options) {
+  const runtime = inspect(options.dir);
+  if (!runtime.managed) return cli.dispatchTask(options);
+  const session = connected(runtime, options);
+  const { worker, timeoutSec } = session;
   const result = await cli.dispatchTask({
     ...options, timeoutSec, peer: { id: worker.id, url: worker.url, tokenFile: '.secrets/peer-stream.token' },
   });
-  const task = result.completion;
-  if (!task) return result;
-  const completion = { ...result.fence, status: task.status, lastReportSeq: task.lastReportSeq };
-  if (task.lastReportId) {
-    const report = await get(nodes[0].url + '/v1/result/' + encodeURIComponent(task.lastReportId), peerToken);
-    if (report.id !== task.lastReportId || !report.summary) {
-      throw cli.swarmError('MISSING_REPORT', 'No matching flagship receipt for this task.');
-    }
-    completion.summary = stripVTControlCharacters(report.summary);
+  if (!result.completion) return result;
+  return { ...result, completion: await readCompletion(result.fence, result.completion, session) };
+}
+
+function assignment({ taskId, assignmentRev, epoch, hop }) {
+  return { taskId, assignmentRev, epoch, hop };
+}
+
+function matches(expected, observed) {
+  return Object.entries(expected).every(([name, value]) => observed[name] === value);
+}
+
+/** Minimise the public result. The worker's task journal and the original
+ * goal belong to the owning deployment even when a CLI caller requests JSON. */
+async function readCompletion(fence, task, { worker, inbox, peerToken }) {
+  const completion = {
+    ...fence, status: task.status, attempt: task.attempt ?? 1, lastReportSeq: task.lastReportSeq,
+    ...(task.awaitingDecision ? { awaitingDecision: true } : {}),
+    ...(task.awaitingAsync ? { awaitingAsync: true } : {}),
+  };
+  // A cancellation acknowledges the coordinator, not the worker's previous question.
+  if (task.status === 'cancelled') return { ...completion, acknowledgement: 'cancel' };
+  if (hopLimit(task)) {
+    // No model ran for this assignment. Any lastReportId might still belong
+    // to a prior question, or to the coordinator's text-only notification.
+    return { ...completion, received: false, blockedReason: task.blockedReason };
   }
-  return { ...result, ok: task.status === 'done' && Boolean(completion.summary), completion };
+  if (!task.lastReportId) throw cli.swarmError('MISSING_REPORT', 'The worker has not supplied a receipt.');
+  const { id, report, acceptance } = await get(
+    inbox.url + '/v1/result/' + encodeURIComponent(task.lastReportId), peerToken,
+  );
+  if (id !== task.lastReportId || !report?.summary || report.worker !== worker.id || report.status !== task.status
+    || report.reportSeq !== task.lastReportSeq || !matches(fence, report)) {
+    throw cli.swarmError('MISSING_REPORT', 'No matching flagship receipt for this assignment.');
+  }
+  completion.received = true;
+  completion.reportId = id;
+  completion.summary = stripVTControlCharacters(report.summary);
+  if (report.artifactCheck) completion.artifactCheck = report.artifactCheck;
+  if (report.artifacts.length) completion.artifacts = report.artifacts.map(stripVTControlCharacters);
+  if (task.status === 'done') {
+    completion.acceptance = acceptance ? { ...acceptance, reason: stripVTControlCharacters(acceptance.reason) }
+      : { outcome: 'pending' };
+  }
+  return completion;
+}
+
+function hopLimit(task) {
+  return task.status === 'blocked' && task.blockedReason === 'HOP_LIMIT_EXCEEDED';
+}
+
+/** Result lookup is read-only. A timeout leaves a pending assessment visible.
+ * Never change the assignment or resubmit a delivery to obtain a verdict. */
+export async function resultTask(options) {
+  const runtime = inspect(options.dir);
+  if (!runtime.managed) throw cli.swarmError('BYOK_ONLY', 'Use result with a running Tina BYOK deployment.');
+  if (typeof options.task !== 'string' || !TASK_ID_RE.test(options.task)) {
+    throw cli.swarmError('INVALID_TASK_ID', 'Supply --task with the dispatched task ID.');
+  }
+  const session = connected(runtime, options);
+  const { worker, peerToken, timeoutSec } = session;
+  const deadline = Date.now() + timeoutSec * 1000;
+  let fence;
+  for (;;) {
+    const status = await get(worker.url + '/v1/status', peerToken);
+    const task = status.tasks?.[options.task];
+    if (!task || task.taskId !== options.task) throw cli.swarmError('TASK_NOT_FOUND', 'No such worker task.');
+    fence ??= assignment(task);
+    if (!matches(fence, task)) throw cli.swarmError('ASSIGNMENT_CHANGED', 'Inspect the current assignment before continuing.');
+    const receipt = hopLimit(task) ? task : cli.readTaskReport(task);
+    const completion = receipt ? await readCompletion(fence, receipt, session)
+      : { ...fence, status: task.status, received: false, attempt: task.attempt ?? 1 };
+    const waiting = !receipt || completion.acceptance?.outcome === 'pending';
+    if (!options.wait || !waiting || Date.now() >= deadline) {
+      return { ok: true, worker: worker.id, fence, completion, ...(options.wait && waiting ? { timedOut: true } : {}) };
+    }
+    await delay(200);
+  }
 }

@@ -1524,7 +1524,9 @@ function createExtensionContent({ doc, ui, lifecycle, capabilities }: ExtensionC
         sign(data.maintainers, data.author, true);
         if (!hit.os) placeOs(data.os);
       }).catch(() => { /* Search results remain usable when package metadata is unavailable. */ });
-      const description = ui.h('p', 'extension-description'); writeMarked(description, hit.description, terms);
+      const description = ui.h('p', 'extension-description');
+      description.title = hit.description;
+      writeMarked(description, hit.description, terms);
       card.append(heading, description);
       const tags = orderedTags(hit.tags).sort((a, b) => Number(state.tags.includes(b)) - Number(state.tags.includes(a)));
       if (tags.length) {

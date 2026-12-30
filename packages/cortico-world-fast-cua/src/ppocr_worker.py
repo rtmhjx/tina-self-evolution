@@ -69,7 +69,7 @@ def _round_mult32(val: int, lo: int = 64, hi: int = 2048) -> int:
 
 
 def load_dict_labels(dict_path: Path) -> List[str]:
-    """Load PaddleOCR CTC dictionary matching W-1139/CrossReal layout."""
+    """Load PaddleOCR CTC dictionary matching the model label order."""
     lines = dict_path.read_text("utf-8").splitlines()
     return [""] + lines + [" "]
 
@@ -229,7 +229,7 @@ def preprocess_det(im_rgb: Any, target_w: int, target_h: int) -> Any:
     import numpy as np
     from PIL import Image
 
-    # Match W-1139/CrossReal sense.py: BGR order + ImageNet mean/std.
+    # The detection model expects BGR with ImageNet normalization.
     arr = np.asarray(im_rgb.resize((target_w, target_h), Image.BILINEAR), dtype=np.float32)[:, :, ::-1]
     arr = arr / 255.0
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -248,7 +248,6 @@ def preprocess_ocr_crop(im_rgb: Any, box_xyxy: Tuple[int, int, int, int]) -> Any
     if cw <= 0 or ch <= 0:
         return None
     ww = max(16, min(320, round(cw * 48 / ch)))
-    # BGR matching W-1139/CrossReal sense.py.
     resized = np.asarray(crop.resize((ww, 48), Image.BILINEAR), dtype=np.float32)[:, :, ::-1]
     feed = np.zeros((48, 320, 3), dtype=np.float32)
     feed[:, :ww] = resized / 127.5 - 1.0

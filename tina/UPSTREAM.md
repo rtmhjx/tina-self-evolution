@@ -11,7 +11,7 @@ Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者�
 | 组件 | 本次来源 | 本仓处理 |
 | --- | --- | --- |
 | [Coopanion](https://github.com/Pal-AI-Lab/Coopanion/tree/d24a554b89ce1a5509cc1782e1e059a7ceadc67a) | Pal-AI-Lab，v0.2.30，AGPL-3.0-or-later | 派生桌面端、设置、Coo Persona、提供商和桌宠。独立应用 ID、数据目录、源码入口，默认关闭统计和自动更新 |
-| [Cortico](https://github.com/Pal-AI-Lab/Cortico/tree/7fc77528646fadf6638d1d64d8d0c901da30faf1) | Pal-AI-Lab，0.3.0-beta.0，[MIT](../vendor/cortico/LICENSE) | 按官方 dev/0.3.0 分支固定提交完整纳入 [vendor/cortico](../vendor/cortico)，无需初始化子模块 |
+| [Cortico](https://github.com/Pal-AI-Lab/Cortico/tree/7fc77528646fadf6638d1d64d8d0c901da30faf1) | Pal-AI-Lab，0.3.0-beta.0，[MIT](../vendor/cortico/LICENSE) | 在官方 dev/0.3.0 的固定提交上合入本地归档恢复修复，完整源码见 [vendor/cortico](../vendor/cortico) |
 | [自我进化系列](https://github.com/rtmhjx/cortico-world-self-evolution) | rtmhjx，MIT，见[逐包版本与摘要](locks/series.json) | 五件套和 Swarm CLI 在本地工作区加载，保留各包自己的许可。Tina 扩展了记忆检索索引和令牌隔离、派单、回执及退出逻辑 |
 | [Step 4/5](../packages/cortico-world-step45-advisory) | rtmhjx 本地候选，MIT | 0.1.0-tina.2 集成 W848 的回执分类和最低样本量，保留原工具名 |
 | [Coo Provider](https://github.com/Pal-AI-Lab/Coopanion/tree/fdde74038cec0f08992e8eefea76af32373ee3d9/packages/cortico-provider-coo) | 官方 dev/0.3.0 | 同步 Responses 传输层接口，桌面仍从原派生版装配 |
@@ -22,11 +22,17 @@ Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者�
 
 原始包的摘要描述输入版本。本分支移植 W1125、W1146、W1152、W1153 的编辑和运行提示，W1148 的笔记字段兼容，以及 W723、W1148 和 W853 的手机端改动。变更范围以 Git 差异为准。
 
+## 更新 Cortico
+
+[来源记录](locks/base.json) 中的 `framework.commit` 和 `upstreamTree` 标明官方基线。`localCommit` 与 `tree` 标明完整纳入的本地 Cortico 提交和目录树。可用 `git rev-parse HEAD:vendor/cortico` 核对后者。修复来自单独的 Cortico 分支，未上传上游。
+
+下一次同步先在 Cortico 中核对 `tests/core/event-store.test.ts`、`tests/core/loop.test.ts` 和 `tests/link/link.test.ts`。重点复验长消息、追加写入中断、补投上限、按发送者查重和宿主确认挂载。若新版尚未提供等效行为，将本地归档恢复提交移植到新版后再整体更新目录和来源记录。执行手机包的真实 Core 测试，核对较早消息待处理时，新隐藏的消息仍只在本地归档。新记录使用 `finalArchive` 和单个或多个撤回游标，原记录不重写。回退到不识别这些字段的版本会失去这项保证。
+
 ## 移动端
 
 - [CooDock World](https://github.com/rtmhjx/cortico-world-milkcoo-app/tree/101fcaa3458da08a5125dd66fea2a8b664b14d2f) 采用 rtmhjx 的 0.6.0-beta.1，[MIT](../packages/cortico-world-milkcoo-app/LICENSES/MIT.txt)。本项目补齐了配置默认值、FFAHub 域名及公开可运行的协议测试。保留 [auth-adapter](../packages/auth-adapter) 0.1.0-dev.1 和包内副本的来源校验。
 - [Android Companion](../mobile/android) 0.6.0-beta.18（88）来自本机较新的客户端源码，独立应用 ID 为 `net.tina.selfevolution.coodock`。[iOS](../mobile/ios) 0.2.2 来自 CooDock 发布包内的源码归档。各客户端内的第三方组件遵循其原有许可。
-- [CooLink FFA](../mobile/coolink-ffa) 是单独的 Android 工程，0.1.0-beta.8（10009）。[逐文件清单](../mobile/coolink-ffa/sources.json) 记录来源与校验和。需要支持 Cortico Link v1 的宿主，当前桌面端使用 CooDock。
+- [CooLink FFA](../mobile/coolink-ffa) 是单独的 Android 工程，0.1.0-beta.8（10012）。沿用 10009 的应用标识，增加聊天行写入回执。使用 Cortico Link v1，保留 Pal AI Lab 署名，见[逐文件清单](../mobile/coolink-ffa/sources.json)和[第三方声明](../mobile/coolink-ffa/THIRD_PARTY_NOTICES.md)。
 - 上游通用 APK、IPA 和 ZIP 由用户选择下载。[CooDock 锁文件](locks/coodock.json) 记录原版 npm 包 SRI 及五个文件各自的字节数、SHA-256。恢复脚本不会替换内容异常的已有文件。个性化安装包可能携带设备连接信息，请留在设备所有者控制的目录。
 
 ## 搜索与社区
@@ -54,4 +60,4 @@ Tina Self Evolution 的首次集成日期为 2026 年 12 月 24 日。维护者�
 
 ## 本地改动
 
-`locks/series.json` 记录引入时的版本与原始摘要。工作区包增加了有序的忽略规则和搜索回归测试。副事件流的命令行和心跳测试同步自 [3.5.3 源码](https://github.com/rtmhjx/cortico-world-self-evolution/tree/25a40edec8e2689e0d8eafa510217ee586c90b22/packages/cortico-world-peer-stream)。内置的 `cortico-provider-coo` 单独保留 [Coopanion 许可原文](licenses/Coopanion.txt)，与同版本的 npm 文件一致。
+`locks/series.json` 记录引入时的版本与原始摘要。工作区包增加了有序的忽略规则和搜索回归测试。副事件流的命令行和心跳测试同步自 [3.5.3 源码](https://github.com/rtmhjx/cortico-world-self-evolution/tree/25a40edec8e2689e0d8eafa510217ee586c90b22/packages/cortico-world-peer-stream)。本分支的 Peer 与 CLI 在此基础上支持补充决定、取消、同单修订及可选跳数预算，旧派单保留原预算。内置的 `cortico-provider-coo` 单独保留 [Coopanion 许可原文](licenses/Coopanion.txt)，与同版本的 npm 文件一致。

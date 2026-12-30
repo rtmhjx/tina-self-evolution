@@ -1,6 +1,6 @@
 /**
  * 「习惯」: the everyday settings of the desktop pet, in sections: 通用 (language, what Coo calls you, Coo's
- * name, start at login (the app's login item, through the window's preload), automatic updates and anonymous usage statistics in the `companion` group), 行为与互动,
+ * name, start at login (the app's login item, through the window's preload), optional updates and daily usage totals in the `companion` group), 行为与互动,
  * 气泡 (the bubbles' size, text size, speed and holds, the status and input bubbles, and a sample under them: bubble-preview.ts), 显示,
  * 音效, 电脑操作 (features/cua) and 其他 (the OBS overlay, the Chat page's context ring). Tabs under the title jump to each section
  * (base/ui/section-tabs.ts), the page staying one page. Every row names its
@@ -53,9 +53,7 @@ import { bubblePreview } from './bubble-preview.ts';
 
 const GROUP = 'world:desktop-pet';
 const SOUND_GROUP = 'world:desktop-pet:sound';
-const STATS_GROUP = 'companion';
-const STATS_KEY = 'companion.telemetry';
-const AUTO_UPDATE_KEY = 'companion.autoUpdate';
+const COMPANION_GROUP = 'companion';
 const STATS_DOC = 'https://github.com/rtmhjx/tina-self-evolution/blob/main/docs/TELEMETRY.md';
 /** Whether the Chat page shows its context ring (features/chat/context.ts), in the `companion` group; off by default. */
 const RING_KEY = 'companion.contextRing';
@@ -138,7 +136,10 @@ const SPEECH_RATE = { steps: { low: 10, mid: 13, high: 16 } as Record<string, nu
 /** Most hover buttons (the World's MAX_HOVER_BUTTONS). */
 const MAX_HOVER = 6;
 
-interface ConfigEntry { group: { id: string }; values?: Record<string, unknown> }
+interface ConfigEntry {
+  group: { id: string; schema?: { properties?: Record<string, { description?: string }> } };
+  values?: Record<string, unknown>;
+}
 
 /** The size range (as SCALE_MIN, SCALE_MAX in the World's config.ts) and where the slider's short stretch starts; the frame-rate choices, 0 following the display. */
 const SCALE_MIN = .5, SCALE_SOFT_MAX = 2, SCALE_MAX = 10;
@@ -168,7 +169,7 @@ async function mount(ctx: PageContext): Promise<void> {
   const habits = ui.sheet({ title: S.groupGeneral });
   const problem = actionProblem(ui, root.ownerDocument, signal);
 
-  const language = ui.select({ onChange: (v) => void save(LANGUAGE_KEY, v, STATS_GROUP, language) });
+  const language = ui.select({ onChange: (v) => void save(LANGUAGE_KEY, v, COMPANION_GROUP, language) });
   void get<{ options?: Array<{ value: string; label: string }> }>(LANGUAGE_OPTIONS, opts).then((d) => {
     const current = language.value;
     language.replaceChildren(...(d.options ?? []).map((o) => { const el = ui.h('option', null, o.label); el.value = o.value; return el; }));
@@ -178,7 +179,6 @@ async function mount(ctx: PageContext): Promise<void> {
   void invokePanel<{ defaultUser?: string }>(PET_PAGE, 'pet', 'state', [], opts).then((s) => { if (s?.defaultUser) user.placeholder = s.defaultUser; }).catch(() => {});
   const botName = ui.input();
   botName.placeholder = DEFAULT_NAME;
-  const autoUpdate = ui.checkbox(S.autoUpdate, { onChange: (on) => void save(AUTO_UPDATE_KEY, on, STATS_GROUP, autoUpdate.el) });
   const roam = ui.segmented([
     { value: 'free', label: S.roamFree }, { value: 'calm', label: S.roamCalm }, { value: 'off', label: S.roamOff },
   ], { size: 'sm', onSelect: (v) => void save(KEYS.roam, v, GROUP, roam.el) });
@@ -438,13 +438,6 @@ async function mount(ctx: PageContext): Promise<void> {
   }
   const typeKey = keyRow('setTypeKey', { on: S.typeKey, hint: S.typeKeyHint, capture: S.typeKeyCapture, presses: S.typeKeyPresses });
   const throughPauseKey = keyRow('setThroughPauseKey', { on: S.throughPauseKey, hint: S.throughPauseKeyHint, capture: S.throughPauseKeyCapture, presses: S.throughPauseKeyPresses });
-  const stats = ui.checkbox(S.stats, { onChange: (on) => void save(STATS_KEY, on, STATS_GROUP, stats.el) });
-  const statsDoc = ui.h('a', 'home-link companion-statsdoc', S.statsDoc);
-  statsDoc.href = STATS_DOC;
-  statsDoc.target = '_blank';
-  statsDoc.rel = 'noreferrer';
-  const statsBox = ui.h('div', 'companion-switchbox');
-  statsBox.append(stats.el, statsDoc);
   // hover buttons: one round toggle per action, in the menu's order; picked ones are lit
   let picked: string[] = [];
   const hoverBox = ui.h('div', 'companion-hoverpick');
@@ -495,8 +488,36 @@ async function mount(ctx: PageContext): Promise<void> {
   overTaskbarRow.hidden = true;
   const hideFromCaptureRow = row(S.hideFromCaptureLabel, hideFromCapture.el, [S.hideFromCaptureHint, S.hideFromCaptureNvidiaHint]);
   hideFromCaptureRow.hidden = true;
-  const autoUpdateRow = row(S.autoUpdateLabel, autoUpdate.el, S.autoUpdateHint);
-  autoUpdateRow.hidden = true;
+  // Bind a switch only to the service and destination advertised together by Core.
+  function serviceRow(label: string, title: string, match: RegExp, details?: HTMLAnchorElement) {
+    let key: string | undefined;
+    const check = ui.checkbox(title, {
+      onChange: (on) => { if (key) void save(key, on, COMPANION_GROUP, check.el); },
+    });
+    const box = ui.h('div', 'companion-switchbox');
+    box.append(check.el);
+    if (details) box.append(details);
+    const hint = ui.h('p', 'home-note');
+    hint.style.whiteSpace = 'pre-line';
+    hint.style.overflowWrap = 'anywhere';
+    const el = row(label, box, hint);
+    el.hidden = true;
+    const sync = (entry?: ConfigEntry) => {
+      const fields = entry?.group.schema?.properties ?? {};
+      key = Object.keys(fields).find((name) => match.test(name) && typeof entry?.values?.[name] === 'boolean' && fields[name]?.description);
+      el.hidden = !key;
+      if (!key) return;
+      check.setChecked(entry!.values![key] === true);
+      hint.textContent = fields[key]!.description!;
+    };
+    return { el, sync };
+  }
+  const statsDoc = ui.h('a', 'home-link companion-statsdoc', S.statsDoc);
+  statsDoc.href = STATS_DOC;
+  statsDoc.target = '_blank';
+  statsDoc.rel = 'noreferrer';
+  const stats = serviceRow(S.statsLabel, S.stats, /^companion\.usage_[a-f0-9]{32}$/, statsDoc);
+  const autoUpdate = serviceRow(S.autoUpdateLabel, S.autoUpdate, /^companion\.updates_[a-f0-9]{32}$/);
   // the app's login item, read and written through the window's preload; absent in a browser and in a build that is not packaged
   const loginItem = root.ownerDocument.defaultView?.coopanionWindow?.loginItem;
   const launchAtLogin = ui.checkbox(S.launchAtLogin, { checked: loginItem?.get() ?? false, onChange: (on) => loginItem?.set(on) });
@@ -510,8 +531,8 @@ async function mount(ctx: PageContext): Promise<void> {
     row(S.user, user, S.userHint),
     row(S.botName, botName, S.botNameHint),
     launchAtLoginRow,
-    autoUpdateRow,
-    row(S.statsLabel, statsBox, S.statsHint),
+    autoUpdate.el,
+    stats.el,
   );
   const behavior = ui.sheet({ title: S.groupBehavior });
   behavior.body.append(
@@ -673,7 +694,7 @@ async function mount(ctx: PageContext): Promise<void> {
   overlayUrlBox.hidden = true;
   const overlayBox = ui.h('div', 'companion-switchbox');
   overlayBox.append(overlay.el, overlayUrlBox);
-  const ring = ui.checkbox(S.ring, { onChange: (on) => void save(RING_KEY, on, STATS_GROUP, ring.el) });
+  const ring = ui.checkbox(S.ring, { onChange: (on) => void save(RING_KEY, on, COMPANION_GROUP, ring.el) });
   other.body.append(row(S.overlayLabel, overlayBox, S.overlayHint), row(S.ringLabel, ring.el, S.ringHint));
   root.append(other.el);
 
@@ -757,24 +778,24 @@ async function mount(ctx: PageContext): Promise<void> {
     const habitState = invokePanel<HabitState & { overlayUrl?: string | null }>(PET_PAGE, 'pet', 'state', [], opts).catch(() => null);
     let values: Record<string, unknown> = {};
     let soundValues: Record<string, unknown> = {};
-    let statsValues: Record<string, unknown> = {};
+    let companionValues: Record<string, unknown> = {};
     let nameValues: Record<string, unknown> = {};
     try {
       const d = await get<{ groups?: ConfigEntry[] }>('/api/config', opts);
       values = d.groups?.find((g) => g.group.id === GROUP)?.values ?? {};
       soundValues = d.groups?.find((g) => g.group.id === SOUND_GROUP)?.values ?? {};
-      statsValues = d.groups?.find((g) => g.group.id === STATS_GROUP)?.values ?? {};
+      const companion = d.groups?.find((g) => g.group.id === COMPANION_GROUP);
+      companionValues = companion?.values ?? {};
+      stats.sync(companion);
+      autoUpdate.sync(companion);
       nameValues = d.groups?.find((g) => g.group.id === NAME_GROUP)?.values ?? {};
       cua.sync(d.groups?.find((g) => g.group.id === CUA_GROUP)?.values ?? {});
     } catch { return; }
-    if (typeof statsValues[STATS_KEY] === 'boolean') stats.setChecked(statsValues[STATS_KEY] as boolean);
-    autoUpdateRow.hidden = typeof statsValues[AUTO_UPDATE_KEY] !== 'boolean';
-    if (!autoUpdateRow.hidden) autoUpdate.setChecked(statsValues[AUTO_UPDATE_KEY] as boolean);
-    ring.setChecked(statsValues[RING_KEY] === true);
-    if (typeof statsValues[LANGUAGE_KEY] === 'string' && document.activeElement !== language) {
+    ring.setChecked(companionValues[RING_KEY] === true);
+    if (typeof companionValues[LANGUAGE_KEY] === 'string' && document.activeElement !== language) {
       // before the choices arrive the select keeps the value as a lone option
-      if (![...language.options].some((o) => o.value === statsValues[LANGUAGE_KEY])) language.append(Object.assign(ui.h('option', null, statsValues[LANGUAGE_KEY] as string), { value: statsValues[LANGUAGE_KEY] as string }));
-      language.value = statsValues[LANGUAGE_KEY] as string;
+      if (![...language.options].some((o) => o.value === companionValues[LANGUAGE_KEY])) language.append(Object.assign(ui.h('option', null, companionValues[LANGUAGE_KEY] as string), { value: companionValues[LANGUAGE_KEY] as string }));
+      language.value = companionValues[LANGUAGE_KEY] as string;
     }
     const active = document.activeElement;
     if (typeof values[KEYS.user] === 'string' && active !== user) {

@@ -1,3 +1,4 @@
+import { productLabel } from '../product.ts';
 import { tinaLettering } from '../branding.ts';
 import { brandMark, christmasHat } from '../base/ui/icons.ts';
 
@@ -6,7 +7,7 @@ export function sidebarBrand(doc: Document, signal: AbortSignal): HTMLDivElement
   const lockup = doc.createElement('div');
   lockup.className = 'companion-lockup';
   lockup.setAttribute('role', 'img');
-  lockup.setAttribute('aria-label', 'Tina Self Evolution');
+  lockup.setAttribute('aria-label', productLabel);
 
   const mark = brandMark(doc, 'companion-brand');
   const lettering = tinaLettering(doc);

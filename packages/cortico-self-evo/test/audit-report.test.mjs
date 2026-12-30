@@ -73,7 +73,7 @@ function buildSyntheticDiagnostics(filePath, { baseMs = Date.now() - 900_000 } =
     kind: 'cortico-diagnostics',
     version: 1,
     exportedAt: iso(400),
-    run: { id: 'syn-audit-run-01' },
+    run: { id: 'syn-audit-run-01', taskId: 'case-a' },
     status: { context: { maxTokens: 350_000 } },
     endpoint: { kind: 'openai-responses-compat', spec: { model: 'deepseek-flash' } },
     toolSchemas: [
@@ -195,7 +195,7 @@ test('runAuditReport and formatAuditMarkdown aggregate metrics with full path/pr
 
   assert.ok(report.shellGravity.calls >= 18);
   assert.ok(report.shellGravity.maxStreak >= 5);
-  assert.ok(report.shellGravity.nudgeTriggersObserved >= 1);
+  assert.equal(report.shellGravity.nudgeTriggersObserved, 0);
   assert.ok(report.topFailingTools.some((t) => t.tool === 'workspace_read' && t.failures === 1));
   assert.ok(report.topFailingTools.some((t) => t.tool === 'workspace_run' && t.failures === 1));
   assert.ok(report.toolsWithSmells.some((t) => t.tool === 'workspace_job' && t.smells.empty_tail_0b === 1));
@@ -204,7 +204,7 @@ test('runAuditReport and formatAuditMarkdown aggregate metrics with full path/pr
   assert.ok(report.tokenOverhead.netTokensSaved >= 0);
   assert.equal(report.tokenOverhead.allSalvagePreserved, true);
   assert.ok(report.proposals.proposalCount >= 2);
-  assert.ok(report.ablation.triggeredCardCount >= 2);
+  assert.equal(report.ablation.triggeredCardCount, 1);
   assert.equal(report.matrix.swapSurvivalPass, true);
 
   const md = formatAuditMarkdown(report);

@@ -53,9 +53,24 @@ test('reflex-store normalizes stage default cooldownRounds and persists explicit
   store2.close();
 });
 
+// Explicit extensions retain proactive signal routing. Bundled entries are
+// exercised separately and only respond to a real error.
+function customCatalog(store) {
+  for (const row of loadCatalogFile(CATALOG_PATH, 'user')) {
+    const gates = {
+      'workspace-job-wait-discipline': ['long_wait'],
+      'workspace-run-wire-fidelity': ['wire_dollar_glue', 'wire_escaped_percent',
+        'wire_heredoc_or_quote_risk', 'wire_ps_concat', 'script_after_write'],
+    };
+    row.triggers.signalGate = gates[row.id] ? { anyOfSignals: gates[row.id] } : null;
+    row.levels.L3.text = row.levels.L2.text = 'User-authored note. '.repeat(8);
+    store.upsertReflex(row);
+  }
+}
+
 test('reflex-router enforces cooldownRounds while allowing error L1 self-healing to bypass cooldown', () => {
   const store = new ReflexStore(':memory:');
-  store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'cooldown-test'));
+  customCatalog(store);
   const router = new ReflexRouter(store);
 
   const baseFrame = {
@@ -115,7 +130,7 @@ test('reflex-router enforces cooldownRounds while allowing error L1 self-healing
 
 test('reflex-router enforces maxCardsPerRound and maxTokensPerSession hard budgets', () => {
   const store = new ReflexStore(':memory:');
-  store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'budget-test'));
+  customCatalog(store);
   const router = new ReflexRouter(store, {
     maxCardsPerRound: 1,
     maxTokensPerSession: 95,
@@ -160,7 +175,7 @@ test('reflex-router enforces maxCardsPerRound and maxTokensPerSession hard budge
 
 test('precision gates silence workspace-job-wait-discipline and workspace-run-wire-fidelity on clean commands and fire on true signals', () => {
   const store = new ReflexStore(':memory:');
-  store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'precision-gate-test'));
+  customCatalog(store);
   const router = new ReflexRouter(store);
 
   // 1) Ordinary clean workspace_run -> NEITHER card should fire
@@ -213,7 +228,7 @@ test('precision gates silence workspace-job-wait-discipline and workspace-run-wi
   }
 
   // 4) Live hook preserves session cooldowns & detects script_after_write
-  const hook = createSelfEvoHook({ mode: 'shadow' });
+  const hook = createSelfEvoHook({ mode: 'shadow', store });
   hook.afterTool({
     sessionId: 'hook-sess-1',
     tool: 'workspace_write',

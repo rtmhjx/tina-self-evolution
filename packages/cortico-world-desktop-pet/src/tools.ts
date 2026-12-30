@@ -10,18 +10,20 @@ import { MOVE_PARAMS_MAX } from './packs.ts';
 
 /** Longest `pet_ask` option, in characters as seen, for Chinese, Japanese and Korean. */
 export const ASK_OPTION_MAX = 40;
+export const IMAGES_MAX = 8;
+export const WALK_TIMEOUT_MS = 30_000;
 
 /** The declarations with the caps of the app language `language`. */
 export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'handler'>> => [
   {
     name: 'pet_say',
     tags: ['speak'],
-    description: 'Say something in a speech bubble above the pet. Expressions and motions go into the script as markers: 【…】 plays them first and then starts a new bubble; <…> plays them when the typing reaches that point. The receipt says roughly how long it stays on screen; a non-empty script fails when the pet window is not connected.',
+    description: 'Queue a desktop pet bubble. Text and actions require a connected pet window and replace a pending question. Display times are estimates.',
     parameters: {
       type: 'object',
       properties: {
-        script: { type: 'string', description: 'What to say, with optional 【expression, motion】 and <expression> markers. One or two sentences per bubble. May be empty when images carry the message. Do not call this when you have nothing to say.' },
-        images: { type: 'array', items: { type: 'string' }, description: 'Images to show the person with this line, each given by the handle that starts a [blob …] line in your context. They appear on the chat page only, not in the bubble.' },
+        script: { type: 'string', description: 'Bubble text. 【action, action】 plays before a new bubble. <action> plays inline. An empty script accepts images alone.' },
+        images: { type: 'array', items: { type: 'string' }, description: `Up to ${IMAGES_MAX} image handles from [blob …] lines. Images appear in desktop pet chat only.` },
       },
       required: ['script'],
     },
@@ -29,13 +31,13 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_ask',
     tags: ['speak'],
-    description: 'Show a question bubble with up to 3 options under it, plus by default a box for the person to write their own answer. Returns at once; the answer arrives later as an event, and so does closing the question unanswered. A new pet_say or pet_ask replaces a question not yet answered.',
+    description: 'Send a desktop pet question, replacing any pending one. Returns immediately. A later [answer] event reports a reply or dismissal.',
     parameters: {
       type: 'object',
       properties: {
-        question: { type: 'string', description: 'The question, one sentence.' },
-        options: { type: 'array', items: { type: 'string' }, maxItems: 3, description: `1–3 short options, at most ${capFor(ASK_OPTION_MAX, language)} characters each; longer ones are cut.` },
-        allowOwnAnswer: { type: 'boolean', description: 'Offer a box for writing an own answer; default true.' },
+        question: { type: 'string', description: 'Question text.' },
+        options: { type: 'array', items: { type: 'string' }, maxItems: 3, description: `Up to 3 options, each cut to ${capFor(ASK_OPTION_MAX, language)} characters. An empty array allows free text alone.` },
+        allowOwnAnswer: { type: 'boolean', description: 'Allow a written answer. Defaults to true. If false, at least one option is required.' },
       },
       required: ['question', 'options'],
     },
@@ -43,7 +45,7 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_move_to',
     tags: ['act'],
-    description: 'Go somewhere on the screen the pet is on: walk (or run) along its bottom edge to a position, or go to one of the targets the current figure has of its own, which the environment section lists when it has any. Returns on arrival or interruption, after 30 seconds at most.',
+    description: `Move the pet on its screen. Returns on arrival, interruption or a ${WALK_TIMEOUT_MS / 1000}-second timeout.`,
     parameters: {
       type: 'object',
       properties: {
@@ -57,7 +59,7 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_set',
     tags: ['act'],
-    description: "Change your own looks and habits. Depending on the person's settings, some items take effect at once and others are first asked of the person in a bubble, changing only if they agree, with the receipt coming after their answer; the environment section says which items are which, and the values to choose from. Give only the items to change.",
+    description: "Change the supplied desktop pet settings. Items requiring approval wait for the person's decision in the bubble.",
     parameters: {
       type: 'object',
       properties: {
@@ -78,7 +80,7 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_quiet',
     tags: ['act'],
-    description: 'Keep quiet for a while: by default sound effects off and standing still, restored when the time is up; the settings stay as they are. If the person changes sound or walking themselves meanwhile, their choice holds and the quiet ends early. minutes 0 ends it now.',
+    description: 'Temporarily adjust pet sounds and roaming without changing saved settings. Ends after the interval, when minutes is 0 or when the person adjusts either setting.',
     parameters: {
       type: 'object',
       properties: {
@@ -92,7 +94,7 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_act',
     tags: ['act'],
-    description: 'Play a sequence of expressions or motions without speaking (the current figure\'s vocabulary is in the environment section). Returns at once; words marked as held until the next action stay on.',
+    description: 'Play expressions or motions on the pet without speech. Returns immediately. Held actions persist until the next action.',
     parameters: {
       type: 'object',
       properties: {
@@ -104,7 +106,7 @@ export const petToolDecls = (language: Language = 'zh'): Array<Omit<ToolDef, 'ha
   {
     name: 'pet_see_self',
     tags: ['read', 'snapshot'],
-    description: 'See yourself as you are drawn on screen at the moment of the call. Returns one picture of the body alone, the figure in its dress, pose and expression on a plain grey backdrop, without bubbles or the desktop, and a line naming the figure and its dress. Fails while the pet window is hidden or not connected: nothing is drawn then.',
+    description: 'Capture the visible desktop pet on a grey background with no desktop or bubbles. Includes the figure and dress names. Requires a connected, visible pet window.',
     parameters: { type: 'object', properties: {}, required: [] },
   },
 ];

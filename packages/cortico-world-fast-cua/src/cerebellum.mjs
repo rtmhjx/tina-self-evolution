@@ -31,53 +31,26 @@ import {
   normalizeChatCompletionsUrl,
 } from './config.mjs';
 import { canReuseOcrFrame, locateFastTarget, parseFastTarget } from './fast_target.mjs';
+import { desktopReceipt } from './receipt.mjs';
 import { COORD_VERBS, DRAG_VERBS, PATH_VERBS, formatRilSummary, mapImageToScreen, parseRil } from './ril.mjs';
 
-export const SYSTEM_PROMPT = [
-  'You are a fast GUI action cerebellum. Output EXACTLY ONE RIL command and nothing else.',
-  'Allowed commands:',
-  '«click!x,y» «dblclick!x,y» «rightclick!x,y» «move!x,y» «drag!x1,y1,x2,y2» «path!x1,y1,x2,y2,...»',
-  '«type!"text"» «key!Return» «scroll!dy» «wait!ms»',
-  '«done!"reason"» «fail!"reason"»',
-  'Coordinates x,y are pixel positions in the provided WxH image frame (top-left is 0,0).',
-  'For «drag!x1,y1,x2,y2», press left mouse at (x1,y1), drag smoothly to (x2,y2), and release.',
-  'For «path!x1,y1,x2,y2,x3,y3,...» (2 to 40 points), press left mouse at (x1,y1), trace smoothly through all points in one continuous stroke, and release.',
-  'For «scroll!dy», dy is wheel notches in -10..10 (+down, -up; e.g. «scroll!3» or «scroll!-3», never pixels).',
-  'Verify the target center before clicking, avoid repeating failed coordinates, and output «done!"..."» immediately once the goal is completed.',
-  'If a pixel grid or previous-action marker (magenta=click/move, green->red=drag) is overlaid, read center coordinates from the ruler ticks and avoid missed points.',
-  'If told the frame did not change, immediately adjust coordinates, try another action, or output «fail!"reason"».',
-  'Do not explain or add markdown.',
-].join('\n');
-
-export function buildSystemPrompt({
-  gridOverlay = false,
-  markLastAction = false,
-  roiActive = false,
-  allowPath = false,
-} = {}) {
-  const verbs = allowPath
-    ? '«click!x,y» «dblclick!x,y» «rightclick!x,y» «move!x,y» «drag!x1,y1,x2,y2» «path!x1,y1,...» «type!"text"» «key!Return» «scroll!dy» «wait!ms» «done!"..."» «fail!"..."»'
-    : '«click!x,y» «dblclick!x,y» «type!"text"» «key!Return» «scroll!dy» «wait!ms» «done!"..."» «fail!"..."»';
+// All drivers accept the same RIL grammar. The Windows bridge currently
+// implements a path as a series of drags, which matters for drawing.
+export function buildSystemPrompt({ gridOverlay, markLastAction, roiActive, segmentedPath } = {}) {
   const lines = [
-    'GUI action cerebellum. Output ONLY one RIL command, e.g. «click!x,y».',
-    `Verbs: ${verbs}`,
-    'x,y are integer pixels in the given WxH frame (top-left is 0,0); scroll dy is notches -10..10 (+down,-up).',
+    'Return one RIL command per frame.',
+    '«click!x,y» «dblclick!x,y» «rightclick!x,y» «move!x,y» «drag!x1,y1,x2,y2» «path!x1,y1,...»',
+    '«type!"text"» «key!Return» «scroll!dy» «wait!ms» «done!"reason"» «fail!"reason"»',
+    'x,y are WxH frame pixels from top left (0,0). Scroll uses -100..100 wheel notches (+down, -up).',
+    segmentedPath ? 'A path uses separate drags between points.' : 'A path traces a stroke through two or more points.',
   ];
-  if (allowPath) {
-    lines.push('For «path!x1,y1,x2,y2,...» (2-40 pts), trace one continuous left-button stroke from first to last point.');
-  }
-  if (roiActive) {
-    lines.push('ROI zoom: x,y are local to this zoomed frame; never default to frame center.');
-  }
-  if (gridOverlay) {
-    lines.push('Grid: read top X and left Y ruler ticks and interpolate to target center; if just below a grid line, do not snap upward.');
-  }
-  if (markLastAction) {
-    lines.push('Prev marker: magenta=click/move, green->red=drag; adjust away from missed points.');
-  }
-  lines.push('No explanation or markdown.');
+  if (roiActive) lines.push('ROI zoom: coordinates are local to this frame.');
+  if (gridOverlay) lines.push('Grid: top X and left Y labels are frame pixels.');
+  if (markLastAction) lines.push('Previous marker: magenta=click/move, green->red=drag.');
   return lines.join('\n');
 }
+
+export const SYSTEM_PROMPT = buildSystemPrompt();
 
 const REPEAT_GUARD_VERBS = new Set(['click', 'dblclick', 'rightclick', 'drag', 'path']);
 const AUTO_ROI_CLICK_VERBS = new Set(['click', 'dblclick', 'rightclick']);
@@ -274,19 +247,19 @@ function formatRepeatWarning(action) {
   const label = COORD_VERBS.has(action.type)
     ? `${action.type}!(${action.x},${action.y})`
     : formatRilSummary(action);
-  return `WARNING: The previous action did not complete the goal. Do NOT repeat ${label}; choose a different coordinate/action or output «fail!"reason"».`;
+  return `Recent actions repeated near ${label}.`;
 }
 
 function formatOscillationWarning(osc) {
   if (!osc) return '';
-  return `WARNING: Possible A-B-A oscillation detected (${osc.a} <-> ${osc.b}). Do NOT return to ${osc.b}; change strategy or output «fail!"reason"».`;
+  return `Recent A-B-A sequence (${osc.a} <-> ${osc.b}).`;
 }
 
 function formatParseErrorHint(errorCode) {
   switch (errorCode) {
     case 'SCROLL_OUT_OF_BOUNDS':
     case 'INVALID_SCROLL':
-      return 'use «scroll!dy» with wheel notches -10..10 (+down/-up)';
+      return 'use «scroll!dy» with wheel notches -100..100 (+down/-up)';
     case 'COORD_OUT_OF_BOUNDS':
     case 'INVALID_COORDS':
       return 'use integer x,y (or x1,y1,x2,y2 for drag) within frame WxH';
@@ -331,13 +304,13 @@ export function buildUserText({
 }) {
   const lines = [
     `Goal: ${goal}`,
-    `Window: ${windowTitle || 'full-screen'} | Frame: ${frame.imageWidth}x${frame.imageHeight} | Step: ${step}/${maxSteps}`,
+    `Window: ${windowTitle || 'full-screen'} | Frame: ${frame.imageWidth}x${frame.imageHeight} | Step: ${step}${maxSteps ? `/${maxSteps}` : ''}`,
   ];
   if (roiActive) {
-    lines.push(`Zoomed ROI view: coordinates x,y are local to this zoomed ${frame.imageWidth}x${frame.imageHeight} frame (auto-mapped to screen); do not default to frame center.`);
+    lines.push(`Zoomed ROI view: coordinates x,y are local to this zoomed ${frame.imageWidth}x${frame.imageHeight} frame (auto-mapped to screen).`);
   }
   if (gridOverlay) {
-    lines.push(`Coordinate grid overlay is active (${gridStepPx}px spacing; pixel labels on top/left edges); if a target sits just below a grid line, do not snap y upward.`);
+    lines.push(`Coordinate grid overlay is active (${gridStepPx}px spacing; pixel labels on top/left edges).`);
   }
   if (markLastAction) {
     lines.push('Previous action marker is overlaid on the frame (magenta=click/move, green->red=drag).');
@@ -389,19 +362,8 @@ function addUsage(acc, usage) {
 export function buildQqStickerGoal(stickerHint, targetChat = '') {
   const hint = String(stickerHint || '').trim();
   const chat = String(targetChat || '').trim();
-  const parts = [];
-  if (chat) {
-    parts.push(`先确认当前聊天对象是「${chat}」，如不是则在左侧会话列表点击「${chat}」。`);
-  }
-  parts.push(
-    `在 Linux QQ 聊天窗口发送一张匹配「${hint}」的表情包：` +
-    '1) 点击输入框上方的表情图标打开表情面板；' +
-    '2) 切换到收藏/常用表情包页签；' +
-    `3) 点击最匹配「${hint}」的表情包发送；` +
-    '4) 确认表情包已出现在聊天消息区后输出 «done!"sent"»。' +
-    '不要发送纯文字替代表情包；若找不到匹配表情包则输出 «fail!"sticker_not_found"»。',
-  );
-  return parts.join('');
+  const recipient = chat ? `the QQ chat titled ${JSON.stringify(chat)}` : 'the open QQ chat';
+  return `Send one sticker matching ${JSON.stringify(hint)} to ${recipient}. Verify the recipient before sending. Report fail if no sticker matches.`;
 }
 
 export async function probeTargetWindow(
@@ -409,13 +371,15 @@ export async function probeTargetWindow(
   windowTitle,
   {
     display = DEFAULT_DISPLAY,
+    signal,
     minWindowWidth = DEFAULT_MIN_WINDOW_WIDTH,
     minWindowHeight = DEFAULT_MIN_WINDOW_HEIGHT,
   } = {},
 ) {
+  signal?.throwIfAborted();
   if (typeof driver?.probeWindowState === 'function') {
     const state = await driver.probeWindowState(windowTitle, {
-      display,
+      display, signal,
       minWidth: minWindowWidth,
       minHeight: minWindowHeight,
     });
@@ -450,7 +414,7 @@ export async function probeTargetWindow(
 
   // Smooth fallback for custom stub drivers that only implement findWindowGeometry.
   const windowGeom = await driver.findWindowGeometry(windowTitle, {
-    display,
+    display, signal,
     minWidth: minWindowWidth,
     minHeight: minWindowHeight,
   });
@@ -491,17 +455,34 @@ async function executeStep(driver, record, display, signal) {
   const start = Date.now();
   let res;
   try {
+    signal?.throwIfAborted();
+    const input = !record.dryRun && record.screenAction.type !== 'wait';
+    if (input) record.dispatchUnknown = true;
     res = await driver.executeAction(record.screenAction, { display, dryRun: record.dryRun, signal });
-    record.executed = Boolean(res?.executed);
+    if (typeof res?.executed === 'boolean') delete record.dispatchUnknown;
+    record.executed = res?.executed === true;
+    if (res?.ok === false || (input && !record.executed) || (record.dryRun && record.executed)) {
+      throw new Error(res?.error || 'Driver did not acknowledge the expected action mode');
+    }
     if (res?.plannedArgs || res?.args) record.plannedArgs = res.plannedArgs || res.args;
     if (res?.method) record.method = res.method;
-    return res;
+  } catch (err) {
+    if (err?.dispatched === true) record.executed = true;
+    if (err?.status === 401 || err?.status === 403) {
+      delete record.dispatchUnknown;
+      record.permissionDenied = true;
+    }
+    throw err;
   } finally {
     record.actMs = Number.isFinite(res?.actMs) ? res.actMs : Date.now() - start;
   }
 }
 
 export async function runCerebellumLoop(params = {}) {
+  return desktopReceipt(await runLoop(params), 'action');
+}
+
+async function runLoop(params) {
   const tStart = Date.now();
   const { driver, fastTarget, display = DEFAULT_DISPLAY, windowTitle = 'QQ', signal } = params;
   const goalText = String(params.goal || '').trim();
@@ -512,8 +493,9 @@ export async function runCerebellumLoop(params = {}) {
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
   };
   const invalid = (reason, error) => ({ ok: false, reason, error, ...base, totalMs: Date.now() - tStart });
+  if (signal?.aborted) return invalid('aborted', 'Action cancelled');
   if (!goalText) return invalid('invalid_goal', 'goal is required');
-  if (!driver) return invalid('missing_driver', 'X11 driver is required');
+  if (!driver) return invalid('missing_driver', 'Desktop driver is required');
 
   const loop = { ...base, tStart, goalText, display, windowTitle };
   if (fastTarget === undefined) return runVisionLoop(params, loop);
@@ -524,7 +506,6 @@ export async function runCerebellumLoop(params = {}) {
   } catch (err) {
     return invalid('invalid_fast_target', err.message);
   }
-  if (signal?.aborted) return invalid('aborted', 'Action cancelled');
   if (target.fullScreen) loop.windowTitle = '';
   let pendingReusableFrame = null;
   const route = await locateFastTarget(driver, target, {
@@ -558,10 +539,7 @@ export async function runCerebellumLoop(params = {}) {
   record.screenAction = record.action;
   base.steps.push(record);
   try {
-    const res = await executeStep(driver, record, display, signal);
-    if (res?.ok === false || (!base.dryRun && !record.executed)) {
-      throw new Error(res?.error || 'Driver did not execute the action');
-    }
+    await executeStep(driver, record, display, signal);
   } catch (err) {
     record.error = redactSecrets(err?.message || String(err), params.apiKey);
     return finish({ ok: false, reason: signal?.aborted ? 'aborted' : 'action_failed', error: record.error });
@@ -600,14 +578,13 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     autoRoiWidth = DEFAULT_AUTO_ROI_WIDTH,
     autoRoiHeight = DEFAULT_AUTO_ROI_HEIGHT,
     autoRoiRepeatDistancePx = DEFAULT_AUTO_ROI_REPEAT_DISTANCE_PX,
-    compactPrompt = false,
-    allowPath = false,
+    segmentedPath = false,
     asyncDebugFrames = DEFAULT_ASYNC_DEBUG_FRAMES,
     clampScroll = DEFAULT_CLAMP_SCROLL,
     debugDir = '',
-    repeatClickLimit = DEFAULT_REPEAT_CLICK_LIMIT,
+    repeatClickLimit = 0,
     repeatCoordTolerancePx = DEFAULT_REPEAT_COORD_TOLERANCE_PX,
-    oscillationWindow = DEFAULT_OSCILLATION_WINDOW,
+    oscillationWindow = 0,
     fetchImpl = globalThis.fetch,
     signal,
   } = params;
@@ -631,7 +608,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
   const debugRunId = shouldSaveDebug
     ? `${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`
     : '';
-  const pendingDebugSaves = [];
+  const pendingDebugSaves = new Set();
   let debugFramesDir = null;
   let debugFramesSaved = 0;
 
@@ -676,7 +653,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     let probe;
     try {
       probe = await probeTargetWindow(driver, windowTitle, {
-        display,
+        display, signal,
         minWindowWidth,
         minWindowHeight,
       });
@@ -761,16 +738,18 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
           usage,
         };
       }
+      let activationDispatched = null;
       try {
         const actRes = await driver.activateWindow(hiddenWindowGeom.id, {
           display,
           dryRun: false,
           signal,
         });
+        activationDispatched = actRes?.executed ?? (actRes?.ok ? true : null);
         if (actRes && actRes.ok === false) {
           return {
             ok: false,
-            reason: 'window_activate_failed',
+            reason: 'window_activate_failed', activationDispatched,
             windowState: 'hidden_minimized',
             windowTitle,
             display,
@@ -784,14 +763,14 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
           };
         }
         const reProbe = await probeTargetWindow(driver, windowTitle, {
-          display,
+          display, signal,
           minWindowWidth,
           minWindowHeight,
         });
         if (!reProbe.windowGeom) {
           return {
             ok: false,
-            reason: 'window_activate_failed',
+            reason: 'window_activate_failed', activationDispatched,
             windowState: reProbe.windowState,
             windowTitle,
             display,
@@ -814,7 +793,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       } catch (err) {
         return {
           ok: false,
-          reason: signal?.aborted ? 'aborted' : 'window_activate_failed',
+          reason: signal?.aborted ? 'aborted' : 'window_activate_failed', activationDispatched,
           windowState: 'hidden_minimized',
           windowTitle,
           display,
@@ -851,8 +830,14 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     return out;
   };
 
+  // Retain bounded diagnostics even in open-ended runs. Acknowledgements
+  // from earlier steps survive eviction and the smaller wire representation.
+  const historySize = 128;
+  let stepCount = 0;
+  let earlierInput = false;
   const finalize = async (payload) => {
-    if (pendingDebugSaves.length > 0) {
+    if (stepCount > steps.length) Object.assign(payload, { truncated: true, earlierInput });
+    if (pendingDebugSaves.size > 0) {
       await Promise.allSettled(pendingDebugSaves);
     }
     return withActivation({ ...payload, totalMs: Date.now() - tStart });
@@ -869,7 +854,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
   let pendingAutoRoi = null;
   let pendingReusableFrame = initialReusableFrame;
 
-  for (let step = 1; step <= maxSteps; step++) {
+  for (let step = 1; maxSteps === 0 || step <= maxSteps; step++) {
     if (signal?.aborted) {
       return finalize({
         ok: false,
@@ -878,7 +863,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -888,6 +873,11 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     const stepRecord = createStepRecord(step, dryRun);
     const finishStep = () => {
       stepRecord.stepTotalMs = Date.now() - tStep;
+      stepCount++;
+      if (steps.length === historySize) {
+        const first = steps.shift();
+        earlierInput ||= first.executed && first.action?.type !== 'wait';
+      }
       steps.push(stepRecord);
     };
 
@@ -902,7 +892,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     const tCap = Date.now();
     try {
       const captureOpts = {
-        display,
+        display, signal,
         windowGeom,
         maxWidth: maxFrameWidth,
         jpegQuality,
@@ -1003,7 +993,9 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
         });
         if (zoomRect) {
           try {
+            signal?.throwIfAborted();
             const zoomedFrame = await driver.captureFrame({
+              signal,
               display,
               windowGeom,
               maxWidth: maxFrameWidth,
@@ -1044,13 +1036,13 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       finishStep();
       return finalize({
         ok: false,
-        reason: 'capture_failed',
+        reason: signal?.aborted ? 'aborted' : 'capture_failed',
         error: stepRecord.error,
         windowTitle,
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -1068,7 +1060,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       hashForUnchangedCheck &&
       hashForUnchangedCheck === lastExecutedFrameHash
     )
-      ? 'NOTE: Frame did not change after the last action; adjust coordinates, try another action, or output «done!»/«fail!».'
+      ? 'NOTE: Frame did not change after the last action.'
       : '';
     const pendingOsc = detectOscillationWarning(recentSigs);
     const oscillationWarning = pendingOsc ? formatOscillationWarning(pendingOsc) : '';
@@ -1087,14 +1079,10 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       markLastAction: effectiveMarkLastAction,
       roiActive: effectiveRoiActive,
     });
-    const activeSystemPrompt = compactPrompt
-      ? buildSystemPrompt({
-          gridOverlay: effectiveGridOverlay,
-          markLastAction: effectiveMarkLastAction,
-          roiActive: effectiveRoiActive,
-          allowPath: Boolean(allowPath),
-        })
-      : SYSTEM_PROMPT;
+    const activeSystemPrompt = buildSystemPrompt({
+      gridOverlay: effectiveGridOverlay, markLastAction: effectiveMarkLastAction,
+      roiActive: effectiveRoiActive, segmentedPath,
+    });
     const reqBody = {
       model,
       max_tokens: maxTokens,
@@ -1122,6 +1110,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     const tVlm = Date.now();
     let payload;
     try {
+      signal?.throwIfAborted();
       if (route) route.vlmCalls += 1;
       const resp = await fetchImpl(endpoint, {
         method: 'POST',
@@ -1148,12 +1137,13 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
           display,
           dryRun: Boolean(dryRun),
           maxSteps,
-          stepCount: steps.length,
+          stepCount,
           steps,
           usage,
         });
       }
       payload = await resp.json();
+      controller.signal.throwIfAborted();
       addUsage(usage, payload?.usage);
     } catch (err) {
       stepRecord.vlmMs = Date.now() - tVlm;
@@ -1168,7 +1158,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -1309,16 +1299,19 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       };
 
       if (useAsyncDebugFrames) {
-        pendingDebugSaves.push(startSaveDebugFrame());
+        const pending = startSaveDebugFrame();
+        pendingDebugSaves.add(pending);
+        void pending.finally(() => pendingDebugSaves.delete(pending));
       } else {
         await startSaveDebugFrame();
       }
     }
 
-    // 5. Circuit breaker: consecutive same/near click tolerance (independent of frameHash) + A-B-A-B oscillation
+    // Repetition can be intentional. Only an explicit caller threshold
+    // stops the loop. Ordinary calls retain the observations as feedback.
     const currEntry = { action, screenAction };
     const isTerminal = screenAction.type === 'done' || screenAction.type === 'fail';
-    if (REPEAT_GUARD_VERBS.has(screenAction.type)) {
+    if (repeatClickLimit > 0 && REPEAT_GUARD_VERBS.has(screenAction.type)) {
       const frameHash = String(frame.sha256 || '');
       if (repeatAnchor && actionsMatchWithinTolerance(repeatAnchor, currEntry, safeRepeatTolerancePx)) {
         repeatClickCount += 1;
@@ -1348,7 +1341,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
           display,
           dryRun: Boolean(dryRun),
           maxSteps,
-          stepCount: steps.length,
+          stepCount,
           steps,
           usage,
         });
@@ -1364,7 +1357,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       recentSigs.push(normSig);
       if (recentSigs.length > safeOscWindow) recentSigs.shift();
       const osc = detectOscillation(recentSigs);
-      if (osc) {
+      if (oscillationWindow > 0 && osc) {
         stepRecord.tripped = 'stuck_oscillation';
         finishStep();
         return finalize({
@@ -1375,7 +1368,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
           display,
           dryRun: Boolean(dryRun),
           maxSteps,
-          stepCount: steps.length,
+          stepCount,
           steps,
           usage,
         });
@@ -1393,7 +1386,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -1409,7 +1402,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -1423,13 +1416,13 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
       finishStep();
       return finalize({
         ok: false,
-        reason: 'action_failed',
+        reason: signal?.aborted ? 'aborted' : 'action_failed',
         error: stepRecord.error,
         windowTitle,
         display,
         dryRun: Boolean(dryRun),
         maxSteps,
-        stepCount: steps.length,
+        stepCount,
         steps,
         usage,
       });
@@ -1492,7 +1485,7 @@ async function runVisionLoop(params, loop, route = null, initialReusableFrame = 
     display,
     dryRun: Boolean(dryRun),
     maxSteps,
-    stepCount: steps.length,
+    stepCount,
     steps,
     usage,
   });

@@ -85,7 +85,7 @@ function buildSyntheticDiagnosticsFixture(filePath) {
     kind: 'cortico-diagnostics',
     version: 1,
     exportedAt: iso(250),
-    run: { id: 'syn-step4-run-01' },
+    run: { id: 'syn-step4-run-01', taskId: 'task-s4' },
     status: { context: { maxTokens: 128_000 } },
     endpoint: { kind: 'openai-responses-compat', spec: { model: 'deepseek-flash' } },
     toolSchemas: [
@@ -115,6 +115,7 @@ function buildUngatedBaselineCatalog(filePath) {
       .map((r) => {
         const clone = structuredClone(r);
         delete clone.cooldownRounds;
+        clone.L3 = clone.L2 = 'A custom routine instruction. '.repeat(4);
         if (clone.triggers) delete clone.triggers.signalGate;
         return clone;
       }),
@@ -148,11 +149,12 @@ test('proposeImprovements produces deterministic structured proposals with evide
   assert.deepEqual(repA.telemetry, repB.telemetry);
   assert.deepEqual(repA.proposals, repB.proposals);
   assert.deepEqual(repA.immutableGuardrails, repB.immutableGuardrails);
-  assert.ok(repA.proposalCount >= 4);
+  assert.ok(repA.proposalCount >= 3);
 
   const categories = new Set(repA.proposals.map((p) => p.category));
   assert.ok(categories.has('noisy_reflex_tightening'), 'expected noisy_reflex_tightening proposal');
-  assert.ok(categories.has('shell_gravity_and_surface_overlap'), 'expected shell_gravity_and_surface_overlap proposal');
+  assert.equal(categories.has('shell_gravity_and_surface_overlap'), false);
+  assert.ok(repA.proposals.every(p => p.guardrails.autoApplyAllowed === false));
   assert.ok(categories.has('failure_root_cause_and_kit'), 'expected failure_root_cause_and_kit proposal');
 
   for (const p of repA.proposals) {
@@ -187,11 +189,11 @@ test('compareCatalogs performs counterfactual replay diff and verifies pre-regis
   assert.equal(cmp.baselinePolicy, 'legacy-v0.1-uncooled');
   assert.ok(cmp.diff.estTokens.reductionPct >= 50, `expected >= 50% token drop, got ${cmp.diff.estTokens.reductionPct}%`);
   assert.equal(cmp.acceptance.salvageRecallPreserved, true);
-  assert.equal(cmp.acceptance.shellGravityGatePass, true);
+  assert.equal(cmp.acceptance.shellGravityGatePass, null);
   assert.equal(cmp.acceptance.latencySlaPass, true);
   assert.equal(cmp.acceptance.overallPass, true);
   assert.ok(cmp.diff.shellGravity.shellGravityCalls >= 6);
-  assert.ok(cmp.diff.shellGravity.nudgeCandidate >= 1);
+  assert.equal(cmp.diff.shellGravity.nudgeCandidate, 0);
 
   const term = formatCompareTerminal(cmp);
   assert.match(term, /反事实回放对比/);

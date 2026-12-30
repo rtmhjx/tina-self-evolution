@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.0.0 · Step 4
+
+Use the Swarm CLI to create isolated streams and track peer work. Keep your current configuration and data directory when testing an upgrade.
+
+
+## Unreleased
+
+- New flagship and worker templates leave reminders, round limits and hop budgets unset. Existing explicit settings survive initialization, planning and restart.
+- Per-node reasoning options and Self-Evo hint settings propagate into deployment templates. The board distinguishes current settings from file edits and reports heterogeneous workers.
+- Added task continuation, revision and cancellation to the CLI and mock. Waiting checks the latest acknowledged report sequence. A host can expose a separate result and acceptance lookup.
+- Local service children now inherit a minimal environment by default.
+
 ## 0.2.1
 
 - Added optional read-only probing for companion package `cortico-world-device-hands` in `cortico-swarm doctor` (checking `CORTICO_DEVICE_HANDS_DIR` and `node_modules` fallback without failing 6-package standalone deployments when absent).

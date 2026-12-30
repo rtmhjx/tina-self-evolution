@@ -201,7 +201,7 @@ test('cerebellum dryRun records planned actions with zero real clicks', async ()
   }
 });
 
-test('cerebellum enforces maxSteps limit and hard cap of 12', async () => {
+test('cerebellum respects explicit step budgets above and below 12', async () => {
   let stepNum = 0;
   const server = await startMockServer(({ res }) => {
     stepNum++;
@@ -226,17 +226,17 @@ test('cerebellum enforces maxSteps limit and hard cap of 12', async () => {
     assert.equal(shortRes.stepCount, 2);
 
     stepNum = 0;
-    const hardCapRes = await runCerebellumLoop({
-      goal: 'hard cap test',
+    const longRes = await runCerebellumLoop({
+      goal: 'longer budget',
       baseUrl: server.url,
       apiKey: makeFakeSecret('cap2'),
       driver: makeStubDriver(),
-      maxSteps: 99,
+      maxSteps: 18,
     });
-    assert.equal(hardCapRes.ok, false);
-    assert.equal(hardCapRes.reason, 'max_steps_exceeded');
-    assert.equal(hardCapRes.maxSteps, 12);
-    assert.equal(hardCapRes.stepCount, 12);
+    assert.equal(longRes.ok, false);
+    assert.equal(longRes.reason, 'max_steps_exceeded');
+    assert.equal(longRes.maxSteps, 18);
+    assert.equal(longRes.stepCount, 18);
   } finally {
     await server.close();
   }
@@ -254,6 +254,7 @@ test('cerebellum trips stuck_repeat_action after 3 identical clicks on unchanged
   try {
     const driver = makeStubDriver({ hashes: ['same-frame-sha'] });
     const res = await runCerebellumLoop({
+      repeatClickLimit: 3,
       goal: 'stuck test',
       baseUrl: server.url,
       apiKey: makeFakeSecret('stuck'),
@@ -1122,6 +1123,7 @@ test('cerebellum trips stuck_repeat_action on 3 identical clicks even when frame
     },
   };
   const res = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'send sticker on animated frame',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('dynrepeat'),
@@ -1143,6 +1145,7 @@ test('cerebellum trips stuck_repeat_action on 3 identical clicks even when frame
   const sameMock = makeMockFetch(['click!120,140', 'click!120,140', 'click!120,140']);
   const sameDriver = makeStubDriver({ hashes: ['static-sha'] });
   const sameRes = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'repeat on static frame',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('statrepeat'),
@@ -1160,6 +1163,7 @@ test('cerebellum trips stuck_repeat_action on 3 jittered clicks within 12px tole
   const { fetchImpl } = makeMockFetch(['click!120,140', 'click!126,144', 'click!118,148', 'click!120,140']);
   const driver = makeStubDriver({ hashes: ['f1', 'f2', 'f3', 'f4'] });
   const res = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'jitter repeat test',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('jitter'),
@@ -1179,6 +1183,7 @@ test('cerebellum trips stuck_repeat_action on 3 jittered clicks within 12px tole
   const driftMock = makeMockFetch(['click!100,100', 'click!110,100', 'click!120,100', '«done!"ok"»']);
   const driftDriver = makeStubDriver({ hashes: ['d1', 'd2', 'd3', 'd4'] });
   const driftRes = await runCerebellumLoop({
+    repeatClickLimit: 3,
     goal: 'drift test',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('drift'),
@@ -1238,6 +1243,7 @@ test('cerebellum trips stuck_oscillation on A-B-A-B pattern at step 4 and inside
   ]);
   const driver = make960Driver();
   const res = await runCerebellumLoop({
+    oscillationWindow: 6,
     goal: 'send qq sticker',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('osc4'),
@@ -1263,6 +1269,7 @@ test('cerebellum trips stuck_oscillation on A-B-A-B pattern at step 4 and inside
   ]);
   const delayedDriver = make960Driver();
   const delayedRes = await runCerebellumLoop({
+    oscillationWindow: 6,
     goal: 'delayed oscillation',
     baseUrl: 'http://127.0.0.1:9999/v1/chat/completions',
     apiKey: makeFakeSecret('osc6'),
@@ -1277,7 +1284,7 @@ test('cerebellum trips stuck_oscillation on A-B-A-B pattern at step 4 and inside
   assert.equal(delayedDriver.executed.length, 5);
 });
 
-test('cerebellum injects Do NOT repeat warning after consecutive near/same clicks and retains 4 recent actions', async () => {
+test('cerebellum reports repetition after consecutive near/same clicks and retains 4 recent actions', async () => {
   const { fetchImpl, requests } = makeMockFetch([
     'click!100,100',
     'click!104,102',
@@ -1303,13 +1310,13 @@ test('cerebellum injects Do NOT repeat warning after consecutive near/same click
   const sysPrompt = requests[0].body.messages[0].content;
   assert.match(sysPrompt, /WxH/);
   assert.match(sysPrompt, /0,0/);
-  assert.match(sysPrompt, /«done!"\.\.\."»/);
+  assert.match(sysPrompt, /«done!"reason"»/);
 
   const userTexts = requests.map(r => r.body.messages[1].content[0].text);
   assert.equal(userTexts[0].includes('Recent actions:'), false);
-  assert.equal(userTexts[1].includes('Do NOT repeat'), false);
-  assert.match(userTexts[2], /Recent actions:[\s\S]*WARNING:[\s\S]*Do NOT repeat click!\(104,102\)/);
-  assert.equal(userTexts[3].includes('Do NOT repeat'), false);
+  assert.equal(userTexts[1].includes('Recent actions repeated near'), false);
+  assert.match(userTexts[2], /Recent actions:[\s\S]*Recent actions repeated near click!\(104,102\)/);
+  assert.equal(userTexts[3].includes('Recent actions repeated near'), false);
 
   // Step 5 should retain all 4 prior actions in Recent actions
   assert.match(userTexts[4], /- step1:/);
@@ -1381,7 +1388,7 @@ test('cerebellum normalizes scroll!360 with clampScroll default, specifies notch
   // Prompt explicitly documents wheel notch units and range
   const sysPrompt = requests[0].body.messages[0].content;
   assert.match(sysPrompt, /«scroll!dy»/);
-  assert.match(sysPrompt, /-10\.\.10/);
+  assert.match(sysPrompt, /-100\.\.100/);
   assert.match(sysPrompt, /\+down/);
   assert.match(sysPrompt, /-up/);
 
@@ -1393,8 +1400,8 @@ test('cerebellum normalizes scroll!360 with clampScroll default, specifies notch
 
   // Step 2 unrecoverable scroll error feeds concise hint into step 3 prompt
   assert.equal(res.steps[1].parseError, 'SCROLL_OUT_OF_BOUNDS');
-  assert.match(res.steps[1].parseHint, /-10\.\.10/);
-  assert.match(requests[2].body.messages[1].content[0].text, /step2: invalid\(SCROLL_OUT_OF_BOUNDS\) - .*?-10\.\.10/);
+  assert.match(res.steps[1].parseHint, /-100\.\.100/);
+  assert.match(requests[2].body.messages[1].content[0].text, /step2: invalid\(SCROLL_OUT_OF_BOUNDS\) - .*?-100\.\.100/);
 
   // Step 3 unknown verb feeds concise hint into step 4 prompt
   assert.equal(res.steps[2].parseError, 'UNKNOWN_VERB');
@@ -1424,7 +1431,7 @@ test('cerebellum normalizes scroll!360 with clampScroll default, specifies notch
   });
   assert.equal(strictRes.ok, true);
   assert.equal(strictRes.steps[0].parseError, 'SCROLL_OUT_OF_BOUNDS');
-  assert.match(strictMock.requests[1].body.messages[1].content[0].text, /invalid\(SCROLL_OUT_OF_BOUNDS\) - .*?-10\.\.10/);
+  assert.match(strictMock.requests[1].body.messages[1].content[0].text, /invalid\(SCROLL_OUT_OF_BOUNDS\) - .*?-100\.\.100/);
   assert.deepEqual(strictDriver.executed, [{ type: 'scroll', dy: 3 }]);
 });
 

@@ -12,9 +12,9 @@ export const DEFAULT_WINDOW_TITLE = 'QQ';
 export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1/chat/completions';
 export const DEFAULT_MODEL = 'deepseek-chat';
 export const DEFAULT_API_KEY_ENV = 'FAST_CUA_API_KEY';
-export const DEFAULT_MAX_STEPS = 6;
-export const DEFAULT_QQ_STICKER_MAX_STEPS = 8;
-export const HARD_MAX_STEPS = 12;
+// A positive user budget terminates the loop. Zero leaves the decision to the model or host.
+export const DEFAULT_MAX_STEPS = 0;
+export const DEFAULT_QQ_STICKER_MAX_STEPS = 0;
 export const DEFAULT_STEP_TIMEOUT_MS = 12000;
 export const DEFAULT_MAX_TOKENS = 48;
 export const DEFAULT_MAX_FRAME_WIDTH = 1024;
@@ -215,9 +215,9 @@ export function normalizeChatCompletionsUrl(rawUrl) {
 }
 
 export function clampMaxSteps(value, fallback = DEFAULT_MAX_STEPS) {
+  if (value === undefined || value === null || value === '') return fallback;
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) return Math.min(HARD_MAX_STEPS, Math.max(1, Math.round(fallback)));
-  return Math.min(HARD_MAX_STEPS, Math.max(1, Math.round(n)));
+  return Number.isSafeInteger(n) && n >= 0 ? n : fallback;
 }
 
 export function validateDisplay(display) {
@@ -320,6 +320,7 @@ export function validateDebugDir(debugDir) {
 
 export function resolveSettings(ctx = {}) {
   const raw = { ...defaults(), ...(ctx?.cfg ?? {}) };
+  if (typeof raw.dryRunDefault !== 'boolean') throw new Error('INVALID_DRY_RUN_DEFAULT: expected boolean');
   const driver = validateDriver(raw.driver);
   const winBridgeUrl = normalizeWinBridgeUrl(raw.winBridgeUrl);
   const winBridgeToken = typeof raw.winBridgeToken === 'string' ? raw.winBridgeToken.trim() : '';

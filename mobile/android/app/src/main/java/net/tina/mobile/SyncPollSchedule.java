@@ -73,4 +73,26 @@ final class SyncPollSchedule {
             long idleMs) {
         return !screenInteractive && bluetoothAudioActive && Math.max(0L, idleMs) < SCREEN_OFF_WAKE_LOCK_MAX_IDLE_MS;
     }
+
+    /** UI changes need a fresh snapshot even if an older poll is already on
+     * the wire. Periodic ticks may join the current poll without a retry. */
+    static final class NativeDispatch {
+        private boolean running;
+        private boolean changed;
+
+        synchronized boolean begin(boolean urgent) {
+            if (!running) {
+                running = true;
+                return true;
+            }
+            changed |= urgent;
+            return false;
+        }
+
+        synchronized boolean finish(boolean active) {
+            running = active && changed;
+            changed = false;
+            return running;
+        }
+    }
 }

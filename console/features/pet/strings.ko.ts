@@ -1,11 +1,11 @@
+import { productLabel } from '../../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
   launchAtLoginLabel: "자동 시작",
-  launchAtLogin: "로그인할 때 Tina Self Evolution 시작",
+  launchAtLogin: `로그인할 때 ${productLabel} 시작`,
   autoUpdateLabel: "자동 업데이트",
   autoUpdate: "업데이트 자동 다운로드 및 설치",
-  autoUpdateHint: "업데이트를 자동으로 다운로드하고 앱 종료 시 설치합니다. 끄면 확인과 다운로드가 즉시 중지되며, 이미 다운로드한 업데이트도 자동 설치되지 않습니다.",
   nav: '습관',
   language: '언어',
   languageHint: '인터페이스와 Coo가 이 언어를 사용합니다.',
@@ -117,8 +117,7 @@ export const S: Partial<typeof en> = {
   popupCancel: '취소',
   actions: { chat: '입력', voice: '음성 입력', roam: '걷기', theme: '야간 모드', sound: '효과음', through: '클릭 통과', size: '크기', fade: "투명도", dress: '꾸미기', cua: "컴퓨터 사용", hide: '펫 숨기기', worlds: '내 World' },
   saveFailed: (why: string) => `저장하지 못했습니다: ${why}`,
-  stats: '익명 사용 통계',
-  statsHint: '사용 횟수, 사용 시간, 설정을 보내며 대화, Key, 파일은 보내지 않습니다. (Coopanion · survey.palailab.org)',
+  stats: "일일 사용량 전송",
   statsDoc: '보내는 항목 전체',
   groupGeneral: '일반',
   groupBehavior: '행동과 상호작용',

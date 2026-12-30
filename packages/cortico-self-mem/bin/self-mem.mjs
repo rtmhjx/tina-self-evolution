@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,12 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { SelfMem } from '../src/core.mjs';
 import { createSelfMemHttpServer } from '../src/http-server.mjs';
 import { parseHttpParams } from '../src/api-schema.mjs';
+import { parseFlags, serveHttp, storeOptions, value } from '../src/cli-options.mjs';
+import { startMcpStdioServer } from '../src/mcp-server.mjs';
+import { createSelfMemToolkitV2 } from '../src/tools.mjs';
 
 const PACKAGE_META = (() => {
   try {
     return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   } catch {
-    return { name: 'cortico-self-mem', version: '3.5.2-tina.0' };
+    return { name: 'cortico-self-mem', version: '4.0.0' };
   }
 })();
 
@@ -36,7 +39,16 @@ Commands:
             Sweep unpromoted source turns not yet cited in notes or SELF.md.
   timeline  [--dir <path>] [--notebook all|daily|ops|watchlist] [--limit 20] [--json]
             Read unified chronological timeline across sources and notes.
+  note      [--dir <path>] [--id <note-id>] [--title <text>] (--stdin | --content <text>)
+            [--refs <comma-separated-refs>] [--append] [--agent <id>]
+            Write a local note and print the Git receipt. Use --stdin for private text.
+  read      [--dir <path>] --ref <ref> [--rev <Git-revision>] [--offset <n>]
+            Read a local reference or a page from an earlier revision.
+  mcp       [--dir <path> | --remote-url <url>] [--agent <id>] [--tool-surface v1|v2]
+            [--no-self-patch] [--allow-cross-ledger-write | --no-cross-ledger-write]
+            Start the stdio service. v2 allows other windows' ledgers to be read by default.
   serve         [--dir <path>] [--host 127.0.0.1] [--port 4310] [--token <secret>]
+                [--no-self-patch] [--disable-rollback]
                 Start the loopback HTTP server for declarative memory operations.
   compact-index [--dir <path>] [--shared-sources] [--no-vacuum]
                 Prune legacy FTS/wide turns and optionally vacuum the recall SQLite index.
@@ -46,74 +58,10 @@ Commands:
 `);
 }
 
-const BOOLEAN_FLAGS = new Set([
-  'json',
-  'shared-sources',
-  'no-vacuum',
-  'allow-insecure-remote',
-  'disable-rollback',
-  'include-automation',
-  'help',
-]);
-
-function parseFlags(argv) {
-  const positionals = [];
-  const flags = new Map();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('-')) {
-      positionals.push(arg);
-      continue;
-    }
-    if (arg === '-h') {
-      flags.set('h', true);
-      continue;
-    }
-    if (!arg.startsWith('--')) {
-      positionals.push(arg);
-      continue;
-    }
-    const eqIdx = arg.indexOf('=');
-    if (eqIdx > 2) {
-      flags.set(arg.slice(2, eqIdx), arg.slice(eqIdx + 1));
-      continue;
-    }
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith('-')) {
-      flags.set(key, next);
-      i++;
-    } else {
-      flags.set(key, true);
-    }
-  }
-  return { positionals, flags };
-}
-
-function defaultDataDir(flags) {
-  const raw = flags.get('dir')
-    || process.env.SELF_MEM_DIR
-    || process.env.CORTICO_SELF_MEM_DIR
-    || join(homedir(), '.cortico-self-mem');
-  return resolve(String(raw));
-}
-
 function openStoreFromFlags(flags, extraOpts = {}) {
-  const authorityDir = flags.get('authority-dir') || process.env.SELF_MEM_AUTHORITY_DIR || process.env.CORTICO_SELF_MEM_AUTHORITY_DIR || '';
-  const deviceDir = flags.get('device-dir') || process.env.SELF_MEM_DEVICE_DIR || process.env.CORTICO_SELF_MEM_DEVICE_DIR || '';
-  const canvasFilename = typeof flags.get('canvas') === 'string' ? flags.get('canvas') : undefined;
-  const agentId = typeof flags.get('agent') === 'string' ? flags.get('agent') : 'default-agent';
-  const ledgerMode = typeof flags.get('ledger-mode') === 'string' ? flags.get('ledger-mode') : undefined;
-  const sharedSourcesDb = flags.has('shared-sources') ? true : undefined;
-
   return new SelfMem({
-    ...(authorityDir && deviceDir
-      ? { authorityDir: resolve(String(authorityDir)), deviceDir: resolve(String(deviceDir)) }
-      : { dataDir: defaultDataDir(flags) }),
-    ...(canvasFilename ? { canvasFilename } : {}),
-    ...(ledgerMode ? { ledgerMode } : {}),
-    ...(sharedSourcesDb !== undefined ? { sharedSourcesDb } : {}),
-    defaultBotId: agentId,
+    ...storeOptions(flags),
+    defaultBotId: value(flags, 'agent', 'default-agent'),
     ...extraOpts,
   });
 }
@@ -426,33 +374,26 @@ async function runTimeline(flags) {
   }
 }
 
-async function runServe(flags) {
-  const dataDir = defaultDataDir(flags);
-  const authorityDir = typeof flags.get('authority-dir') === 'string' ? flags.get('authority-dir') : (process.env.SELF_MEM_AUTHORITY_DIR || '');
-  const deviceDir = typeof flags.get('device-dir') === 'string' ? flags.get('device-dir') : (process.env.SELF_MEM_DEVICE_DIR || '');
-  const host = typeof flags.get('host') === 'string' ? flags.get('host') : (process.env.SELF_MEM_HOST || '127.0.0.1');
-  const port = Number(flags.get('port') ?? process.env.SELF_MEM_PORT ?? 4310);
-  const token = typeof flags.get('token') === 'string' ? flags.get('token') : (process.env.SELF_MEM_TOKEN || '');
-  const canvasFilename = typeof flags.get('canvas') === 'string' ? flags.get('canvas') : undefined;
-  const ledgerMode = typeof flags.get('ledger-mode') === 'string' ? flags.get('ledger-mode') : undefined;
-
-  const srv = createSelfMemHttpServer({
-    ...(authorityDir && deviceDir ? { authorityDir: resolve(authorityDir), deviceDir: resolve(deviceDir) } : { dataDir }),
-    ...(canvasFilename ? { canvasFilename } : {}),
-    ...(ledgerMode ? { ledgerMode } : {}),
-    token,
-    allowInsecureRemote: flags.has('allow-insecure-remote'),
-    sharedSourcesDb: flags.has('shared-sources'),
-  });
-  const info = await srv.listen(port, host);
-  console.log(`[cortico-self-mem] HTTP server listening on ${info.url}`);
-  const shutdown = async () => {
-    await srv.close();
-    process.exit(0);
+async function runArchive(cmd, flags) {
+  const read = cmd === 'read';
+  const ref = value(flags, 'ref');
+  if (read && !ref) throw new Error('read needs --ref');
+  if (!read && flags.has('stdin') === flags.has('content')) throw new Error('note needs --stdin or --content');
+  const id = value(flags, 'id');
+  if (flags.has('append') && !id) throw new Error('--append needs --id');
+  const args = read ? { ref, rev: value(flags, 'rev'), offset: Number(value(flags, 'offset', 0)) } : {
+    id, title: value(flags, 'title'),
+    [flags.has('append') ? 'append' : 'content']: flags.has('stdin') ? readFileSync(0, 'utf8') : value(flags, 'content'),
+    refs: value(flags, 'refs')?.split(',').map((entry) => entry.trim()).filter(Boolean),
   };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
-  return 0;
+  const mem = openStoreFromFlags(flags);
+  try {
+    const toolkit = createSelfMemToolkitV2(mem, { agentId: value(flags, 'agent', 'default-agent') });
+    console.log(JSON.stringify(await toolkit.call(read ? 'mem_read' : 'mem_note', args), null, 2));
+    return 0;
+  } finally {
+    await mem.close();
+  }
 }
 
 async function runAdmin(cmd, flags) {
@@ -499,7 +440,12 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (cmd === 'search') return await runSearch(flags);
   if (cmd === 'recall') return await runRecall(flags);
   if (cmd === 'timeline') return await runTimeline(flags);
-  if (cmd === 'serve') return await runServe(flags);
+  if (cmd === 'read' || cmd === 'note') return runArchive(cmd, flags);
+  if (cmd === 'serve') return serveHttp(flags, createSelfMemHttpServer);
+  if (cmd === 'mcp') {
+    startMcpStdioServer({}, flags);
+    return 0;
+  }
   if (['status', 'backfill', 'rebuild', 'compact-index', 'shard-receipts'].includes(cmd)) {
     return await runAdmin(cmd, flags);
   }

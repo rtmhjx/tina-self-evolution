@@ -21,7 +21,10 @@
     "directory": "vendor/cortico",
     "license": "MIT",
     "branch": "dev/0.3.0",
-    "tree": "8947e299d09639e48ab1d2f76246972963812da7"
+    "upstreamTree": "8947e299d09639e48ab1d2f76246972963812da7",
+    "localBranch": "codex/cortico-archive-recovery-20261230",
+    "localCommit": "1ad032861323e34930499df3d4acd3f8720433c0",
+    "tree": "f4ba2d3beeeeeea93f7318907ccd3342a7e35143"
   },
   "mobileWorld": {
     "name": "cortico-world-milkcoo-app",

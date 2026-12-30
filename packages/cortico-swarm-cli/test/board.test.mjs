@@ -177,7 +177,11 @@ test('board aggregates mock fleet, 4-tuple fences, episodes, self-mem, worktrees
   assert.equal(workerA.online, true);
   assert.equal(workerA.role, 'worker');
   assert.equal(workerA.allowSelfPatch, false);
-  assert.deepEqual(workerA.rounds, { soft: 24, hard: 30 });
+  assert.deepEqual(workerA.rounds, { soft: 0, hard: 0 });
+  assert.deepEqual(flagship.rounds, workerA.rounds);
+  assert.equal(workerA.roundsSource, 'live');
+  assert.equal(snap.swarm.workerRoundsMixed, false);
+  assert.deepEqual(snap.swarm.workerRounds, workerA.rounds);
   assert.equal(workerA.assignmentRev, 1);
   assert.equal(workerA.epoch, 1);
   assert.equal(workerA.hop, 1);
@@ -241,6 +245,8 @@ test('board aggregates mock fleet, 4-tuple fences, episodes, self-mem, worktrees
   assert.equal(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true, 'Escaped XSS payload must be present');
   assert.equal(html.includes('<img src=x onerror=alert(2)>'), false, 'Raw <img> XSS payload must never appear in HTML');
   assert.match(html, /wse undo/);
+  assert.match(html, /worker rounds soft unset \/ hard unset/);
+  assert.match(html, /soft unset \/ hard unset \(live\)/);
   assert.match(html, /id="btn-toggle-poll"/);
   assert.match(html, /id="btn-refresh"/);
   const scriptMatches = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];

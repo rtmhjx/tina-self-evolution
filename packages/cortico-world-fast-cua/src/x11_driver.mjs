@@ -568,7 +568,7 @@ export function buildXdotoolArgs(action) {
     case 'scroll': {
       const dy = Math.round(Number(action.dy));
       if (!Number.isFinite(dy) || dy === 0) return null;
-      const count = Math.min(20, Math.abs(dy));
+      const count = Math.min(100, Math.abs(dy));
       // Positive dy scrolls down (button 5); negative dy scrolls up (button 4).
       const button = dy > 0 ? '5' : '4';
       return ['click', '--repeat', String(count), '--delay', '20', button];
@@ -1067,6 +1067,7 @@ export function createX11Driver(options = {}) {
   }
 
   async function executeAction(action, { display = defaultDisplay, dryRun = false, signal } = {}) {
+    signal?.throwIfAborted();
     const t0 = Date.now();
     const validDisplay = validateDisplay(display);
     if (!action || typeof action !== 'object') {
@@ -1125,6 +1126,7 @@ export function createX11Driver(options = {}) {
           clipboardErr = err;
         }
 
+        signal?.throwIfAborted();
         if (clipboardErr) {
           const fallbackArgs = buildXdotoolArgs(action);
           await runCmd('xdotool', fallbackArgs, { display: validDisplay });

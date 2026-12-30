@@ -1,3 +1,4 @@
+import { HANDOFF } from './model-text.mjs';
 import { canonical, digest } from './vendor/capture/journal.mjs';
 import { shortRef } from './budget.mjs';
 import {
@@ -88,7 +89,7 @@ export const handoffNavMethods = {
   /** Optional short guidance for native context compaction; source text is not copied here. */
   contextCompactionInstruction({ sessionId, snapshot, signal } = {}) {
     signal?.throwIfAborted();
-    return '请用原语言整理，只保留原文中存在的身份与关系、场景与情绪连续性、说话习惯、用户边界和未完成事项；区分事实、推断与尚未确认的内容，保留必要的来源线索。不要回填完整人格设定或整段原文。';
+    return HANDOFF.summary;
   },
 
   /** Prepare source captures and a navigation index, without changing the
@@ -147,7 +148,7 @@ export const handoffNavMethods = {
       const parsed = native ? normalizeEvent(native) : null;
       return `${shortRef(ref)} [${excerpt(parsed?.role ?? entry.item.role ?? entry.item.type)}] ${excerpt(parsed?.text || textOf(entry))}`;
     });
-    const content = `刚收拢的上一窗口对话脉络（可随时调 mem_read 按 ref 展开完整上下文）：\n${lines.join('\n')}`;
+    const content = `${HANDOFF.title}\n${lines.join('\n')}`;
     const ref = this.captureOriginal({
       kind: 'handoff',
       sessionId: this.sourceSessionId,
@@ -168,7 +169,7 @@ export const handoffNavMethods = {
       sourceCoverage: { kind: 'captured-originals', complete, sourceRefs: refs, snapshotIds: [...seenSeqs],
         seqRefs: [...seqRefs].map(([seq, ids]) => ({ seq, refs: [...ids] })),
         assurance: 'journal-and-ingest-ack' },
-      semanticCoverage: null, navigation: { ref, content: `${content}\n交接索引：${ref}` } };
+      semanticCoverage: null, navigation: { ref, content: `${content}\n${HANDOFF.index(ref)}` } };
     this.journal.db.prepare(`INSERT OR IGNORE INTO handoff_operations
       (operation_id,session_id,generation,expected_window,payload,phase) VALUES (?,?,?,?,?,'prepared')`)
       .run(operationId, sessionId, generationKey, expectedWindow, canonical(payload));
@@ -282,7 +283,7 @@ export const handoffNavMethods = {
       else break;
     }
 
-    const header = `刚收拢的上一窗口对话脉络（窗口 #${expectedWindow} → #${nextWindow}，共归档 ${refs.length} 条一手原文，可随时调 mem_read 按 [src:...] 展开完整上下文）：`;
+    const header = HANDOFF.window(expectedWindow, nextWindow, refs.length);
     const prevRef = this.handoff?.ref;
 
     let windowStartMs = Infinity;
@@ -303,7 +304,7 @@ export const handoffNavMethods = {
     }
     const hasWindowStart = Number.isFinite(windowStartMs) && windowStartMs < Infinity;
 
-    const ledgerTruncPrefix = `（小账本已截保留末尾，完整版可调 mem_read(ref:"bot:${this.agentId}")）\n`;
+    const ledgerTruncPrefix = HANDOFF.ledgerTail(this.agentId);
     let rawLedgerFull = '';
     let ledgerBody = '';
     if (this.facet?.mem && typeof this.facet.mem.readLedger === 'function') {
@@ -386,20 +387,20 @@ export const handoffNavMethods = {
 
     const assembleNotesBlock = () => {
       const noteSections = [];
-      if (windowNoteLines.length) noteSections.push(`【本窗新建或更新备忘】\n${windowNoteLines.join('\n')}`);
-      if (longLines.length) noteSections.push(`【长青与日常备忘】\n${longLines.join('\n')}`);
-      if (generalLines.length) noteSections.push(`【近期工程与一般备忘】\n${generalLines.join('\n')}`);
-      if (watchLines.length) noteSections.push(`【随手便签·待观察】\n${watchLines.join('\n')}`);
-      return noteSections.length ? `近期 Self-Mem 备忘：\n${noteSections.join('\n')}` : '';
+      if (windowNoteLines.length) noteSections.push(`${HANDOFF.windowNotes}\n${windowNoteLines.join('\n')}`);
+      if (longLines.length) noteSections.push(`${HANDOFF.longNotes}\n${longLines.join('\n')}`);
+      if (generalLines.length) noteSections.push(`${HANDOFF.general}\n${generalLines.join('\n')}`);
+      if (watchLines.length) noteSections.push(`${HANDOFF.watch}\n${watchLines.join('\n')}`);
+      return noteSections.length ? `${HANDOFF.notes}\n${noteSections.join('\n')}` : '';
     };
 
     const assemble = () => {
       const parts = [header];
-      if (ledgerBody) parts.push(`【本窗任务小账本（bot:${this.agentId}）】\n${ledgerBody}`);
-      if (humanLines.length) parts.push(`【本窗真人对话与日常脉络（长青轨）】\n${humanLines.join('\n')}`);
-      if (systemLines.length) parts.push(`【本窗后台唤醒与系统事件（短期现状轨）】\n${systemLines.join('\n')}`);
-      if (toolLines.length) parts.push(`【本窗近期工具与执行轨迹】\n${toolLines.join('\n')}`);
-      if (prevRef) parts.push(`上一窗口交接索引：${prevRef}`);
+      if (ledgerBody) parts.push(`${HANDOFF.ledger(this.agentId)}\n${ledgerBody}`);
+      if (humanLines.length) parts.push(`${HANDOFF.human}\n${humanLines.join('\n')}`);
+      if (systemLines.length) parts.push(`${HANDOFF.system}\n${systemLines.join('\n')}`);
+      if (toolLines.length) parts.push(`${HANDOFF.tools}\n${toolLines.join('\n')}`);
+      if (prevRef) parts.push(HANDOFF.previous(prevRef));
       const notesBlock = assembleNotesBlock();
       if (notesBlock) parts.push(notesBlock);
       return parts.join('\n\n');
@@ -423,7 +424,7 @@ export const handoffNavMethods = {
       } else break;
       text = assemble();
     }
-    if (text.length > 8000) text = text.slice(0, 7980) + '\n…（脉络已截断，完整记录可按 ref 查阅）';
+    if (text.length > 8000) text = text.slice(0, 8000 - HANDOFF.clipped.length) + HANDOFF.clipped;
     return text;
   },
 };

@@ -1,5 +1,8 @@
 import { SelfMem } from './core.mjs';
-import { createSelfMemToolkit, createSelfMemToolkitV2 } from './tools.mjs';
+import { capturedRecord } from './capture-filter.mjs';
+import { textOf } from './handoff-format.mjs';
+import { createSelfMemToolkit } from './tools.mjs';
+import { describeMemoryTools } from './model-text.mjs';
 
 export function createCorticoSelfMemFacet({
   mem,
@@ -16,6 +19,7 @@ export function createCorticoSelfMemFacet({
   ledgerMode,
   toolSurface = 'v1',
   allowSelfPatch = true,
+  allowCrossLedgerWrite = toolSurface === 'v1',
 } = {}) {
   const ownsMem = !mem;
   const store = mem || new SelfMem({
@@ -31,10 +35,7 @@ export function createCorticoSelfMemFacet({
     ...(ledgerMode !== undefined ? { ledgerMode } : {}),
   });
 
-  const useV2 = toolSurface === 'v2';
-  const toolkit = useV2
-    ? createSelfMemToolkitV2(store, { agentId, allowSelfPatch })
-    : createSelfMemToolkit(store, { agentId, allowSelfPatch });
+  const toolkit = createSelfMemToolkit(store, { agentId, toolSurface, allowSelfPatch, allowCrossLedgerWrite });
   const corticoTools = toolkit.declarations.map((decl) => ({
     ...decl,
     execute: decl.handler,
@@ -44,22 +45,25 @@ export function createCorticoSelfMemFacet({
     },
   }));
 
+  const guide = () => describeMemoryTools(corticoTools, store.canvasFilename, agentId);
   return {
     mem: store,
     toolkit,
-    toolSurface: useV2 ? 'v2' : 'v1',
+    toolSurface,
+    allowCrossLedgerWrite: allowCrossLedgerWrite === true,
     tools: corticoTools,
 
     async buildSystemPrompt({ seed = '', sessionId = 'main', forceRefresh = false } = {}) {
       const snap = await store.getSystemBlock({ sessionId, agentId, forceRefresh });
-      return seed ? `${seed.trim()}\n\n${snap.text}` : snap.text;
+      return [seed.trim(), guide(), snap.text].filter(Boolean).join('\n\n');
     },
 
     async buildSystemSegments({ seed = '', sessionId = 'main', forceRefresh = false, worlds = [] } = {}) {
       const snap = await store.getSystemBlock({ sessionId, agentId, forceRefresh });
       const segments = [];
-      if (seed && seed.trim()) segments.push({ title: '部署种子', text: seed });
-      segments.push({ title: '自我与记忆画布', text: snap.text });
+      if (seed && seed.trim()) segments.push({ title: 'Deployment seed', text: seed });
+      segments.push({ title: 'Memory tools', text: guide(), sourceKey: 'selfMem.tools' });
+      segments.push({ title: 'Memory canvas', text: snap.text });
       for (const w of worlds) {
         segments.push({ title: w.id, text: w.envPrompt, ...(w.sourceKey ? { sourceKey: w.sourceKey } : {}) });
       }
@@ -72,12 +76,11 @@ export function createCorticoSelfMemFacet({
 
     async ingestTurn({ sessionId = 'main', channel = 'cortico', messages = [] } = {}) {
       const receipts = [];
-      for (const m of messages) {
-        if (!m || ['system', 'developer'].includes(m.role)) continue;
-        const content = typeof m.content === 'string'
-          ? m.content
-          : Array.isArray(m.content) ? m.content.map((p) => p.text ?? '').join('') : '';
-        const reasoning = captureReasoning ? (m.reasoning || m.thinking || null) : null;
+      for (const message of messages) {
+        if (!message || ['system', 'developer'].includes(message.role)) continue;
+        const m = capturedRecord(message, captureReasoning);
+        const content = textOf({ item: m });
+        const reasoning = m.reasoning || m.thinking || null;
         receipts.push(await store.ingestSource({
           sourceId: m.id ? `${channel}_${agentId}_${sessionId}_${m.id}` : undefined,
           agentId,

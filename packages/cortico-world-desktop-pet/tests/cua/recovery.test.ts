@@ -47,7 +47,7 @@ it('replaces a timed-out engine and keeps the new engine’s calls alive when th
     children.push(child);
     return child;
   });
-  const w = new Cua({ cfg: () => ({ ...structuredClone(CUA_DEFAULTS), permission: 'never-ask' }) });
+  const w = new Cua({ cfg: () => ({ ...structuredClone(CUA_DEFAULTS), enabled: true, permission: 'never-ask' }) });
   const shot = () => w.tools().find((t) => t.name === 'pet_cua_screenshot')!.handler({}, { role: 'main', log: new FakeHost().log }) as Promise<{ failed?: boolean; blobs?: unknown[] }>;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {

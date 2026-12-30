@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { isNewer, mountRelease } from '../console/features/release.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mountRelease } from '../console/features/release.ts';
+import { productSlug } from '../console/product.ts';
 import { S } from '../console/features/strings.ts';
 
 /** The preload's bridge in a build that updates itself (app/settings-preload.cjs), driven by the test. */
@@ -13,20 +14,16 @@ function updater(first) {
   return { tell: (step) => listeners.forEach((l) => l(step)), listening: () => listeners.size };
 }
 
-afterEach(() => { delete window.coopanionUpdate; document.body.replaceChildren(); });
+afterEach(() => { vi.unstubAllGlobals(); delete window.coopanionUpdate; document.body.replaceChildren(); });
 
-describe('Tina release tags', () => {
-  it('orders numeric revisions, then the stable release, then the next patch', () => {
-    const tags = ['0.2.30-tina.1', '0.2.30-tina.2', '0.2.30-tina.10', '0.2.30', '0.2.31-tina.1', '0.2.31'];
-    for (const [i, current] of tags.entries()) {
-      for (const [j, tag] of tags.entries()) expect(isNewer('v' + tag, current)).toBe(j > i);
-    }
-  });
-  it('ignores unknown prereleases and malformed numbers', () => {
-    for (const tag of ['next', 'v0.2.31-beta.1', '0.3.0-tina.01', '0.3.0-tina.x', 'v0.3.0-tina.9007199254740992']) {
-      expect(isNewer(tag, '0.2.30-tina.1')).toBe(false);
-    }
-  });
+it('keeps the manual release link offline when there is no trusted updater', () => {
+  const requests = vi.fn();
+  vi.stubGlobal('fetch', requests);
+  const brand = document.createElement('div');
+  mountRelease(document, brand, new AbortController().signal);
+  expect(brand.querySelector('a.companion-version').href).toMatch(/^https:/);
+  expect(brand.querySelector('.companion-update')).toBeNull();
+  expect(requests).not.toHaveBeenCalled();
 });
 
 describe('the version line of a build that updates itself', () => {
@@ -48,10 +45,15 @@ describe('the version line of a build that updates itself', () => {
     expect(brand.querySelector('.release-hint').title).toBe(S.updateReady('9.9.9'));
 
     run.tell({ phase: 'failed', version: '9.9.9' });
-    const link = brand.querySelector('a.release-hint');
+    const link = brand.querySelector('.release-hint');
     expect(link.textContent).toBe(S.updateFailedShort('9.9.9'));
-    expect(link.title).toBe(S.updateFailed('9.9.9'));
-    expect(link.href).toMatch(/\/releases\/latest$/);
+    if (productSlug === 'tina-self-evolution') {
+      expect(link.title).toBe(S.updateFailed('9.9.9'));
+      expect(link.href).toMatch(/\/releases\/latest$/);
+    } else {
+      expect(link.tagName).toBe('SPAN');
+      expect(link.title).toBe(link.textContent);
+    }
 
     life.abort();
     expect(run.listening()).toBe(0);

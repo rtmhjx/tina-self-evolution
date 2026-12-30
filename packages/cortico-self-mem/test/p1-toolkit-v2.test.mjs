@@ -30,7 +30,7 @@ async function makeFixture(t, opts = {}) {
   return { root, mem, v1, v2 };
 }
 
-test('P1-2 schema: v2 exposes 5 tools / 38 params / <= 4000 chars (>50% smaller than v1)', () => {
+test('P1-2 schema: v2 exposes 5 tools including conditional ledger writes within 4000 chars', () => {
   const dummyMem = { canvasFilename: 'SELF.md' };
   const v1 = createSelfMemToolkit(dummyMem, { agentId: AGENT });
   const v2 = createSelfMemToolkitV2(dummyMem, { agentId: AGENT });
@@ -45,7 +45,8 @@ test('P1-2 schema: v2 exposes 5 tools / 38 params / <= 4000 chars (>50% smaller 
     (sum, d) => sum + Object.keys(d.parameters?.properties || {}).length,
     0,
   );
-  assert.equal(paramCount, 38);
+  assert.equal(paramCount, 39);
+  assert.equal(v2.declarations.find((d) => d.name === 'mem_ledger').parameters.properties.expectedRevision.type, 'string');
 
   const v2SchemaChars = JSON.stringify(
     v2.declarations.map(({ name, description, parameters }) => ({ name, description, parameters })),

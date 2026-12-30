@@ -54,6 +54,13 @@ test('cross-platform bad-smell extraction handles Windows roots, PowerShell glue
 test('cross-platform router matches Windows backslash targetPaths against glob rules and normalizes model families', () => {
   const store = new ReflexStore(':memory:');
   store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'xplat'));
+  for (const [id, glob] of [['workspace-run-wire-fidelity', '*.ps1'], ['workspace-binary-read-guard', '*.png']]) {
+    const row = store.getReflex(id);
+    row.triggers.pathGlobs = [glob];
+    row.triggers.signalGate = { allowPathGlob: true };
+    row.levels.L3.text = row.levels.L2.text = 'Custom extension.';
+    store.upsertReflex(row);
+  }
   const router = new ReflexRouter(store);
 
   const psRoute = router.route({
@@ -78,10 +85,10 @@ test('cross-platform router matches Windows backslash targetPaths against glob r
   });
   assert.ok(imgRoute.selected.some((s) => s.reflex.id === 'workspace-binary-read-guard'));
 
-  assert.equal(classifyModel('deepseek-flash', 'openai-responses-compat').modelTier, 'weak');
+  assert.equal(classifyModel('deepseek-flash', 'openai-responses-compat').modelTier, 'unknown');
   assert.equal(classifyModel('deepseek-flash', 'openai-responses-compat').wireFormat, 'openai-responses');
-  assert.equal(classifyModel('claude-sonnet-4', 'anthropic').modelTier, 'strong');
-  assert.equal(classifyModel('gpt-4o-mini', 'openai').modelTier, 'weak');
+  assert.equal(classifyModel('claude-sonnet-4', 'anthropic').modelTier, 'unknown');
+  assert.equal(classifyModel('gpt-4o-mini', 'openai').modelTier, 'unknown');
 
   const tokens = segmentForFts('C:\\work\\WorkspaceEdit.mjs', { forQuery: true });
   assert.ok(tokens.includes('workspace'));

@@ -1,8 +1,8 @@
 {
   "name": "cortico-world-milkcoo-app",
-  "version": "0.6.0-beta.1.tina.0",
+  "version": "4.0.0",
   "type": "module",
-  "description": "移动前端coodock：Coo / Cortico 的移动端与原生工作台后端（0.6.0-beta.1.tina.0），支持主机直连、公网中转、世界聊天、多 Agent 切换与共享表情包库。",
+  "description": "移动前端coodock：Coo / Cortico 的移动端与原生工作台后端（Step 4），支持主机直连、公网中转、世界聊天、多 Agent 切换与共享表情包库。",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "keywords": [
     "cortico-world",
@@ -42,16 +42,11 @@
   },
   "files": [
     "src",
-    "client/Starpost.apk",
-    "client/CooDock-0.6.0-beta.1-companion-debug.apk",
-    "client/CooDock-0.6.0-beta.1-workbench-debug.apk",
     "client/ModelPanel.html",
     "client/DevicePanel.html",
     "client/Android-Guide.html",
     "client/iOS-Guide.html",
     "client/iOS-AltStore-Guide.html",
-    "client/MilkCoo-unsigned-0.2.2.ipa",
-    "client/MilkCoo-iOS-0.2.2-source.zip",
     "client/README.md",
     "examples",
     "ENV_PROMPT.md",
@@ -67,6 +62,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:offline": "node --import ./test/fixtures/loopback-only.mjs --test test/*.test.mjs",
     "check": "node --check src/world.mjs && node --check src/store.mjs"
   },
   "author": {
@@ -75,6 +71,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rtmhjx/cortico-world-milkcoo-app.git"
-  }
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/cortico-world-milkcoo-app"
+  },
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-world-milkcoo-app#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
+  },
+  "private": true
 }

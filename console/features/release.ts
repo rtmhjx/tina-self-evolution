@@ -1,11 +1,10 @@
-/** Title-bar version link and update status. Native builds use the updater bridge;
- * other builds check GitHub. Steam manages its own updates.
- */
+/** The version link is manual. Only the desktop bridge can publish an update notice. */
 import { APP_CHANNEL, APP_VERSION } from '../app-version.ts';
+import { productSlug } from '../product.ts';
 import { S } from './strings.ts';
 
 const REPO_URL = 'https://github.com/rtmhjx/tina-self-evolution';
-const RELEASES_URL = `${REPO_URL}/releases/latest`;
+const RELEASES_URL = productSlug === 'tina-self-evolution' ? `${REPO_URL}/releases/latest` : undefined;
 
 /** 更新器的一步(app/updater.cjs)。 */
 export interface UpdateStep { phase: 'downloading' | 'ready' | 'failed'; version: string }
@@ -15,49 +14,6 @@ declare global {
     coopanionUpdate?: { step(): UpdateStep | null; onStep(listener: (step: UpdateStep | null) => void): () => void };
   }
 }
-const RELEASE_API = 'https://api.github.com/repos/rtmhjx/tina-self-evolution/releases/latest';
-/** 与 Cortico WebUI 查框架 Release 同一时限。 */
-const RELEASE_TIMEOUT_MS = 15_000;
-
-interface ReleaseUpdate { version: string; url: string }
-
-function versionParts(version: string): number[] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-tina\.(0|[1-9]\d*))?$/.exec(version);
-  if (!match) return null;
-  const parts = match.slice(1, 4).map(Number);
-  if (match[4] !== undefined) parts.push(Number(match[4]));
-  if (!parts.every(Number.isSafeInteger)) return null;
-  // A stable version follows every Tina prerelease with the same three numbers.
-  if (parts.length === 3) parts.push(Infinity);
-  return parts;
-}
-
-export function isNewer(latest: string, current: string): boolean {
-  const left = versionParts(latest);
-  const right = versionParts(current);
-  if (!left || !right) return false;
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) return left[i]! > right[i]!;
-  }
-  return false;
-}
-
-/** Share one release check across mounts. */
-let pending: Promise<ReleaseUpdate | null> | null = null;
-
-function checkRelease(): Promise<ReleaseUpdate | null> {
-  pending ??= fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(RELEASE_TIMEOUT_MS) })
-    .then((res) => (res.ok ? res.json() as Promise<{ tag_name?: unknown; html_url?: unknown }> : null))
-    .then((release) => {
-      if (typeof release?.tag_name !== 'string' || typeof release.html_url !== 'string') return null;
-      const url = new URL(release.html_url);
-      if (url.protocol !== 'https:' || url.hostname !== 'github.com') return null;
-      return isNewer(release.tag_name, APP_VERSION) ? { version: release.tag_name.replace(/^v/, ''), url: url.href } : null;
-    })
-    .catch(() => null);
-  return pending;
-}
-
 function link(doc: Document, className: string, text: string, href: string): HTMLAnchorElement {
   const a = doc.createElement('a');
   a.className = className;
@@ -76,7 +32,7 @@ function hint(doc: Document, text: string, detail: string, href?: string): HTMLE
 }
 
 function stepHint(doc: Document, { phase, version }: UpdateStep): HTMLElement {
-  if (phase === 'failed') return hint(doc, S.updateFailedShort(version), S.updateFailed(version), RELEASES_URL);
+  if (phase === 'failed') return hint(doc, S.updateFailedShort(version), RELEASES_URL ? S.updateFailed(version) : S.updateFailedShort(version), RELEASES_URL);
   return phase === 'downloading'
     ? hint(doc, S.updateDownloadingShort(version), S.updateDownloading(version))
     : hint(doc, S.updateReadyShort(version), S.updateReady(version));
@@ -86,23 +42,15 @@ export function mountRelease(doc: Document, container: Element, signal: AbortSig
   const repo = link(doc, 'companion-version', `v${APP_VERSION} - GitHub`, REPO_URL);
   repo.title = S.repoHint;
   container.appendChild(repo);
-  if (APP_CHANNEL === 'steam') return;
+  const updater = doc.defaultView?.coopanionUpdate;
+  if (APP_CHANNEL !== 'github' || !updater) return;
   const status = doc.createElement('div');
   status.className = 'companion-update';
   status.setAttribute('role', 'status');
   container.append(status);
-  const updater = doc.defaultView?.coopanionUpdate;
-  if (updater) {
-    const show = (step: UpdateStep | null) => {
-      status.replaceChildren(...(step ? [stepHint(doc, step)] : []));
-    };
-    show(updater.step());
-    const stop = updater.onStep(show);
-    signal.addEventListener('abort', stop, { once: true });
-    return;
-  }
-  void checkRelease().then((update) => {
-    if (signal.aborted || !update) return;
-    status.append(hint(doc, S.updateShort(update.version), S.update(update.version), update.url));
-  });
+  const show = (step: UpdateStep | null) => {
+    status.replaceChildren(...(step ? [stepHint(doc, step)] : []));
+  };
+  show(updater.step());
+  signal.addEventListener('abort', updater.onStep(show), { once: true });
 }

@@ -1,6 +1,6 @@
 import { describeTools, type WorldDefinition } from 'cortico/world.ts';
 import { FREE_SEARCH_DEFAULTS, FREE_SEARCH_ID, FREE_SEARCH_LABEL, type FreeSearchConfigSection } from './config.ts';
-import { FREE_SEARCH_TOOL_DECLS, FreeSearchWorld } from './world.ts';
+import { FREE_SEARCH_TOOL_DECLS, FreeSearchWorld, type FreeSearchWorldOptions } from './world.ts';
 
 export const FREE_SEARCH: WorldDefinition<FreeSearchConfigSection> = {
   id: FREE_SEARCH_ID,
@@ -9,7 +9,10 @@ export const FREE_SEARCH: WorldDefinition<FreeSearchConfigSection> = {
     ...FREE_SEARCH_DEFAULTS,
     engines: { ...FREE_SEARCH_DEFAULTS.engines },
   }),
-  create: (ctx) => new FreeSearchWorld({ cfg: ctx.cfg, timezone: ctx.timezone }),
+  create(ctx) {
+    const { modelLanguage } = ctx as typeof ctx & Pick<FreeSearchWorldOptions, 'modelLanguage'>;
+    return new FreeSearchWorld({ cfg: ctx.cfg, timezone: ctx.timezone, modelLanguage });
+  },
   describe: {
     tools: describeTools(FREE_SEARCH_TOOL_DECLS, {
       free_search: {
@@ -20,7 +23,7 @@ export const FREE_SEARCH: WorldDefinition<FreeSearchConfigSection> = {
     events: [
       {
         type: `${FREE_SEARCH_ID}.started`,
-        description: { zh: '免费搜索世界已挂载。', en: 'The free-search World was mounted.' },
+        description: { zh: '免费搜索 World 挂载记录，仅归档。', en: 'Archive-only record that the free-search World was mounted.' },
       },
     ],
   },

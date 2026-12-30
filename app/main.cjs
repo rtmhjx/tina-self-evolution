@@ -11,11 +11,8 @@
  * - `--pet-host --pet-url=… --parent-pid=…`: the desktop pet's transparent window, started by
  *   the desktop-pet World through `CORTICO_DESKTOP_PET_HOST` with the app's own switches. It uses its own profile directory.
  *
- * A build is for one channel, `coopanion.channel` in the app's package.json (scripts/pack.ts): `github`
- * (the default) updates itself from the GitHub releases; `steam` is installed and updated by Steam, does
- * not run the updater, and reads figure packs from the Steam Workshop (`steam.cjs`); `portable` is the
- * Windows zip, which runs from wherever it is unpacked, writes nothing outside its folder but its login item,
- * and is updated by hand.
+ * An installed build can use the owner's signed feed (app/update-feed.cjs). Steam handles its own
+ * updates and supplies Workshop packs. The portable Windows zip is updated by hand.
  *
  * Every file the app writes lives under one data directory: on Windows `data\` beside the program when
  * packaged, or for the installed build the data an earlier start used when the program has none beside it
@@ -44,6 +41,8 @@ const http = require('node:http');
 const { Readable } = require('node:stream');
 const { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
 const { delimiter, dirname, extname, join, resolve, sep } = require('node:path');
+const product = require('./product.cjs');
+const { checkData, claimData } = require('./product-data.cjs');
 const { dataDirIn, locateData, readRecord, samePath, writeRecord } = require('./data-dir.cjs');
 const { readTextFile } = require('./read-text.cjs');
 
@@ -72,7 +71,7 @@ const WINDOW_ICON = join(ICONS, process.platform === 'win32' ? 'icon.ico' : 'ico
  * The AppUserModelID, by which Windows groups taskbar buttons and picks their icon: electron-builder.yml's appId for
  * a packaged build, an id of its own for a run from source, which would otherwise lend the installed app electron.exe's icon.
  */
-const APP_ID = app.isPackaged ? 'io.github.rtmhjx.tina-self-evolution' : 'io.github.rtmhjx.tina-self-evolution.dev';
+const APP_ID = app.isPackaged ? product.appId : product.appId + '.dev';
 /** The build's channel and, for `steam`, its Steam app id (see the module header). */
 const BUILD = JSON.parse(readTextFile(join(APP_ROOT, 'package.json'))).coopanion ?? {};
 const STEAM = BUILD.channel === 'steam';
@@ -83,11 +82,27 @@ const WINDOWS_INSTALL = app.isPackaged && WIN && !STEAM && !PORTABLE;
 const INSTALLED = WINDOWS_INSTALL && !process.env.CORTICO_COMPANION_DATA;
 const PROGRAM_DIR = dirname(process.execPath);
 const BESIDE = join(PROGRAM_DIR, 'data');
-const DATA_RECORD = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Tina Self Evolution', 'data-location.json') : null;
+const DATA_RECORD = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, product.label, 'data-location.json') : null;
 const located = INSTALLED && DATA_RECORD ? locateData({ programDir: PROGRAM_DIR, record: readRecord(DATA_RECORD) }) : null;
 const DATA = process.env.CORTICO_COMPANION_DATA
   || (!app.isPackaged ? join(APP_ROOT, 'build', 'data')
-    : MAC || LINUX || STEAM ? join(app.getPath('appData'), 'Tina Self Evolution') : located?.use ?? BESIDE);
+    : MAC || LINUX || STEAM ? join(app.getPath('appData'), product.label) : located?.use ?? BESIDE);
+
+/** Report a profile error before Chromium opens the directory or the app moves any files. */
+function profileError() {
+  app.setPath('userData', join(app.getPath('temp'), product.label));
+  app.whenReady().then(() => {
+    const { systemLanguage, textOf } = require('./i18n/index.cjs');
+    dialog.showErrorBox(product.label, textOf(systemLanguage(app)).dataChooseInvalid(DATA));
+    app.exit(1);
+  });
+}
+try {
+  if (!checkData(DATA)) throw new Error('TINA_PRODUCT_MISMATCH');
+} catch {
+  profileError();
+  return;
+}
 
 if (WINDOWS_INSTALL && process.argv.includes('--quit-for-installer')) {
   app.setPath('userData', DATA);
@@ -103,11 +118,13 @@ if (WINDOWS_INSTALL && process.argv.includes('--quit-for-installer')) {
  */
 function askDataLocation({ ask, record }) {
   const { configuredLanguage, systemLanguage, textOf } = require('./i18n/index.cjs');
-  const language = configuredLanguage(join(record.data, 'home')) ?? systemLanguage(app);
+  const compatible = checkData(record.data);
+  const language = (compatible && configuredLanguage(join(record.data, 'home'))) || systemLanguage(app);
   const t = textOf(language);
   const when = new Date(record.startedAt).toLocaleString(language);
-  const box = (options) => dialog.showMessageBoxSync({ title: 'Tina Self Evolution', noLink: true, defaultId: 0, ...options });
+  const box = (options) => dialog.showMessageBoxSync({ title: product.label, noLink: true, defaultId: 0, ...options });
   const bind = (data) => {
+    claimData(data);
     writeRecord(DATA_RECORD, { data, program: PROGRAM_DIR, startedAt: record.startedAt });
     return true;
   };
@@ -115,17 +132,17 @@ function askDataLocation({ ask, record }) {
     mkdirSync(BESIDE, { recursive: true });
     return bind(BESIDE);
   };
-  if (ask === 'inherit') {
+  if (compatible && ask === 'inherit') {
     const answer = box({ type: 'question', message: t.dataFoundMessage, detail: t.dataFoundDetail(record.data, when, PROGRAM_DIR), buttons: [t.dataInherit, t.dataNew], cancelId: 0 });
     return answer === 0 ? bind(record.data) : startNew();
   }
   for (;;) {
     const answer = box({ type: 'warning', message: t.dataMissingMessage, detail: t.dataMissingDetail(record.data, when, BESIDE), buttons: [t.dataRetry, t.dataChoose, t.dataNew, t.dataQuit], cancelId: 3 });
-    if (answer === 0 && existsSync(join(record.data, 'home'))) return bind(record.data);
+    if (answer === 0 && checkData(record.data) && existsSync(join(record.data, 'home'))) return bind(record.data);
     if (answer === 1) {
       const folder = dialog.showOpenDialogSync({ title: t.dataChooseTitle, defaultPath: dirname(record.data), properties: ['openDirectory'] })?.[0];
       const data = folder && dataDirIn(folder);
-      if (data) return bind(data);
+      if (data && checkData(data)) return bind(data);
       if (folder) box({ type: 'warning', message: t.dataChooseInvalid(folder) });
     }
     if (answer === 2) return startNew();
@@ -134,12 +151,12 @@ function askDataLocation({ ask, record }) {
 }
 if (located?.ask && !PET_HOST) {
   // Chromium's own files for these dialogs go to the temp directory
-  app.setPath('userData', join(app.getPath('temp'), 'Tina Self Evolution'));
+  app.setPath('userData', join(app.getPath('temp'), product.label));
   app.whenReady().then(() => {
     if (askDataLocation(located)) app.relaunch();
     app.exit(0);
   }).catch((err) => {
-    dialog.showErrorBox('Tina Self Evolution', String(err?.message ?? err));
+    dialog.showErrorBox(product.label, String(err?.message ?? err));
     app.exit(1);
   });
   return;
@@ -153,7 +170,7 @@ if (located?.ask && !PET_HOST) {
 function dataWritable() {
   const probe = join(existsSync(DATA) ? DATA : dirname(DATA), `.write-test-${process.pid}`);
   try {
-    writeFileSync(probe, '');
+    writeFileSync(probe, '', { flag: 'wx' });
     rmSync(probe);
     return true;
   } catch {
@@ -162,12 +179,12 @@ function dataWritable() {
 }
 if (INSTALLED && !dataWritable()) {
   // Chromium's own files for this one dialog go to the temp directory
-  app.setPath('userData', join(app.getPath('temp'), 'Tina Self Evolution'));
+  app.setPath('userData', join(app.getPath('temp'), product.label));
   app.whenReady().then(() => {
     const { configuredLanguage, systemLanguage, textOf } = require('./i18n/index.cjs');
     const t = textOf(configuredLanguage(join(DATA, 'home')) ?? systemLanguage(app));
-    const suggested = join(process.env.LOCALAPPDATA ?? app.getPath('home'), 'Programs', 'Tina Self Evolution');
-    dialog.showErrorBox('Tina Self Evolution', t.dataNotWritable(DATA, suggested));
+    const suggested = join(process.env.LOCALAPPDATA ?? app.getPath('home'), 'Programs', product.label);
+    dialog.showErrorBox(product.label, t.dataNotWritable(DATA, suggested));
     app.exit(1);
   });
   return;
@@ -181,16 +198,17 @@ if (INSTALLED && !dataWritable()) {
  * be the one in use, so a dialog asks first (askRestoreStranded); taking the old one back then happens on the
  * next start, before anything here is open, and keeps this one beside it as data-replaced-<time>.
  */
-const STRANDED_DIR = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'Tina Self Evolution') : null;
+const STRANDED_DIR = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', product.label) : null;
 const STRANDED_DATA = STRANDED_DIR && join(STRANDED_DIR, 'data');
 /** The answer to that dialog: `restore` or `keep`. */
 const STRANDED_CHOICE = join(DATA, 'stranded-data-choice');
 
 /** Returns true when the dialog has to ask. */
 function restoreStrandedData() {
-  if (!STRANDED_DATA || STRANDED_DATA.toLowerCase() === DATA.toLowerCase()) return false;
+  if (!product.base || !STRANDED_DATA || STRANDED_DATA.toLowerCase() === DATA.toLowerCase()) return false;
   // an install still living there is its own install, not a leftover
   if (!existsSync(join(STRANDED_DATA, 'home')) || existsSync(join(STRANDED_DIR, 'Tina Self Evolution.exe'))) return false;
+  if (!checkData(STRANDED_DATA)) return false;
   const choice = existsSync(STRANDED_CHOICE) ? readTextFile(STRANDED_CHOICE) : '';
   if (choice === 'keep') return false;
   if (choice !== 'restore' && existsSync(join(DATA, 'home'))) return true;
@@ -211,6 +229,11 @@ function restoreStrandedData() {
   return false;
 }
 const askStranded = INSTALLED && !PET_HOST && DATA === BESIDE && restoreStrandedData();
+
+try { claimData(DATA); } catch {
+  profileError();
+  return;
+}
 
 // before anything asks Electron for a path: the single-instance lock and the profile live in userData
 app.setPath('userData', DATA);
@@ -243,11 +266,12 @@ if (located) {
 
 const { CoreHost } = require('./core-host.cjs');
 const { configuredLanguage, systemLanguage, textOf } = require('./i18n/index.cjs');
-const { RELEASES_URL, canUpdate, relinkAutostart, startUpdater } = require('./updater.cjs');
+const { RELEASES_URL, canUpdate, imagePath, loadPolicy, relinkAutostart, startUpdater } = require('./updater.cjs');
 const { takeInstallerFailure } = require('./installer-events.cjs');
 const { watchRenderer } = require(require.resolve('cortico-world-desktop-pet/host/renderer-gone.cjs'));
-/** Steam updates its build, and the portable one is updated by hand: only the others run the updater. */
-const SELF_UPDATE = BUILD.selfUpdate === true && !STEAM && !PORTABLE && canUpdate();
+const updatePolicy = BUILD.selfUpdate === true && !STEAM && !PORTABLE && canUpdate()
+  ? loadPolicy(process.env.TINA_OTA_CONFIG, PROGRAM_DIR) : null;
+const SELF_UPDATE = !!updatePolicy;
 
 const userData = app.getPath('userData');
 const shimDir = join(__dirname, 'shims');
@@ -273,7 +297,7 @@ function dataHoldsLinks() {
   return true;
 }
 const LINKS = dataHoldsLinks();
-const PNPM_DIR = LINKS ? join(DATA, 'pnpm') : join(process.env.LOCALAPPDATA ?? app.getPath('temp'), 'Tina Self Evolution', 'pnpm');
+const PNPM_DIR = LINKS ? join(DATA, 'pnpm') : join(process.env.LOCALAPPDATA ?? app.getPath('temp'), product.label, 'pnpm');
 
 const core = new CoreHost({
   appRoot: APP_ROOT,
@@ -300,11 +324,13 @@ const core = new CoreHost({
     PATH: [shimDir, ...existsSync(MINGIT) ? [MINGIT] : [], process.env.PATH ?? ''].join(delimiter),
     CORTICO_NODE_EXE: process.execPath,
     CORTICO_PNPM_CJS: join(APP_ROOT, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs'),
-    // reported with the usage statistics (core/telemetry.ts)
     COOPANION_VERSION: app.getVersion(),
     // The introduction checks the channel and available packs before offering a persona.
-    COOPANION_CHANNEL: STEAM ? 'steam' : 'github',
+    COOPANION_CHANNEL: BUILD.channel ?? 'github',
     COOPANION_SELF_UPDATE: SELF_UPDATE ? '1' : '0',
+    TINA_OTA_CONFIG: undefined,
+    TINA_OTA_ORIGIN: updatePolicy?.origin,
+    TINA_OTA_FINGERPRINT: updatePolicy?.fingerprint,
   },
 });
 
@@ -357,7 +383,7 @@ const settingsUrl = (path = '') => consoleUrl(`coopanion/${path}`);
  * header nor cookies, so the Origin sent on is the referrer's and no cookie goes along (a console behind a
  * login password does not open here). The answer streams back as it arrives; a redirect comes back as it
  * is, unfollowed. WebSockets do not pass through here; keepRemoteOut keeps the session's other traffic on
- * this machine, apart from the release check and the extension market's images, and its frames too.
+ * this machine, apart from the extension market's images, and its frames too.
  */
 const SETTINGS_PARTITION = 'persist:coopanion-settings';
 const WINDOW_DIR = join(APP_ROOT, 'build', 'console');
@@ -437,16 +463,14 @@ function forward(request, url, origin) {
   });
 }
 
-/** The latest Tina Self Evolution release, for the update status in the settings window's title bar. */
-const RELEASE_CHECK = 'https://api.github.com/repos/rtmhjx/tina-self-evolution/releases/latest';
 /** Images of the extension market: package icons and screenshots of the official index, and GitHub avatars. */
 const MARKET_IMAGES = ['https://raw.githubusercontent.com/Pal-AI-Lab/cortico-extensions/', 'https://avatars.githubusercontent.com/'];
 const isLocal = (url) => /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//.test(url);
-/** Requests of the settings session leave the machine only for the release check and the market's images. */
+/** Requests of the settings session leave the machine only for the market's images. */
 function keepRemoteOut(ses) {
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, answer) => {
     const marketImage = details.resourceType === 'image' && MARKET_IMAGES.some((prefix) => details.url.startsWith(prefix));
-    answer({ cancel: !(isLocal(details.url) || details.url === RELEASE_CHECK || marketImage) });
+    answer({ cancel: !(isLocal(details.url) || marketImage) });
   });
 }
 
@@ -506,7 +530,7 @@ function openSettings(path = '') {
   const area = screen.getPrimaryDisplay().workAreaSize;
   settings = new BrowserWindow({
     ...readSettingsSize(join(userData, 'settings-size.json'), area),
-    title: 'Tina Self Evolution', icon: WINDOW_ICON, autoHideMenuBar: true, show: false,
+    title: product.label, icon: WINDOW_ICON, autoHideMenuBar: true, show: false,
     ...settingsChromeOptions(process.platform),
     backgroundColor: '#f4f5f4',
     webPreferences: { partition: SETTINGS_PARTITION, preload: join(__dirname, 'settings-preload.cjs'), contextIsolation: true, sandbox: true, spellcheck: false },
@@ -514,7 +538,7 @@ function openSettings(path = '') {
   // the taskbar button takes its icon and relaunch target from the running program, not from a pinned
   // shortcut to the same app id whose program has moved (a reinstall elsewhere, a new portable folder)
   if (process.platform === 'win32' && app.isPackaged) {
-    settings.setAppDetails({ appId: APP_ID, appIconPath: process.execPath, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'Tina Self Evolution' });
+    settings.setAppDetails({ appId: APP_ID, appIconPath: process.execPath, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: product.label });
   }
   settings.once('ready-to-show', () => bringForward(settings));
   settings.on('page-title-updated', (e) => e.preventDefault());
@@ -572,15 +596,13 @@ async function ensurePet() {
 
 /**
  * Start at login. Electron's login items cover Windows and macOS; on Linux it is an XDG autostart entry
- * (~/.config/autostart/tina-self-evolution.desktop) that runs the AppImage, or the installed executable. An update gives the
- * AppImage another file name: the entry is pointed at the new file when the update installs, and at the running AppImage
- * when it starts and the entry names a file that is gone (`relinkAutostart`).
+ * (~/.config/autostart/tina-self-evolution.desktop). In-place updates preserve its launch path.
  * Windows reads `openAtLogin` back only for the value named after the app's id and with the same arguments;
  * the portable build names its value after its folder, so each copy has its own, and reads it from `launchItems`.
  */
-const AUTOSTART = join(app.getPath('home'), '.config', 'autostart', 'tina-self-evolution.desktop');
+const AUTOSTART = join(app.getPath('home'), '.config', 'autostart', product.slug + '.desktop');
 const LOGIN_ARGS = ['--background'];
-const LOGIN_NAME = PORTABLE ? `Tina Self Evolution ${PROGRAM_DIR}` : undefined;
+const LOGIN_NAME = PORTABLE ? `${product.label} ${PROGRAM_DIR}` : undefined;
 const loginItem = {
   get: () => (LINUX ? existsSync(AUTOSTART)
     : LOGIN_NAME ? app.getLoginItemSettings().launchItems.some((item) => item.name === LOGIN_NAME)
@@ -588,16 +610,11 @@ const loginItem = {
   set(on) {
     if (!LINUX) { app.setLoginItemSettings({ openAtLogin: on, args: LOGIN_ARGS, ...LOGIN_NAME ? { name: LOGIN_NAME } : {} }); return; }
     if (!on) { rmSync(AUTOSTART, { force: true }); return; }
-    const exe = process.env.APPIMAGE || process.execPath;
+    const exe = imagePath ?? process.execPath;
     mkdirSync(dirname(AUTOSTART), { recursive: true });
-    writeFileSync(AUTOSTART, `[Desktop Entry]\nType=Application\nName=Tina Self Evolution\nExec="${exe}" --background\nX-GNOME-Autostart-enabled=true\n`);
+    writeFileSync(AUTOSTART, `[Desktop Entry]\nType=Application\nName=${product.label}\nExec="${exe}" --background\nX-GNOME-Autostart-enabled=true\n`);
   },
 };
-
-/** The usage statistics report whether the app starts at login; the Core reads it when it (re)starts. */
-function noteAutostart() {
-  core.opts.env.COOPANION_AUTOSTART = app.isPackaged && loginItem.get() ? '1' : '0';
-}
 
 /**
  * The tray's "click through": every click passes through the pet, which still shows, walks and talks
@@ -634,6 +651,12 @@ function trayItems() {
   const t = T(), running = core.state === 'running';
   return [
     { label: t.trayOpenSettings, click: () => openSettings() },
+    // Core owns Link pairing and revocation. Only navigate on a user click.
+    // The live port can differ from the preferred one after a restart.
+    { label: t.trayCooLink, enabled: running, click: () => {
+      const url = consoleUrl('#/settings');
+      if (url && core.state === 'running') void shell.openExternal(url);
+    } },
     { label: petOnDesktop ? t.trayHidePet : t.trayShowPet, enabled: running, click: () => void togglePet().catch(() => { /* Core went away meanwhile */ }) },
     { label: clickThrough ? t.trayClickThroughOff : t.trayClickThroughOn, enabled: running, click: () => void setClickThrough(!clickThrough) },
     { type: 'separator' },
@@ -654,7 +677,7 @@ async function popupTray() {
 
 function refreshTray() {
   if (!tray) return;
-  tray.setToolTip(clickThrough ? T().trayClickThroughTip : 'Tina Self Evolution');
+  tray.setToolTip(clickThrough ? T().trayClickThroughTip : product.label);
   if (LINUX) tray.setContextMenu(Menu.buildFromTemplate(trayItems()));
 }
 
@@ -700,10 +723,11 @@ core.on('language', followLanguage);
 core.on('auto-update', (enabled) => {
   if (!SELF_UPDATE) return;
   if (updater) { updater.setEnabled(enabled); return; }
+  if (!enabled) return;
   updater = startUpdater({
     logDir: join(userData, 'logs'),
     enabled,
-    autostart: AUTOSTART,
+    policy: updatePolicy,
     tell: (step) => {
       updateStep = step;
       core.send({ type: 'companion:update', step });
@@ -717,7 +741,7 @@ core.on('update-install', () => {
   restartAfterUpdate = true;
   app.quit();
 });
-core.on('releases', () => void shell.openExternal(RELEASES_URL));
+if (RELEASES_URL) core.on('releases', () => void shell.openExternal(RELEASES_URL));
 // the ChatGPT sign-in page the introduction sends to the system browser; no other address is opened
 core.on('browse', (url) => { if (url.startsWith('https://auth.openai.com/')) void shell.openExternal(url); });
 core.on('state', (state, exit) => {
@@ -726,8 +750,8 @@ core.on('state', (state, exit) => {
     : exit.kind === 'ports-busy' ? T().corePortsBusy(exit.from, exit.to)
       : exit.kind === 'incomplete' ? T().coreIncomplete(RELEASES_URL, exit.logFile)
         : exit.kind === 'failed' ? T().coreFailed(exit.times, exit.code, exit.logFile) : T().coreRestarting(exit.code);
-  if (Notification.isSupported()) new Notification({ title: 'Tina Self Evolution', body: detail, icon: WINDOW_ICON }).show();
-  if (state === 'failed') dialog.showErrorBox('Tina Self Evolution', detail);
+  if (Notification.isSupported()) new Notification({ title: product.label, body: detail, icon: WINDOW_ICON }).show();
+  if (state === 'failed') dialog.showErrorBox(product.label, detail);
 });
 
 core.on('open', (path) => openSettings(path));
@@ -768,7 +792,7 @@ app.on('before-quit', (e) => {
 function askRestoreStranded() {
   const response = dialog.showMessageBoxSync({
     type: 'question',
-    title: 'Tina Self Evolution',
+    title: product.label,
     message: T().strandedMessage,
     detail: T().strandedDetail(STRANDED_DATA, dirname(DATA)),
     buttons: [T().strandedRestore, T().strandedKeep],
@@ -790,7 +814,7 @@ ipcMain.on('settings:language', (e) => { e.returnValue = language; });
 // start at login, shown in the settings window's 通用 section of a packaged app; null where it cannot be set
 ipcMain.on('settings:login-item', (e, on) => {
   if (!app.isPackaged) { e.returnValue = null; return; }
-  if (typeof on === 'boolean') { loginItem.set(on); noteAutostart(); return; }
+  if (typeof on === 'boolean') { loginItem.set(on); return; }
   e.returnValue = loginItem.get();
 });
 ipcMain.on('settings:update', (e) => { e.returnValue = { auto: SELF_UPDATE, step: updateLine() }; });
@@ -807,13 +831,12 @@ app.whenReady().then(() => {
   if (WINDOWS_INSTALL) {
     const failure = takeInstallerFailure(PROGRAM_DIR);
     if (failure) void dialog.showMessageBox({
-      type: 'warning', title: 'Tina Self Evolution', message: T().installUpdateFailed(failure.version), detail: failure.logFile,
+      type: 'warning', title: product.label, message: T().installUpdateFailed(failure.version), detail: failure.logFile,
     });
   }
   // figure packs from the Workshop: more pack directories for the desktop-pet World (core/companion.ts)
   if (STEAM) core.opts.env.COOPANION_PACK_ROOTS = require('./steam.cjs').workshopPackRoots(BUILD.steamAppId, join(userData, 'logs')).join(delimiter);
   buildTray();
-  noteAutostart();
   void core.start();
-  if (app.isPackaged && process.env.APPIMAGE) relinkAutostart(AUTOSTART, process.env.APPIMAGE);
+  if (app.isPackaged && imagePath) relinkAutostart(AUTOSTART, imagePath);
 });

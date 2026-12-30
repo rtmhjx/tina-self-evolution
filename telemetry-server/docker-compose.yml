@@ -1,7 +1,9 @@
 # docker compose --env-file .env up -d --build   (.env holds STATS_TOKEN)
 services:
   telemetry:
-    build: .
+    build:
+      context: ..
+      dockerfile: telemetry-server/Dockerfile
     restart: unless-stopped
     environment:
       STATS_TOKEN: ${STATS_TOKEN}

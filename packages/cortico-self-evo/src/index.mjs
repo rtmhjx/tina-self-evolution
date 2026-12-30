@@ -80,6 +80,7 @@ export {
   getTrial,
   listTrials,
   registerTrial,
+  rollbackTrial,
 } from './evo-ledger.mjs';
 
 export {
@@ -111,6 +112,12 @@ export {
   WORKSPACE_FILE_AND_SHELL_TOOLS,
   callSignature,
   classifyModel,
+  deviceResult,
+  deviceSurface,
+  interpretReceipt,
+  receiptState,
+  verifiedRetry,
+  transportFailed,
   detectCrossWorkspaceWriteMismatch,
   detectCrossWorkspaceWriteMismatches,
   detectShellGravity,

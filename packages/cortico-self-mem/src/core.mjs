@@ -324,8 +324,11 @@ export class SelfMem {
   }
 
 
-  async close() {
-    if (this.closed) return;
+  close() {
+    return this._closing ??= this._close();
+  }
+
+  async _close() {
     this.closed = true;
     const errors = [];
     const attempt = async (operation) => { try { await operation(); } catch (error) { errors.push(error); } };

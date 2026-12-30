@@ -25,6 +25,7 @@ test('replay engine runs end-to-end on synthetic multi-stream toolcalls + usage 
   const primaryCalls = [
     {
       ts: iso(-300),
+      activeTools: ['world_operator', 'workspace_edit', 'workspace_read'],
       run: 'r-syn-1',
       round: 1,
       resp: 'resp_1',
@@ -36,6 +37,7 @@ test('replay engine runs end-to-end on synthetic multi-stream toolcalls + usage 
     },
     {
       ts: iso(-290),
+      activeTools: ['world_operator', 'workspace_edit', 'workspace_read'],
       run: 'r-syn-1',
       round: 2,
       resp: 'resp_2',
@@ -46,6 +48,7 @@ test('replay engine runs end-to-end on synthetic multi-stream toolcalls + usage 
     },
     {
       ts: iso(-200),
+      activeTools: ['world_operator', 'workspace_edit', 'workspace_read'],
       run: 'r-syn-1',
       round: 3,
       resp: 'resp_3',
@@ -57,6 +60,7 @@ test('replay engine runs end-to-end on synthetic multi-stream toolcalls + usage 
     },
     {
       ts: iso(-190),
+      activeTools: ['world_operator', 'workspace_edit', 'workspace_read'],
       run: 'r-syn-1',
       round: 4,
       resp: 'resp_4',
@@ -127,10 +131,10 @@ test('replay engine runs end-to-end on synthetic multi-stream toolcalls + usage 
   assert.equal(report.summary.filesScanned, 2);
   assert.equal(report.summary.totalCallsScanned, 6);
   assert.equal(report.summary.totalRoundsSimulated, 6);
-  assert.ok(report.summary.shadowTriggeredRounds >= 4);
-  assert.ok(report.summary.strongClearGatedRounds >= 1);
-  assert.ok(report.summary.preFlightSalvageableHits >= 2);
-  assert.ok(report.summary.errorChannelRecoveries >= 2);
+  assert.equal(report.summary.shadowTriggeredRounds, 2);
+  assert.equal(report.summary.strongClearGatedRounds, 0);
+  assert.equal(report.summary.preFlightSalvageableHits, 0);
+  assert.equal(report.summary.errorChannelRecoveries, 0);
   assert.equal(report.latencyMs.samples, 6);
   assert.ok(Number.isFinite(report.latencyMs.p95Ms) && report.latencyMs.p95Ms >= 0);
   assert.ok(Number.isFinite(report.latencyMs.p50Ms) && report.latencyMs.p50Ms < 2.0);
@@ -234,7 +238,7 @@ test('replay engine natively parses standard Cortico WebUI cortico-diagnostics J
   assert.equal(report.summary.totalCallsScanned, 4);
   assert.equal(report.summary.totalRoundsSimulated, 4);
   assert.equal(report.summary.failedCallsObserved, 2);
-  assert.ok(report.summary.shadowTriggeredRounds >= 3);
+  assert.equal(report.summary.shadowTriggeredRounds, 1);
   assert.ok(report.byModel.some((m) => m.modelFamily === 'deepseek-flash'));
   assert.ok(report.byReflex.some((r) => r.reflexId === 'builtin-vs-workspace-read-guard'));
 

@@ -1,12 +1,8 @@
-// Built-in canonical tool schemas and thrown error-code registries for
-// standard Cortico built-in tools + Step 1/2 Self-Evolution packages:
-//   - cortico-world-self-evolution (workspace_read/edit/write/search/run/job)
-//   - cortico-world-peer-stream (peer_report)
-//   - cortico-world-hot-change (world_hot_change; legacy alias: world_operator)
-//   - Cortico built-in persona/core tools (read_file/write_file/edit_file/...)
-// Zero external paths or private dependencies.
-
+// Schema checks for offline replay. Keep Core, Bot, workspace, peer and hot
+// change synchronized via scripts/sync-tool-contracts.mjs in the desktop repo.
+// Old tool names remain readable when a recorded run predates these packages.
 import { createHash } from 'node:crypto';
+import toolParameters from './tool-parameters.json' with { type: 'json' };
 
 export const RESIDENT_PROTECTED_WORLDS = Object.freeze([
   'workspace-edit',
@@ -40,146 +36,17 @@ export const BUILTIN_TOOL_OWNERS = Object.freeze({
   console_send: 'cortico-core',
   web_search: 'cortico-core',
   end_turn: 'cortico-core',
+  mem_search: 'cortico-core',
+  mem_read: 'cortico-core',
+  mem_note: 'cortico-core',
+  mem_ledger: 'cortico-core',
+  self_memory_patch: 'cortico-core',
+  tina_review: 'cortico-core',
 });
 
 export const BUILTIN_TOOL_SCHEMAS = Object.freeze([
-  {
-    name: 'workspace_read',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['paths'],
-      properties: {
-        paths: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string', minLength: 1 } },
-        budget: { type: 'integer', minimum: 1, maximum: 40960 },
-      },
-    },
-  },
-  {
-    name: 'workspace_edit',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['path', 'edits'],
-      properties: {
-        path: { type: 'string', minLength: 1 },
-        version: { type: 'string', minLength: 1 },
-        edits: {
-          type: 'array',
-          minItems: 1,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['new'],
-            properties: {
-              at: { type: 'string', minLength: 1 },
-              old: { type: 'string', minLength: 1 },
-              new: { type: 'string' },
-            },
-          },
-        },
-      },
-    },
-  },
-  {
-    name: 'workspace_write',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['path', 'text'],
-      properties: {
-        path: { type: 'string', minLength: 1 },
-        text: { type: 'string' },
-        append: { type: 'boolean' },
-        exec: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    name: 'workspace_search',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        pattern: { type: 'string', minLength: 1 },
-        path: { type: 'string', minLength: 1 },
-        glob: { type: 'string', minLength: 1 },
-        literal: { type: 'boolean' },
-        context: { type: 'integer', minimum: 0, maximum: 10 },
-        max: { type: 'integer', minimum: 1, maximum: 500 },
-        filesOnly: { type: 'boolean' },
-        all: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    name: 'workspace_run',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        script: { type: 'string', minLength: 1 },
-        stdin: { type: 'string' },
-        session: { type: 'string', minLength: 1 },
-        steps: {
-          type: 'array',
-          minItems: 1,
-          maxItems: 12,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-              label: { type: 'string', minLength: 1 },
-              script: { type: 'string', minLength: 1 },
-              command: { type: 'string', minLength: 1 },
-              args: { type: 'array', items: { type: 'string' } },
-              stdin: { type: 'string' },
-            },
-          },
-        },
-        cwd: { type: 'string', minLength: 1 },
-        env: { type: 'object', additionalProperties: { type: 'string' } },
-        wait: { type: 'integer', minimum: 0, maximum: 600 },
-        timeout: { type: 'integer', minimum: 1 },
-      },
-    },
-  },
-  {
-    name: 'workspace_job',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['action'],
-      properties: {
-        action: { type: 'string', enum: ['wait', 'tail', 'cancel', 'list', 'input'] },
-        id: { type: 'string', minLength: 1 },
-        input: { type: 'string' },
-        wait: { type: 'integer', minimum: 0, maximum: 600 },
-        until: { type: 'string', minLength: 1, maxLength: 256 },
-        lines: { type: 'integer', minimum: 1 },
-      },
-    },
-  },
-  {
-    name: 'peer_report',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['taskId', 'status', 'summary'],
-      properties: {
-        taskId: { type: 'string', pattern: '^[A-Za-z0-9._-]{3,80}$' },
-        status: { type: 'string', enum: ['progress', 'need_decision', 'done', 'blocked', 'failed'] },
-        assignmentRev: { type: 'integer', minimum: 1 },
-        epoch: { type: 'integer', minimum: 0 },
-        hop: { type: 'integer', minimum: 1 },
-        reportSeq: { type: 'integer', minimum: 1 },
-        summary: { type: 'string', minLength: 1, maxLength: 16000 },
-        artifacts: { type: 'array', maxItems: 64, items: { type: 'string', minLength: 1, maxLength: 1024 } },
-        nextSuggestedAction: { type: 'string', maxLength: 2000 },
-        awaitingAsync: { type: 'boolean' },
-      },
-    },
-  },
+  ...Object.entries(toolParameters).map(([name, parameters]) => ({ name, parameters })),
+  // Legacy and external interfaces outside the four bundled descriptions.
   {
     name: 'world_operator',
     parameters: {
@@ -194,140 +61,6 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze([
         ttlMs: { type: 'integer', minimum: 1 },
         force: { type: 'boolean' },
         config: { type: 'object' },
-      },
-    },
-  },
-  {
-    name: 'world_hot_change',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['action'],
-      properties: {
-        action: { type: 'string', enum: ['catalog', 'mount', 'call', 'exec', 'unmount', 'status'] },
-        id: { type: 'string', minLength: 1, maxLength: 120 },
-        tool: { type: 'string', minLength: 1, maxLength: 120 },
-        args: { type: 'object' },
-        ttlMs: { type: 'integer', minimum: 1 },
-        force: { type: 'boolean' },
-        config: { type: 'object' },
-      },
-    },
-  },
-  {
-    name: 'read_file',
-    parameters: {
-      type: 'object',
-      required: ['path'],
-      properties: {
-        path: { type: 'string' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-      },
-    },
-  },
-  {
-    name: 'write_file',
-    parameters: {
-      type: 'object',
-      required: ['path', 'content'],
-      properties: {
-        path: { type: 'string' },
-        content: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'edit_file',
-    parameters: {
-      type: 'object',
-      required: ['path', 'old_string', 'new_string'],
-      properties: {
-        path: { type: 'string' },
-        old_string: { type: 'string' },
-        new_string: { type: 'string' },
-        replace_all: { type: 'boolean' },
-      },
-    },
-  },
-  {
-    name: 'append_file',
-    parameters: {
-      type: 'object',
-      required: ['path', 'content'],
-      properties: {
-        path: { type: 'string' },
-        content: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'delete_file',
-    parameters: {
-      type: 'object',
-      required: ['path'],
-      properties: {
-        path: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'move_file',
-    parameters: {
-      type: 'object',
-      required: ['from', 'to'],
-      properties: {
-        from: { type: 'string' },
-        to: { type: 'string' },
-        offset: { type: 'integer' },
-        limit: { type: 'integer' },
-      },
-    },
-  },
-  {
-    name: 'list_files',
-    parameters: {
-      type: 'object',
-      properties: {
-        dir: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'glob_files',
-    parameters: {
-      type: 'object',
-      required: ['glob_pattern'],
-      properties: {
-        glob_pattern: { type: 'string' },
-        target_directory: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'grep_files',
-    parameters: {
-      type: 'object',
-      required: ['pattern'],
-      properties: {
-        pattern: { type: 'string' },
-        path: { type: 'string' },
-        glob: { type: 'string' },
-        output_mode: { type: 'string' },
-        ignore_case: { type: 'boolean' },
-        context: { type: 'integer' },
-        head_limit: { type: 'integer' },
-      },
-    },
-  },
-  {
-    name: 'save_blob',
-    parameters: {
-      type: 'object',
-      required: ['handle', 'path'],
-      properties: {
-        handle: { type: 'string' },
-        path: { type: 'string' },
       },
     },
   },
@@ -354,13 +87,6 @@ export const BUILTIN_TOOL_SCHEMAS = Object.freeze([
       },
     },
   },
-  {
-    name: 'end_turn',
-    parameters: {
-      type: 'object',
-      properties: {},
-    },
-  },
 ]);
 
 const WORKSPACE_ERROR_CODES = [
@@ -383,6 +109,7 @@ const WORKSPACE_ERROR_CODES = [
   'WORKSPACE_JOB_INVALID_UNTIL',
   'WORKSPACE_JOB_NOT_FOUND',
   'WORKSPACE_JOB_NOT_RUNNING',
+  'WORKSPACE_MODE_CONFLICT',
   'WORKSPACE_NOT_FILE',
   'WORKSPACE_NOT_FOUND',
   'WORKSPACE_SEARCH_INVALID_PATTERN',

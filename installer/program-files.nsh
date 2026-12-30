@@ -1,10 +1,10 @@
 ; Top-level names owned by released Windows installers. Keep retired names for upgrades.
 !macro forProgramFiles OP
-  !insertmacro ${OP} "Tina Self Evolution.exe"
+  !insertmacro ${OP} "${APP_EXECUTABLE_FILENAME}"
   !insertmacro ${OP} "tina-swarm.cmd"
   !insertmacro ${OP} "resources"
   !insertmacro ${OP} "locales"
-  !insertmacro ${OP} "Uninstall Tina Self Evolution.exe"
+  !insertmacro ${OP} "${UNINSTALL_FILENAME}"
   !insertmacro ${OP} "chrome_100_percent.pak"
   !insertmacro ${OP} "chrome_200_percent.pak"
   !insertmacro ${OP} "d3dcompiler_47.dll"

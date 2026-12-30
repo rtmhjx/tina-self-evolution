@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 /**
  * English: text of the Core process that people read: the introduction in the pet's bubble, the notes
  * on failed requests and updates, Tina Self Evolution's own settings, and what the status bubble says. The keys
@@ -10,18 +12,18 @@ const MAC = process.platform === 'darwin';
 const en: CoreText = {
   /** Tina Self Evolution's own settings, on the Habits page and in the advanced settings. */
   settings: {
-    autoUpdate: { title: "Automatic updates", description: "Download updates automatically and install them when you quit. Turning this off stops checks and downloads immediately and prevents downloaded updates from installing automatically." },
+    autoUpdate: { title: "Automatic updates", description: "Download signed updates from the address below and install on quit. Turning this off stops checks, downloads and installation." },
     language: { title: 'Language', description: 'The interface and Coo use this language. Takes effect at once.' },
-    telemetry: { title: 'Anonymous usage statistics', description: 'Sends usage counts and settings, never conversations, to help improve Coopanion (survey.palailab.org). The fields are listed in docs/TELEMETRY.md.' },
+    telemetry: { title: "Usage statistics", description: "Sends a random installation ID and daily counts of launches, tokens, calls and errors. Excludes chats, keys and files." },
     contextRing: { title: 'Context ring', description: "Shows a ring in the Chat page's input box with how far the conversation is from being tidied up." },
-    roundsSoft: { title: 'Wrap-up reminder', suffix: 'requests', description: 'After this many model requests in one wake-up, Coo is reminded to finish the current task and end the turn.' },
-    roundsHard: { title: 'Requests per wake-up', suffix: 'requests', description: 'The most model requests in one wake-up; the turn ends when it is reached.' },
+    roundsSoft: { title: 'Request reminder', suffix: 'requests', description: 'Remind Coo after this many requests in one wake-up. Set 0 to turn the reminder off.' },
+    roundsHard: { title: 'Requests per wake-up', suffix: 'requests', description: 'End the turn at this many requests. Set 0 for no limit, which can increase model costs.' },
   },
 
   /** What the pet's bubble says after several model requests in a row failed. */
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `My last ${n} requests to the model failed. Error${status ? ` ${status}` : ''}: ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `My last ${n} requests to the model failed: this service requires the thinking to be sent back before every tool call, and Tina Self Evolution has that turned off for it. Please report this to the developers: https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `My last ${n} requests to the model failed: this service requires the thinking to be sent back before every tool call, and ${productLabel} has that turned off for it. Please report this to the developers: https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: 'Check the API Key on the Start page in settings, where you can test the connection.',
       model: 'Check the model name on the Start page in settings, where you can test the connection.',
@@ -45,6 +47,7 @@ const en: CoreText = {
 
   /** The status bubble: the tool Coo is using. */
   status: {
+    computer: 'Using a desktop tool', mobile: 'Using a phone tool', controls: 'Opening control settings', notes: 'Working with notes', review: 'Reviewing tool results',
     read: 'Reading', browse: 'Browsing', memory: 'memory', find: 'Looking for', search: 'Searching', write: 'Writing', edit: 'Editing', append: 'Adding to',
     delete: 'Deleting', moveFile: 'Moving', save: 'Saving', screen: 'Looking at the screen', windows: 'Looking at the open windows', rightClick: 'Right-clicking', doubleClick: 'Double-clicking', click: 'Clicking',
     move: 'Moving the mouse', drag: 'Dragging', mouseDown: 'Pressing the mouse button', mouseUp: 'Releasing the mouse button', scroll: 'Scrolling', focus: 'Switching windows', type: 'Typing', key: 'Pressing', wait: 'Waiting',

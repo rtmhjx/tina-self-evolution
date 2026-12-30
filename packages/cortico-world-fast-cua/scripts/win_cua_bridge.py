@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windows Session-1 HTTP CUA Bridge for cortico-world-fast-cua@0.1.8 (W-1134 stage 1).
+"""Windows Session-1 HTTP CUA Bridge for cortico-world-fast-cua@0.1.8.
 
 Target runtime: C:\\Python314\\python.exe (stdlib + Pillow/PIL; optional mss + winrt-Windows.Media.Ocr).
 Binds to 127.0.0.1:18795 by default and requires Authorization: Bearer <token>
@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
-VERSION = "0.1.8-w1134"
+VERSION = "0.1.8"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18795
 DEFAULT_TOKEN_ENV = "TINA_WIN_CUA_TOKEN"

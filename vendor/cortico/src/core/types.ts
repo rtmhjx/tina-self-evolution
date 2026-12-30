@@ -42,9 +42,11 @@ export interface EventEnvelope {
   tags?: readonly EventTag[];
   /**
    * 是否可进入模型上下文；缺省为 deliver。
-   * archive-only 由候选处理结果承载投递；水位之后且未被结果引用的外部原始事件可在重启时补投。
+   * archive-only 记录留在事件库。等待候选处理的原文可能在重启时补投。
    */
   contextDelivery?: 'deliver' | 'archive-only';
+  /** Core 在接收时已决定只归档。即使较早的事件阻塞投递水位，重启也不补投这条原文。 */
+  finalArchive?: true;
   /**
    * 产生方生成的正文，直接进入上下文。
    * Core 不改写正文；事件库 cursor 不属于正文，平台消息 id 由 World 自行标注。
@@ -89,7 +91,7 @@ export type DeferredRendered = string | { text: string; blobs?: BlobInput[] };
  */
 export type CandidateSourceEvent = Omit<
   EventEnvelope,
-  'cursor' | 'source' | 'origin' | 'contextDelivery' | 'blobs'
+  'cursor' | 'source' | 'origin' | 'contextDelivery' | 'finalArchive' | 'blobs'
 > & { blobs?: BlobInput[] };
 
 /** 候选处理生成的事件；时间戳和游标在投递时分配，附件在投递时落库，可直接引用原始事件的 BlobRef。 */
@@ -729,7 +731,7 @@ export interface WorldHost {
    * internal 仅用于内部机制或已认证操作员通道，不得用于来源未经认证的外部内容。
    */
   pushEvent(
-    e: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'blobs'> & { origin?: EventOrigin; blobs?: BlobInput[] },
+    e: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'finalArchive' | 'blobs'> & { origin?: EventOrigin; blobs?: BlobInput[] },
     opts?: PushOptions,
   ): Promise<EventEnvelope>;
   /**
@@ -1029,8 +1031,8 @@ export interface World {
    */
   onTurnEnded?(context?: IncompleteTurnContext): void;
   /**
-   * 本 World 产生的事件离开队列时调用：delivered 表示已写入主 session，discarded 表示被操作者
-   * 清空队列丢弃。经 withdrawPending 撤回的事件不通知；drainPendingEvents 取走的事件只在
+   * delivered 表示本 World 的事件已写入主 session，discarded 表示因清空队列或超出重启补投上限
+   * 被丢弃。经 withdrawPending 撤回的事件不通知；drainPendingEvents 取走的事件只在
    * 之后经 queueExternalEvents 写入 session 时通知。
    */
   onEventsSettled?(events: readonly EventEnvelope[], outcome: 'delivered' | 'discarded'): void;

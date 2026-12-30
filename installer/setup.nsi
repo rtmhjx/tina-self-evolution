@@ -9,11 +9,10 @@
 !include "multiUser.nsh"
 !undef ONE_CLICK
 !include "installer.nsh"
-!include "StrContains.nsh"
 !include "program-files.nsh"
 
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\Tina Self Evolution"
+InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_FILENAME}"
 
 Var appExe
 
@@ -21,8 +20,8 @@ Var appExe
 
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION StartInstalledApp
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE SelectInstallFolder
 !insertmacro MUI_PAGE_DIRECTORY
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SelectInstallFolder
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -30,8 +29,8 @@ Var appExe
 !insertmacro addLangs
 !include /CHARSET=UTF8 "i18n\install.nsh"
 
-!macro requireInstallerLock
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${APP_GUID}") p .r0 ?e'
+!macro lockInstaller NAME
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${NAME}") p .r0 ?e'
   Pop $1
   ${If} $0 == 0
   ${OrIf} $1 == 183
@@ -43,6 +42,18 @@ Var appExe
     SetErrorLevel 2
     Quit
   ${EndIf}
+!macroend
+
+; A fresh empty folder can be selected by installers of two products at once.
+!macro requireInstallerLock
+  !insertmacro lockInstaller "io.github.rtmhjx.tina-products.install"
+  !insertmacro lockInstaller "${APP_GUID}"
+!macroend
+
+!macro refuseDirectory
+  MessageBox MB_OK|MB_ICONSTOP "$(wrongFolder)" /SD IDOK
+  SetErrorLevel 2
+  Abort
 !macroend
 
 Function .onInit
@@ -63,7 +74,7 @@ Function .onInit
   ${AndIfNot} ${isUpdated}
   ${AndIf} $0 == ""
   ${AndIf} $perUserInstallationFolder == ""
-    StrCpy $INSTDIR "$PROFILE\Tina Self Evolution"
+    StrCpy $INSTDIR "$PROFILE\${PRODUCT_FILENAME}"
   ${EndIf}
   !ifdef APP_ARM64_UNPACKED_SIZE
     SectionSetSize 0 ${APP_ARM64_UNPACKED_SIZE}
@@ -74,12 +85,9 @@ FunctionEnd
 
 Function SelectInstallFolder
   Call IdentifyInstallation
-  ${If} $ownsPreviousFiles == 0
-  ${AndIfNot} ${FileExists} "$INSTDIR\data\home\*.*"
-    ${StrContains} $0 "${APP_FILENAME}" $INSTDIR
-    ${If} $0 == ""
-      StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
-    ${EndIf}
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "$(wrongFolder)"
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -90,6 +98,16 @@ FunctionEnd
 
 Section "Install" INSTALL_SECTION_ID
   !insertmacro requireInstallerLock
+  ; Silent /D installs do not pass through the directory page.
+  Call IdentifyInstallation
+  ${If} ${Errors}
+    !insertmacro refuseDirectory
+  ${EndIf}
+  ${If} ${isUpdated}
+  ${AndIf} $ownsPreviousFiles == 0
+  ${AndIf} $activeTransaction == 0
+    !insertmacro refuseDirectory
+  ${EndIf}
   StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   Call InstallPayload
   ${If} ${Silent}
@@ -114,18 +132,22 @@ FunctionEnd
 Section "Uninstall"
   !insertmacro requireInstallerLock
 un_wait_for_app:
+  Call un.IdentifyInstallation
+  ${If} ${Errors}
+  ${OrIf} $ownsPreviousFiles == 0
+  ${OrIf} $activeTransaction != 0
+    !insertmacro refuseDirectory
+  ${EndIf}
   !insertmacro waitForApp
   ${If} $0 != 0
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY un_wait_for_app
     SetErrorLevel 2
     Abort
   ${EndIf}
-  !insertmacro reportUninstall
   SetOutPath $TEMP
   !insertmacro forProgramFiles removeProgramFile
   !insertmacro setInstallPaths
   Call un.CleanRetired
-  RMDir /r "$updateDir"
   RMDir "$INSTDIR"
   ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
   ${If} $0 == $INSTDIR

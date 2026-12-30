@@ -58,8 +58,8 @@ test('cross-workspace write_file -> workspace_* mismatch detected on assertion/f
   assert.equal(runFail.signal, 'cross_workspace_write_mismatch');
   assert.equal(runFail.count, 1);
   assert.equal(runFail.events[0].reason, 'assertion_failed');
-  assert.match(runFail.hint, /workspace_write/);
-  assert.match(runFail.hint, /人格目录/);
+  assert.doesNotMatch(runFail.hint, /workspace_write/);
+  assert.match(runFail.hint, /different file roots/);
   const readUnchanged = detectCrossWorkspaceWriteMismatches([write, { tool: 'workspace_read', args: { paths: ['solution.js'] }, receipt: 'READ solution.js\n1:aa|function old() {}' }]);
   assert.equal(readUnchanged.detected, true);
   assert.equal(readUnchanged.events[0].reason, 'verify_unchanged');

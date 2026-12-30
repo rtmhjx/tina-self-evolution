@@ -55,7 +55,11 @@ export function createChat({ icons, onAnswer, onProject }) {
 
   const add = {
     user: (m) => put(node('msg me', `${m.images?.length ? `<div class="pics">${m.images.map((u) => `<img src="${u}" alt="">`).join('')}</div>` : ''}${m.text ? `<div class="line">${esc(m.text)}</div>` : ''}${m.via === 'voice' ? `<span class="via">${icons.mic}${S.voice}</span>` : m.via === 'desk' ? `<span class="via">${icons.desk}${S.desk}</span>` : ''}`), m.ts),
-    say: (m) => { let n; for (const b of m.beats) n = put(node('msg coo', `<div class="line">${esc(b.text)}</div>${b.mood ? `<span class="mood">${esc(b.mood)}</span>` : ''}`), m.ts); return n; },
+    say: (m) => {
+      const rows = m.beats.map(b => put(node('msg coo', `<div class="line">${esc(b.text)}</div>${b.mood ? `<span class="mood">${esc(b.mood)}</span>` : ''}`), m.ts));
+      // DOM insertion only. 聊天页可能在后台，写入不能证明已读。
+      return m.beats.some(b => b.text) && rows.every((row, i) => row.isConnected && row.firstChild.textContent === m.beats[i].text);
+    },
     activity: (m) => {
       const n = put(node('steps', `<button type="button" aria-expanded="false"><i class="chev"></i>${esc(m.steps.length === 1 ? m.steps[0] : S.steps(m.steps.length))}<span>${(m.ms / 1000).toFixed(0)} 秒</span></button><ol hidden>${m.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`), m.ts);
       const b = n.firstChild, ol = n.lastChild;
@@ -84,7 +88,7 @@ export function createChat({ icons, onAnswer, onProject }) {
       if (feed.childElementCount > 300) feed.firstChild.remove();
       if (follow) feed.scrollTop = feed.scrollHeight;
     },
-    add(m) { list.querySelector('.chat-empty')?.remove(); add[m.kind](m); },
+    add(m) { list.querySelector('.chat-empty')?.remove(); return add[m.kind](m); },
     fill(items) { list.innerHTML = ''; last = 0; if (!items.length) list.append(node('chat-empty', S.empty)); for (const m of items) add[m.kind](m); toEnd(false); },
     typing(on) { const follow = nearEnd(); if (on) list.append(typing); else typing.remove(); if (on && follow) toEnd(true); },
     shown() { toEnd(false); },

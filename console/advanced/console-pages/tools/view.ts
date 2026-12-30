@@ -98,11 +98,9 @@ function toolSchemaCard(ui: WebUi, schema: ToolSchemaDoc): CardEntry {
   // a name too long for its column ends in an ellipsis (styles.css); the pointer on it shows it whole
   const title = ui.h('span', 'tool-schema-title', schema.name);
   title.title = schema.name;
-  summary.append(
-    title,
-    ui.h('span', 'tool-schema-short', schema.description || S.noDescription),
-    ui.pill(S.paramCount(rows.length)),
-  );
+  const description = ui.h('span', 'tool-schema-short', schema.description || S.noDescription);
+  description.title = description.textContent ?? '';
+  summary.append(title, description, ui.pill(S.paramCount(rows.length)));
   card.appendChild(summary);
 
   const body = ui.h('div', 'tool-schema-body');

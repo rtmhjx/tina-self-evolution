@@ -1,3 +1,4 @@
+import { productLabel } from '../../../product.ts';
 import type { en } from './strings.ts';
 
 export const S: Partial<typeof en> = {
@@ -38,7 +39,7 @@ export const S: Partial<typeof en> = {
   removeInUseProvider: '還有模型連線在用這個供應商，先刪除這些連線。',
   removeBody: '將從共用擴充功能目錄移除此擴充套件，重新啟動處理程序後生效。使用它的其他 Bot 也會受到影響。不會刪除 Memory、既有設定或本機擴充功能原始碼。',
   builtin: '內建擴充功能',
-  builtinNote: '隨 Tina Self Evolution 提供，版本跟隨 Tina Self Evolution，不能單獨刪除或更換版本。',
+  builtinNote: `隨 ${productLabel} 提供，版本跟隨 ${productLabel}，不能單獨刪除或更換版本。`,
 
   installedAction: '安裝',
   updatedAction: '更新',

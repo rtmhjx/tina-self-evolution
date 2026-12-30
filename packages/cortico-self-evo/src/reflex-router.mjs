@@ -5,8 +5,18 @@
 import { createHash } from 'node:crypto';
 import { segmentForFts } from './text-tf.mjs';
 import { renderPeerGauge } from './gauge.mjs';
-import { empiricalFailPosterior, isProtectedRedline, projectReflex } from './reflex-store.mjs';
+import { empiricalFailPosterior, estimateTokens, isProtectedRedline, projectReflex } from './reflex-store.mjs';
 import { detectToolSurfaceOverlap } from './telemetry-signals.mjs';
+import { BUILTIN_TOOL_OWNERS } from './builtin-contracts.mjs';
+
+function mentionsAvailableTools(text, available, declared) {
+  const names = text.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
+  for (const [, name] of text.matchAll(/\b([a-z]\w+)\s*\(\s*\{/g)) {
+    if (!available.has(name)) return false;
+  }
+  return names.every(name => available.has(name) || !(Object.hasOwn(BUILTIN_TOOL_OWNERS, name)
+    || declared.includes(name) || /^(?:peer_|mem_|self_memory_|coodock_|milkcoo_app_|(?:pet_)?cua_)/.test(name)));
+}
 
 const GENERIC_SUBWORD_STOPS = new Set(['workspace', 'world', 'peer', 'file', 'files', 'tool']);
 const MAX_TRACKED_SESSIONS = 512;
@@ -58,7 +68,7 @@ export class ReflexRouter {
   constructor(store, options = {}) {
     this.store = store;
     this.defaultMaxCardsPerRound = Number.isInteger(options.maxCardsPerRound)
-      ? Math.max(1, options.maxCardsPerRound)
+      ? Math.max(0, options.maxCardsPerRound)
       : 2;
     this.defaultMaxTokensPerSession = options.maxTokensPerSession === null || options.maxTokensPerSession === Infinity
       ? Infinity
@@ -80,6 +90,7 @@ export class ReflexRouter {
 
   refreshIndex() {
     this.reflexes = this.store.listReflexes({ status: 'active' });
+    this.revision = this.store.catalogRevision;
     this.byError.clear();
     this.bySmell.clear();
     this.byTool.clear();
@@ -129,6 +140,7 @@ export class ReflexRouter {
       );
     }
 
+    this.hasKeywords = [...this.keywordTokens.values()].some(words => words.size);
     this.masteryCache.clear();
     for (const m of this.store.listMastery()) {
       this.masteryCache.set(`${m.modelFamily}::${m.reflexId}`, m);
@@ -139,10 +151,11 @@ export class ReflexRouter {
     const key = `${modelFamily}::${reflexId}`;
     let m = this.masteryCache.get(key);
     if (!m) {
-      m = this.store.getMastery(modelFamily, reflexId, defaultLevel);
+      m = this.store.emptyMastery?.(modelFamily, reflexId, defaultLevel)
+        ?? this.store.getMastery(modelFamily, reflexId, defaultLevel);
       this.masteryCache.set(key, m);
     }
-    return m;
+    return m.exposures === 0 && m.activeLevel !== 'L0' ? { ...m, activeLevel: defaultLevel } : m;
   }
 
   _getOrCreateSession(sessionId) {
@@ -157,6 +170,27 @@ export class ReflexRouter {
       this.sessions.set(key, sess);
     }
     return sess;
+  }
+
+  /** Share this request's remaining budget with the Bot. A control case
+   * must fit the same reference as its paired arm, but costs no injected
+   * tokens. Persist eligibility before charging or modifying the wire. */
+  adviceBudget(sessionId, route) {
+    const session = this.sessions.get(String(sessionId));
+    let cards = route.remainingCards;
+    let tokens = route.remainingTokens;
+    return (text, commit, show = true) => {
+      if (!session || this.sessions.get(String(sessionId)) !== session
+          || session.lastRound !== route.round || cards < 1) return false;
+      const cost = estimateTokens(text);
+      if (!cost || cost > tokens || !commit()) return false;
+      if (show) {
+        cards--;
+        tokens -= cost;
+        session.tokensUsed += cost;
+      }
+      return true;
+    };
   }
 
   resetSession(sessionId) {
@@ -231,12 +265,13 @@ export class ReflexRouter {
    */
   route(frame = {}) {
     const t0 = performance.now();
+    if (this.revision !== this.store.catalogRevision) this.refreshIndex();
     const {
       sessionId = null,
       modelFamily = 'unknown',
-      modelTier = 'weak',
+      modelTier = 'unknown',
       provider = 'default',
-      wireFormat = 'openai-json',
+      wireFormat = 'unknown',
       channel = 'direct',
       role = null,
       userText = '',
@@ -262,7 +297,7 @@ export class ReflexRouter {
       maxCardsPerRound = undefined,
       maxTokensPerSession = undefined,
       respectCooldowns = undefined,
-      includeGauge = true,
+      includeGauge = false,
       turnId = null,
       probeRoll = null,
     } = frame;
@@ -287,11 +322,13 @@ export class ReflexRouter {
       ? Infinity
       : Math.max(0, Number(rawSessionCap));
 
-    const defaultLevel = modelTier === 'strong' ? 'L1' : modelTier === 'medium' ? 'L2' : 'L3';
+    const defaultLevel = modelTier === 'weak' ? 'L3' : modelTier === 'strong' ? 'L1' : 'L2';
     const baseFog = computeBrainFog({ ctxRatio, matchedError: false, dupStreak, stalledOrResynced });
-    const qTokens = userText ? segmentForFts(userText, { forQuery: true }) : [];
-    const allowedSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
+    const qTokens = userText && this.hasKeywords ? segmentForFts(userText, { forQuery: true }) : [];
     const activeToolSet = new Set(activeTools);
+    const allowedSet = Array.isArray(allowedTools)
+      ? new Set(allowedTools.filter(t => !Array.isArray(frame.activeTools) || activeToolSet.has(t)))
+      : activeToolSet;
     const observedToolSet = new Set(observedTools);
     const smellSet = new Set(badSmells);
     const signalSet = new Set(Array.isArray(signals) ? signals : []);
@@ -319,8 +356,13 @@ export class ReflexRouter {
         suppressed.push({ id: r.id, reason: 'excluded-channel' });
         continue;
       }
-      if (Array.isArray(sc.includeRoles) && sc.includeRoles.length > 0 && role && !sc.includeRoles.includes(role)) {
+      if (Array.isArray(sc.includeRoles) && sc.includeRoles.length > 0 && !sc.includeRoles.includes(role)) {
         suppressed.push({ id: r.id, reason: 'role-scope' });
+        continue;
+      }
+      if (sc.injectTiers?.length && !sc.injectTiers.includes('*') && !sc.injectTiers.includes(modelTier)
+          && !sc.injectTiers.includes(baseFog.fogState) && !lastErrorCode && !isProtectedRedline(r)) {
+        suppressed.push({ id: r.id, reason: 'tier-scope' });
         continue;
       }
       if (Array.isArray(sc.providers) && !sc.providers.includes('*') && !sc.providers.includes(provider)) {
@@ -331,7 +373,7 @@ export class ReflexRouter {
         suppressed.push({ id: r.id, reason: 'wire-format-scope' });
         continue;
       }
-      if (allowedSet && r.stage !== 'kit') {
+      if (allowedSet) {
         const tools = r.triggers?.tools || [];
         if (tools.length && !tools.some((t) => allowedSet.has(t))) {
           suppressed.push({ id: r.id, reason: 'tool-not-allowed' });
@@ -340,6 +382,12 @@ export class ReflexRouter {
       }
 
       const sg = r.triggers?.signalGate || null;
+      if (r.stage === 'kit' && r.kit?.verb && !allowedSet.has(r.kit.verb)) {
+        suppressed.push({ id: r.id, reason: 'operator-unavailable' });
+        continue;
+      }
+      if (sg?.errorOnly && !(lastErrorCode && r.triggers.errorCodes.includes(lastErrorCode)
+          && r.triggers.tools.includes(lastTool) && allowedSet.has(lastTool))) continue;
       if (sg && Array.isArray(sg.requireAllowedToolsAny) && sg.requireAllowedToolsAny.length > 0 && allowedSet) {
         if (!sg.requireAllowedToolsAny.some((t) => allowedSet.has(t))) {
           suppressed.push({ id: r.id, reason: 'required-tool-unavailable' });
@@ -349,12 +397,14 @@ export class ReflexRouter {
 
       let matchedError = null;
       let tError = 0;
-      if (lastErrorCode && (r.triggers?.errorCodes?.includes(lastErrorCode) || r.errorRx?.[lastErrorCode])) {
+      const sourceMatches = !r.triggers.tools.length
+        || (r.triggers.tools.includes(lastTool) && allowedSet.has(lastTool));
+      if (sourceMatches && lastErrorCode && (r.triggers?.errorCodes?.includes(lastErrorCode) || Object.hasOwn(r.errorRx ?? {}, lastErrorCode))) {
         matchedError = lastErrorCode;
         tError = 1.0;
       } else {
-        for (const sm of smellSet) {
-          if (r.triggers?.badSmells?.includes(sm) || r.errorRx?.[sm]) {
+        for (const sm of sourceMatches ? smellSet : []) {
+          if (r.triggers?.badSmells?.includes(sm) || Object.hasOwn(r.errorRx ?? {}, sm)) {
             matchedError = sm;
             tError = 1.0;
             break;
@@ -468,13 +518,13 @@ export class ReflexRouter {
         ? Math.min(r.baseFailPrior, 0.02)
         : modelTier === 'medium'
           ? Math.min(r.baseFailPrior, 0.18)
-          : Math.max(r.baseFailPrior, 0.40);
+          : modelTier === 'weak' ? Math.max(r.baseFailPrior, 0.40) : r.baseFailPrior;
       const pFail = empiricalFailPosterior(mastery, tierPrior, 5);
       const eLoss = triggerScore * Math.min(1, pFail * fog.phi) * r.avgWasteTokens;
 
       let level;
       if (matchedError) {
-        level = dupStreak >= 1 ? 'L2' : 'L1';
+        level = !sg?.errorOnly && dupStreak >= 1 ? 'L2' : 'L1';
       } else if (r.stage === 'kit' && mastery.activeLevel === 'L0') {
         level = 'L0';
       } else if (eLoss >= 280 && (mastery.activeLevel === 'L3' || fog.fogState === 'foggy' || modelTier === 'weak')) {
@@ -515,6 +565,10 @@ export class ReflexRouter {
       }
 
       const projected = projectReflex(r, level, matchedError, { toolSurfaceOverlap: effectiveOverlap });
+      if (!mentionsAvailableTools(projected.text, allowedSet, r.triggers.tools)) {
+        suppressed.push({ id: r.id, reason: 'referenced-tool-unavailable' });
+        continue;
+      }
       if (!projected.text || projected.tokens <= 0) {
         suppressed.push({ id: r.id, reason: wasProbe ? 'ablation-probe-silent' : 'l1-silent-no-error', wasProbe });
         continue;
@@ -563,7 +617,7 @@ export class ReflexRouter {
         usedTokens += item.projected.tokens;
       } else if (item.level === 'L3') {
         const smaller = projectReflex(item.reflex, 'L2', item.matchedError, { toolSurfaceOverlap: effectiveOverlap });
-        if (smaller.text && usedTokens + smaller.tokens <= effectiveRoundBudget) {
+        if (smaller.text && mentionsAvailableTools(smaller.text, allowedSet, item.reflex.triggers.tools) && usedTokens + smaller.tokens <= effectiveRoundBudget) {
           selected.push({ ...item, projected: smaller, level: 'L2' });
           usedTokens += smaller.tokens;
         } else {
@@ -612,6 +666,8 @@ export class ReflexRouter {
       round: currentRound,
       toolSurfaceOverlap: effectiveOverlap,
       sessionTokensUsed,
+      remainingCards: Math.max(0, effectiveMaxCards - selected.length),
+      remainingTokens: Math.max(0, effectiveRoundBudget - usedTokens),
       sessionBudgetRemaining: Number.isFinite(effectiveSessionCap)
         ? Math.max(0, effectiveSessionCap - sessionTokensUsed)
         : null,
@@ -633,49 +689,30 @@ function isCorticoRecord(rec) {
   return Boolean(rec && typeof rec === 'object' && rec.version === 2 && rec.item && typeof rec.item === 'object');
 }
 
-function attachTailToLastFrame(outbound, tail) {
-  const last = outbound.at(-1);
-
+// An unsupported final frame cannot carry a transient hint. In particular,
+// never synthesize a new user turn or append text to a system message.
+function tailSlot(last) {
   if (isCorticoRecord(last)) {
     const item = last.item;
-    if (item.type === 'function_call_output') {
-      if (typeof item.output === 'string') {
-        item.output = item.output ? `${item.output.trimEnd()}\n\n${tail}` : tail;
-        return outbound;
-      }
-      if (Array.isArray(item.output)) {
-        item.output.push({ type: 'input_text', text: `\n\n${tail}` });
-        return outbound;
-      }
-    }
-    if (item.type === 'message' && item.role !== 'assistant') {
-      if (typeof item.content === 'string') {
-        item.content = item.content ? `${item.content.trimEnd()}\n\n${tail}` : tail;
-        return outbound;
-      }
-      if (Array.isArray(item.content)) {
-        item.content.push({ type: 'input_text', text: `\n\n${tail}` });
-        return outbound;
-      }
-    }
-    outbound.push({
-      version: 2,
-      item: {
-        type: 'message',
-        role: 'user',
-        status: 'completed',
-        content: [{ type: 'input_text', text: tail }],
-      },
-      context: { ephemeral: true },
-    });
-    return outbound;
+    if (item.type === 'function_call_output') return [item, 'output'];
+    if (item.type === 'message' && item.role === 'user') return [item, 'content'];
+  } else if (last?.role === 'user' || last?.role === 'tool') {
+    if (typeof last.content === 'string') return [last, 'content'];
   }
+  return [];
+}
 
-  if (last && last.role !== 'assistant' && typeof last.content === 'string') {
-    last.content = last.content ? `${last.content.trimEnd()}\n\n${tail}` : tail;
-    return outbound;
-  }
-  outbound.push({ role: 'user', content: tail });
+export function canAttachTail(records) {
+  if (!Array.isArray(records)) return false;
+  const [target, field] = tailSlot(records.at(-1));
+  return Boolean(target && (typeof target[field] === 'string' || Array.isArray(target[field])));
+}
+
+function attachTailToLastFrame(outbound, tail) {
+  if (!canAttachTail(outbound)) return outbound;
+  const [target, field] = tailSlot(outbound.at(-1));
+  if (Array.isArray(target[field])) target[field].push({ type: 'input_text', text: `\n\n${tail}` });
+  else target[field] += target[field] ? `\n\n${tail}` : tail;
   return outbound;
 }
 
@@ -704,7 +741,7 @@ export function buildRequestTailOverlay(sessionRecords, routeResult) {
   const tailText = String(routeResult?.tailText || '').trim();
   const sessionHash = hashRecords(sessionRecords);
   const prefixBeforeLastHash = hashRecords(sessionRecords.slice(0, -1));
-  if (!tailText) {
+  if (!tailText || !canAttachTail(sessionRecords)) {
     return {
       outbound: structuredClone(sessionRecords),
       tailText: '',

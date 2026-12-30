@@ -65,12 +65,12 @@ final class CooHttp {
         }
     }
 
-    /** Probes the configured LAN address when on Wi-Fi; verifies protocol & server_id before switching. */
+    /** The caller owns the network generation. A late result must not
+     * resurrect a disconnected Wi-Fi route or change another profile. */
     static boolean probeLan(Settings settings, LocalStore store) {
         String lan = settings.lanEndpoint();
         String wan = settings.remoteEndpoint();
         if (settings.hasPublicRelay() || lan.isEmpty() || wan.isEmpty() || !"remote_main".equals(settings.mainTarget())) {
-            Settings.setLanReachable(false);
             return false;
         }
         HttpURLConnection conn = null;
@@ -81,7 +81,6 @@ final class CooHttp {
             conn.setReadTimeout(1500);
             conn.setRequestProperty("Authorization", "Bearer " + token);
             if (conn.getResponseCode() != 200) {
-                Settings.setLanReachable(false);
                 return false;
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -92,19 +91,12 @@ final class CooHttp {
             }
             JSONObject health = new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
             if (!health.optBoolean("ok") || !"tina-mobile/1".equals(health.optString("protocol"))) {
-                Settings.setLanReachable(false);
                 return false;
             }
             String serverId = health.optString("server_id", "");
             String expectedServer = store.currentCooServer(wan);
-            if (!expectedServer.isEmpty() && !expectedServer.equals(serverId)) {
-                Settings.setLanReachable(false);
-                return false;
-            }
-            Settings.setLanReachable(true);
-            return true;
+            return !serverId.isEmpty() && (expectedServer.isEmpty() || expectedServer.equals(serverId));
         } catch (Exception unreachable) {
-            Settings.setLanReachable(false);
             return false;
         } finally {
             if (conn != null) conn.disconnect();

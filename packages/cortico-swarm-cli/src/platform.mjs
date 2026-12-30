@@ -17,6 +17,20 @@ export const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 export const RM_RETRY_OPTS = Object.freeze({ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
 /**
+ * Ambient credentials and shell/Node hooks stay with the launcher. Each
+ * service gets a private home and only the credentials supplied to its role.
+ */
+export function serviceEnv(home, source = process.env) {
+  const keep = /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|LANG|LC_ALL)$/i;
+  const env = { HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
+  for (const key of Object.keys(source)) {
+    if (keep.test(key)) env[key] = source[key];
+  }
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+  return env;
+}
+
+/**
  * Create a structured CLI/SDK error with a machine-readable code.
  *
  * @param {string} code

@@ -6,77 +6,88 @@
       "path": "packages/cortico-world-self-evolution",
       "previousVersion": "3.5.5",
       "firstVersion": "3.5.6-tina.0",
-      "mitSha256": "612d2caed9755b4fe0258881d4861c71c307e99982787e12619500339055cdb6"
+      "mitSha256": "612d2caed9755b4fe0258881d4861c71c307e99982787e12619500339055cdb6",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-peer-stream",
       "path": "packages/cortico-world-peer-stream",
       "previousVersion": "3.5.3",
       "firstVersion": "3.5.4-tina.0",
-      "mitSha256": "612d2caed9755b4fe0258881d4861c71c307e99982787e12619500339055cdb6"
+      "mitSha256": "612d2caed9755b4fe0258881d4861c71c307e99982787e12619500339055cdb6",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-hot-change",
       "path": "packages/cortico-world-hot-change",
       "previousVersion": "0.1.6",
       "firstVersion": "0.1.7-tina.0",
-      "mitSha256": "b9b57c9bd63a12b9046d4425504b12b658e98d54be5905f81df23d5e8ea0d134"
+      "mitSha256": "b9b57c9bd63a12b9046d4425504b12b658e98d54be5905f81df23d5e8ea0d134",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-self-evo",
       "path": "packages/cortico-self-evo",
       "previousVersion": "3.5.2",
       "firstVersion": "3.5.3-tina.0",
-      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4"
+      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-self-mem",
       "path": "packages/cortico-self-mem",
       "previousVersion": "3.5.1",
       "firstVersion": "3.5.2-tina.0",
-      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4"
+      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-swarm-cli",
       "path": "packages/cortico-swarm-cli",
       "previousVersion": "3.5.1",
       "firstVersion": "3.5.2-tina.0",
-      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4"
+      "mitSha256": "f3fd2ad04cb058d593a9403345892a841d8d05064881cdb961d0c81d62baa0f4",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-step45-advisory",
       "path": "packages/cortico-world-step45-advisory",
       "previousVersion": "0.1.0-tina.2",
       "firstVersion": "0.1.0-tina.3",
-      "mitSha256": "72380798af61d6131287b0dd3c8dc5345535df641002fece3a02d7ef109c5f8e"
+      "mitSha256": "72380798af61d6131287b0dd3c8dc5345535df641002fece3a02d7ef109c5f8e",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-step5-advisory",
       "path": "packages/cortico-world-step5-advisory",
       "previousVersion": "0.1.0-beta.2",
       "firstVersion": "0.1.0-beta.2.tina.0",
-      "mitSha256": "366432527253b118d9437c10d9e3e838e58ec28c8e4a4cc01b7ad56e08d79636"
+      "mitSha256": "366432527253b118d9437c10d9e3e838e58ec28c8e4a4cc01b7ad56e08d79636",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-fast-cua",
       "path": "packages/cortico-world-fast-cua",
       "previousVersion": "0.1.8-tina.1",
       "firstVersion": "0.1.8-tina.2",
-      "mitSha256": "72380798af61d6131287b0dd3c8dc5345535df641002fece3a02d7ef109c5f8e"
+      "mitSha256": "72380798af61d6131287b0dd3c8dc5345535df641002fece3a02d7ef109c5f8e",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "cortico-world-milkcoo-app",
       "path": "packages/cortico-world-milkcoo-app",
       "previousVersion": "0.6.0-beta.1",
       "firstVersion": "0.6.0-beta.1.tina.0",
-      "mitSha256": "ae2d74ce27053d19f83de635585bd640f1a68ec94d376279da72d633b6cfedb8"
+      "mitSha256": "ae2d74ce27053d19f83de635585bd640f1a68ec94d376279da72d633b6cfedb8",
+      "currentVersion": "4.0.0"
     },
     {
       "name": "@coodock/auth-adapter",
       "path": "packages/auth-adapter",
       "previousVersion": "0.1.0-dev.1",
       "firstVersion": "0.1.0-dev.2",
-      "mitSha256": "ae2d74ce27053d19f83de635585bd640f1a68ec94d376279da72d633b6cfedb8"
+      "mitSha256": "ae2d74ce27053d19f83de635585bd640f1a68ec94d376279da72d633b6cfedb8",
+      "currentVersion": "4.0.0"
     }
   ]
 }

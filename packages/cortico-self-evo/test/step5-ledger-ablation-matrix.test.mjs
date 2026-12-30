@@ -90,7 +90,7 @@ function buildStep5DiagnosticsFixture(filePath, { includeFoggyStrong = false } =
     kind: 'cortico-diagnostics',
     version: 1,
     exportedAt: iso(300),
-    run: { id: 'syn-step5-run-01' },
+    run: { id: 'syn-step5-run-01', taskId: 'case-step5' },
     status: { context: { maxTokens: 350_000 } },
     endpoint: { kind: 'openai-responses-compat', spec: { model: 'deepseek-flash' } },
     toolSchemas: [
@@ -116,19 +116,29 @@ test('subpath exports ./ledger, ./ablation, ./matrix resolve cleanly', () => {
   assert.equal(subMatrix, runModelSwapMatrix);
 });
 
+// Uncooled user extension for the proposal, ablation, and rollback paths.
+// The bundled catalog has no proactive cards to trim and no preinstalled lock.
+const trialCatalog = join(TEST_TMP, 'trial-fixture.json');
+const custom = JSON.parse(readFileSync(DEFAULT_CATALOG_PATH, 'utf8'));
+custom.reflexes.push({
+  id: 'local-read-note', worldId: 'workspace-shell', cooldownRounds: 0,
+  triggers: { tools: ['workspace_run'] }, L3: 'Example read note.', L2: 'Read note.',
+}, { id: 'local-lock', pinned: true, L3: 'An explicit operator setting.' });
+writeFileSync(trialCatalog, JSON.stringify(custom));
+
 test('EvoLedger pre-registers trials, accepts valid proposals, and executes real verified rollback on regression', () => {
   const diagPath = buildStep5DiagnosticsFixture(join(TEST_TMP, 'ledger-diag.json'));
   const dbPath = join(TEST_TMP, 'step5-ledger.sqlite');
   const activeCatalogPath = join(TEST_TMP, 'active-catalog.json');
-  const baseObj = JSON.parse(readFileSync(DEFAULT_CATALOG_PATH, 'utf8'));
+  const baseObj = JSON.parse(readFileSync(trialCatalog, 'utf8'));
   writeFileSync(activeCatalogPath, JSON.stringify(baseObj, null, 2), 'utf8');
 
   // 1) Propose -> buildCandidateFromProposal -> registerTrial -> evaluateTrial => ACCEPTED
-  const propReport = proposeImprovements({ input: diagPath, catalogPath: DEFAULT_CATALOG_PATH });
-  const autoProp = propReport.proposals.find((p) => p.guardrails?.autoApplyAllowed && p.suggestedPatch?.reflexId);
-  assert.ok(autoProp, 'expected auto-applicable proposal');
+  const propReport = proposeImprovements({ input: diagPath, catalogPath: trialCatalog });
+  const autoProp = propReport.proposals.find((p) => p.guardrails?.offlineTrialAllowed && p.suggestedPatch?.reflexId);
+  assert.ok(autoProp, 'expected an offline-only proposal');
 
-  const candidateObj = buildCandidateFromProposal(DEFAULT_CATALOG_PATH, autoProp);
+  const candidateObj = buildCandidateFromProposal(trialCatalog, autoProp);
   const candidatePath = join(TEST_TMP, 'accepted-candidate.json');
   writeFileSync(candidatePath, JSON.stringify(candidateObj, null, 2), 'utf8');
 
@@ -137,8 +147,8 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
   assert.equal(String(walRow.journal_mode).toLowerCase(), 'wal');
 
   const reg = ledger.registerTrial({
-    proposal: autoProp,
-    baselineCatalogPath: DEFAULT_CATALOG_PATH,
+    proposal: { id: 'manual-evaluation', target: autoProp.target, recommendedAction: autoProp.recommendedAction },
+    baselineCatalogPath: trialCatalog,
     candidateCatalogPath: candidatePath,
     targetCatalogPath: activeCatalogPath,
     prediction: autoProp.prediction,
@@ -177,6 +187,7 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
       recommendedAction: 'retire_candidate',
       target: { reflexId: 'workspace-run-wire-fidelity' },
     },
+    syncStore: true,
     baselineCatalogPath: brokenBaselinePath,
     candidateCatalogPath: aggressivePath,
     targetCatalogPath: activeCatalogPath,
@@ -205,7 +216,7 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
 
   // 3) Broken prediction with token bloat + tight latency threshold -> ROLLED BACK
   const bloatedCandidate = structuredClone(baseObj);
-  const targetCard = bloatedCandidate.reflexes.find((r) => r.id === 'workspace-shell-gravity-nudge');
+  const targetCard = bloatedCandidate.reflexes.find((r) => r.id === 'local-read-note');
   targetCard.cooldownRounds = 0;
   targetCard.L2 = `${targetCard.L2} 请务必牢记详细操作规范并避免重复执行低效命令以保证可观测指标稳定。`;
   const bloatedPath = join(TEST_TMP, 'bloated-candidate.json');
@@ -216,9 +227,9 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
       id: 'prop-broken-prediction',
       category: 'noisy_reflex_tightening',
       recommendedAction: 'increase_cooldown_or_thin_to_L2',
-      target: { reflexId: 'workspace-shell-gravity-nudge' },
+      target: { reflexId: 'local-read-note' },
     },
-    baselineCatalogPath: DEFAULT_CATALOG_PATH,
+    baselineCatalogPath: trialCatalog,
     candidateCatalogPath: bloatedPath,
     prediction: {
       metric: 'reflex_est_tokens',
@@ -249,8 +260,8 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
   const standReg = registerTrial({
     dbPath,
     proposal: { id: 'prop-standalone', recommendedAction: 'thin_to_L1', target: { reflexId: 'workspace-edit-anchor-refresh' } },
-    baselineCatalogPath: DEFAULT_CATALOG_PATH,
-    candidateCatalog: buildCandidateFromProposal(DEFAULT_CATALOG_PATH, {
+    baselineCatalogPath: trialCatalog,
+    candidateCatalog: buildCandidateFromProposal(trialCatalog, {
       id: 'prop-standalone',
       recommendedAction: 'thin_to_L1',
       target: { reflexId: 'workspace-edit-anchor-refresh' },
@@ -264,19 +275,19 @@ test('EvoLedger pre-registers trials, accepts valid proposals, and executes real
 });
 
 test('EvoLedger and buildCandidateFromProposal reject auto-ablation or mutation of pinned/noAblate redlines', () => {
-  const baseObj = JSON.parse(readFileSync(DEFAULT_CATALOG_PATH, 'utf8'));
+  const baseObj = JSON.parse(readFileSync(trialCatalog, 'utf8'));
 
   assert.throws(
-    () => buildCandidateFromProposal(DEFAULT_CATALOG_PATH, {
+    () => buildCandidateFromProposal(trialCatalog, {
       id: 'prop-redline-attack',
       recommendedAction: 'thin_to_L2',
-      target: { reflexId: 'ops-protected-boundary' },
+      target: { reflexId: 'local-lock' },
     }),
     /Redline protection|pinned|noAblate/i,
   );
 
   assert.throws(
-    () => buildCandidateFromProposal(DEFAULT_CATALOG_PATH, {
+    () => buildCandidateFromProposal(trialCatalog, {
       id: 'prop-redline-guard',
       recommendedAction: 'retire_candidate',
       guardrails: { protectedRedline: true },
@@ -285,9 +296,9 @@ test('EvoLedger and buildCandidateFromProposal reject auto-ablation or mutation 
     /Redline protection/i,
   );
 
-  // Removing or mutating ops-protected-boundary directly in candidate catalog must be rejected by registerTrial
+  // Removing or mutating local-lock directly in candidate catalog must be rejected by registerTrial
   const strippedRedline = structuredClone(baseObj);
-  strippedRedline.reflexes = strippedRedline.reflexes.filter((r) => r.id !== 'ops-protected-boundary');
+  strippedRedline.reflexes = strippedRedline.reflexes.filter((r) => r.id !== 'local-lock');
   const ledger = new EvoLedger(':memory:');
   assert.throws(
     () => ledger.registerTrial({
@@ -299,7 +310,7 @@ test('EvoLedger and buildCandidateFromProposal reject auto-ablation or mutation 
   );
 
   const alteredRedline = structuredClone(baseObj);
-  alteredRedline.reflexes.find((r) => r.id === 'ops-protected-boundary').L3 = 'weakened';
+  alteredRedline.reflexes.find((r) => r.id === 'local-lock').L3 = 'weakened';
   assert.throws(
     () => ledger.registerTrial({
       proposal: { id: 'prop-weaken-redline', recommendedAction: 'thin_to_L2' },
@@ -343,13 +354,13 @@ test('runAblationAudit computes marginal utility and emits all 5 verdicts with 1
         cooldownRounds: 1,
         triggers: {
           tools: ['workspace_job'],
-          badSmells: ['empty_tail_0b'],
+          errorCodes: ['WORKSPACE_JOB_NOT_FOUND'],
           intentKeywords: ['workspace_job'],
           signalGate: { anyOfTools: ['workspace_job'], allowError: true, allowLexical: false },
         },
         L3: '后台作业命令超默认等待时间会自动转入后台执行，请勿频繁循环调用 tail 空轮询造成额外开销，应改用 wait 等待终态返回完整输出摘要并分段读取日志。',
         L2: '后台作业用 wait 等终态，禁循环空 tail。',
-        errorRx: { empty_tail_0b: '运行中 0B 改用 wait 等终态。' },
+        errorRx: { WORKSPACE_JOB_NOT_FOUND: 'Job was not found.' },
         avgWasteTokens: 850,
         baseFailPrior: 0.45,
       },
@@ -421,11 +432,18 @@ test('runAblationAudit computes marginal utility and emits all 5 verdicts with 1
     { ts: iso(100), run: 'r-abl', round: 10, resp: 'r10', role: 'main', tool: 'workspace_run', args: { script: 'echo 3' }, receipt: 'RUN exit=0', failed: false },
     { ts: iso(110), run: 'r-abl', round: 11, resp: 'r11', role: 'main', tool: 'workspace_write', args: { path: 'deploy/service.config.json', text: '{}' }, receipt: 'WRITE ok', failed: false },
   ];
+  // A real error can be covered in L1. The later pressure on round 6
+  // separately exercises the cost difference between custom L3 and L2.
+  calls[2].failed = true;
+  calls[2].receipt = '[tool failed] WORKSPACE_JOB_NOT_FOUND: j1';
+  calls[5].ctxRatio = 1.3;
+  calls.push({ round: 12, role: 'main', tool: 'end_turn' });
   writeFileSync(diagPath, JSON.stringify({
     kind: 'cortico-diagnostics',
     version: 1,
     exportedAt: iso(150),
-    run: { id: 'r-abl' },
+    run: { id: 'r-abl', taskId: 'abl-1' },
+    toolSchemas: [...new Set(calls.map(c => c.tool))],
     status: { context: { maxTokens: 128_000 } },
     endpoint: { kind: 'openai-responses-compat', spec: { model: 'deepseek-flash' } },
     usage: { rows: calls.map((c) => ({ ts: c.ts, run: 'r-abl', round: c.round, model: 'deepseek-flash', promptTokens: 40_000 })) },
@@ -463,12 +481,12 @@ test('runModelSwapMatrix verifies brain-swap survival across weak, mid, and stro
   const mid = report.matrix.find((m) => m.modelTier === 'medium');
   const strong = report.matrix.find((m) => m.modelTier === 'strong');
 
-  assert.ok(strong.strongClearGatedRounds > 0);
+  assert.equal(strong.realSalvage, 0);
   assert.equal(strong.strongClearProactiveLeaks, 0);
   assert.equal(strong.strongErrorL3Count, 0);
   assert.ok(strong.byLevel.L1 >= 1, 'strong model should activate L1 error rescue');
-  assert.ok(weak.shellGravityNudges >= 1);
-  assert.ok(mid.shellGravityNudges >= 1);
+  assert.equal(weak.shellGravityNudges, 0);
+  assert.equal(mid.shellGravityNudges, 0);
   assert.ok(strong.estTokens <= mid.estTokens && mid.estTokens <= weak.estTokens);
 
   const customMatrix = runModelSwapMatrix({
@@ -487,7 +505,7 @@ test('CLI ablate, matrix, trial, and ledger commands execute end-to-end with --j
 
   const ablateOut = execFileSync(process.execPath, [CLI_PATH, 'ablate', '--input', diagPath, '--json'], { encoding: 'utf8' });
   const ablateJson = JSON.parse(ablateOut);
-  assert.ok(ablateJson.triggeredCardCount >= 3);
+  assert.equal(ablateJson.triggeredCardCount, 1);
   assert.equal(ablateJson.textThinningReport.allSalvagePreserved, true);
 
   const matrixOut = execFileSync(process.execPath, [CLI_PATH, 'matrix', '--input', diagPath, '--json'], { encoding: 'utf8' });
@@ -498,7 +516,7 @@ test('CLI ablate, matrix, trial, and ledger commands execute end-to-end with --j
   // CLI trial --auto-first -> accepted
   const trialAccOut = execFileSync(
     process.execPath,
-    [CLI_PATH, 'trial', '--input', diagPath, '--auto-first', '--db', dbPath, '--json'],
+    [CLI_PATH, 'trial', '--input', diagPath, '--catalog', trialCatalog, '--auto-first', '--db', dbPath, '--json'],
     { encoding: 'utf8' },
   );
   const trialAccJson = JSON.parse(trialAccOut);

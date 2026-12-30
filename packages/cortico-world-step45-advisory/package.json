@@ -1,8 +1,8 @@
 {
   "name": "cortico-world-step45-advisory",
-  "version": "0.1.0-tina.3",
+  "version": "4.0.0",
   "type": "module",
-  "description": "Read-only improvement briefs, routing suggestions and human review for Cortico World API 6.",
+  "description": "Offline failure summaries, non-blocking route hints and same-stream window comparisons for Cortico World API 6.",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "keywords": [
     "cortico-world",
@@ -32,5 +32,14 @@
   ],
   "scripts": {
     "test": "node --test tests/step45.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/cortico-world-step45-advisory"
+  },
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/cortico-world-step45-advisory#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
   }
 }

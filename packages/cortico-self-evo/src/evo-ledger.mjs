@@ -1,12 +1,14 @@
 // Step 5 deterministic evolution ledger with pre-registration, counterfactual acceptance,
 // immutable redline guardrails, and verified snapshot rollback backed by node:sqlite (WAL).
 
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, realpathSync, renameSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { lintReflexCatalog } from './schema-lint.mjs';
+import { getBuiltinContracts } from './builtin-contracts.mjs';
 import { compareCatalogs } from './proposer.mjs';
 import {
   ReflexStore,
@@ -19,6 +21,10 @@ const DEFAULT_CATALOG_PATH = resolve(fileURLToPath(new URL('../catalog/default-r
 
 const UNTOUCHABLE_REDLINE_KEYS = [
   'stage',
+  'kit',
+  'avgWasteTokens',
+  'baseFailPrior',
+  'levels',
   'worldId',
   'cooldownRounds',
   'scope',
@@ -236,6 +242,9 @@ export function assertNoRedlineViolation(baselineReflexes, candidateReflexes, pr
   const baseById = new Map(baselineReflexes.map((r) => [r.id, normalizeReflex(r, 'check')]));
   const candById = new Map(candidateReflexes.map((r) => [r.id, normalizeReflex(r, 'check')]));
 
+  if (baseById.size !== baselineReflexes.length || candById.size !== candidateReflexes.length) {
+    throw new Error('Duplicate reflex ID in baseline or candidate');
+  }
   if (targetId && baseById.has(targetId) && isProtectedRedline(baseById.get(targetId))) {
     throw new Error(`Redline protection: reflex "${targetId}" is pinned/noAblate and rejects automated ablation or mutation.`);
   }
@@ -246,7 +255,7 @@ export function assertNoRedlineViolation(baselineReflexes, candidateReflexes, pr
     if (!cand) {
       throw new Error(`Redline protection: protected reflex "${id}" cannot be removed from candidate catalog.`);
     }
-    if (cand.status !== 'active') {
+    if (cand.status !== base.status) {
       throw new Error(`Redline protection: protected reflex "${id}" cannot be retired or deactivated.`);
     }
     if (cand.levels.L3.text !== base.levels.L3.text || cand.levels.L2.text !== base.levels.L2.text) {
@@ -338,8 +347,7 @@ export function buildCandidateFromProposal(catalog, proposal) {
       updated.triggers.signalGate = {
         allowError: true,
         allowLexical: false,
-        allowPathGlob: true,
-        ...(updated.triggers.tools.length > 0 ? { anyOfTools: updated.triggers.tools.slice(0, 1) } : {}),
+        errorOnly: true,
       };
     }
     mutated = true;
@@ -347,7 +355,8 @@ export function buildCandidateFromProposal(catalog, proposal) {
     if (patch.kit) {
       updated.stage = 'kit';
       updated.kit = structuredClone(patch.kit);
-      const verbText = `可用确定性算子 \`${patch.kit.cli}\`（${(patch.kit.flags || []).join(' ')}），已入 PATH。`;
+      const verbText = String(patch.kit.description ?? '').trim();
+      if (!verbText) throw new Error('An explicit operator description is required');
       updated.levels.L0 = { text: verbText, tokens: estimateTokens(verbText) };
       updated.preferLevel = 'L0';
       mutated = true;
@@ -378,10 +387,39 @@ export function buildCandidateFromProposal(catalog, proposal) {
   return serializeCatalogReflexes(reflexes, data);
 }
 
+// Stage an explicitly requested local trial against its registered snapshot.
+// A later operator edit wins, including edits made before a rollback.
+function checkTarget(path, expected, mayCreate = false, exactHash) {
+  if (!path) return;
+  if (mayCreate && !existsSync(path)) return;
+  if (!existsSync(path) || !lstatSync(path).isFile() || realpathSync(path) === realpathSync(DEFAULT_CATALOG_PATH)
+      || (exactHash && createHash('sha256').update(readFileSync(path)).digest('hex') !== exactHash)
+      || canonicalCatalogHash(loadCatalogObject(path).data) !== expected) {
+    throw new Error('Target catalog changed outside this trial');
+  }
+}
+
+function checkStore(store, expected, allowEmpty = false) {
+  const current = store.listReflexes({ status: null });
+  if (allowEmpty && !current.length) return;
+  if (canonicalCatalogHash(current) !== expected) throw new Error('Store catalog changed outside this trial');
+}
+
+function writeSnapshot(path, snapshot) {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  mkdirSync(dirname(path), { recursive: true });
+  try {
+    writeFileSync(temp, `${JSON.stringify(snapshot, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
 function replaceStoreCatalog(store, rawCatalog, nowMs) {
   const normalized = (rawCatalog.reflexes || []).map((r) => normalizeReflex(r, 'ledger'));
   const keepIds = new Set(normalized.map((r) => r.id));
-  store.db.exec('BEGIN IMMEDIATE');
+  store.db.exec('SAVEPOINT catalog_change');
   try {
     const existing = store.db.prepare('SELECT id FROM reflex_items').all();
     const delStmt = store.db.prepare('DELETE FROM reflex_items WHERE id = ?');
@@ -389,9 +427,9 @@ function replaceStoreCatalog(store, rawCatalog, nowMs) {
       if (!keepIds.has(row.id)) delStmt.run(row.id);
     }
     for (const r of normalized) store.upsertReflex(r, nowMs);
-    store.db.exec('COMMIT');
+    store.db.exec('RELEASE catalog_change');
   } catch (err) {
-    try { store.db.exec('ROLLBACK'); } catch {}
+    try { store.db.exec('ROLLBACK TO catalog_change; RELEASE catalog_change'); } catch {}
     throw err;
   }
   return normalized.length;
@@ -403,17 +441,41 @@ function evaluatePredictionAndThresholds({ compare, prediction, rollbackThreshol
   const failedReasons = [];
   const triggeredThresholds = [];
 
-  const maxLatency = Number.isFinite(rb.maxLatencyP95Ms)
-    ? rb.maxLatencyP95Ms
-    : (Number.isFinite(gate.maxLatencyP95Ms) ? gate.maxLatencyP95Ms : 2.0);
+  const latencyLimits = [rb.maxLatencyP95Ms, gate.maxLatencyP95Ms].filter(Number.isFinite);
+  const maxLatency = latencyLimits.length ? Math.min(...latencyLimits) : 2.0;
   if (compare.candidate.latencyMs.p95Ms >= maxLatency) {
     const reason = `latency_sla_exceeded: p95=${compare.candidate.latencyMs.p95Ms}ms >= ${maxLatency}ms`;
     failedReasons.push(reason);
     triggeredThresholds.push({ threshold: 'maxLatencyP95Ms', limit: maxLatency, actual: compare.candidate.latencyMs.p95Ms });
   }
 
-  const baseSalv = compare.diff.salvageSignals.realSalvageBaseline;
-  const candSalv = compare.diff.salvageSignals.realSalvageCandidate;
+  const baseSalv = compare.diff.salvageSignals.baselineErrorFacts;
+  const candSalv = compare.diff.salvageSignals.candidateErrorFacts;
+  const baseline = compare.baseline.summary;
+  const target = compare.reflexDiff.find(r => r.reflexId === targetReflexId);
+  const tasks = targetReflexId ? (target?.baselineIndependentTasks ?? 0) : baseline.independentTriggeredTasks;
+  const minimum = Math.max(1, Number(gate.minIndependentTasks ?? 1));
+  if (!compare.acceptance.sufficientEvidence || !Number.isSafeInteger(minimum) || tasks < minimum) {
+    failedReasons.push(`insufficient_evidence: ${tasks} identified tasks, required ${minimum}`);
+  }
+  if (!['reflex_est_tokens', 'total_est_tokens'].includes(prediction.metric)
+      || (prediction.metric === 'reflex_est_tokens' && !targetReflexId)) {
+    failedReasons.push('unsupported_metric: shadow replay measures prompt costs only');
+  }
+  const knownGates = new Set(['targetStream', 'minIndependentTasks', 'minTokenReductionPct',
+    'maxSalvageDrop', 'maxLatencyP95Ms', 'maxGateMissIncrease']);
+  for (const [key, value] of Object.entries(gate)) {
+    if (!knownGates.has(key) || (key !== 'targetStream' && !Number.isFinite(value))) {
+      failedReasons.push(`unverified_gate: ${key}`);
+    }
+  }
+  for (const key of Object.keys(rb)) {
+    if (!['maxSalvageDrop', 'maxLatencyP95Ms', 'maxGateMissIncrease', 'maxAddedSessionTokens'].includes(key)
+        || !Number.isFinite(rb[key])) failedReasons.push(`unverified_rollback_threshold: ${key}`);
+  }
+  if (compare.diff.salvageSignals.lostErrorFacts > 0) {
+    failedReasons.push('error_fact_coverage_lost');
+  }
   const salvageDrop = baseSalv - candSalv;
   const maxAcceptSalvageDrop = Number.isFinite(gate.maxSalvageDrop) ? gate.maxSalvageDrop : 0;
   if (salvageDrop > maxAcceptSalvageDrop) {
@@ -450,14 +512,14 @@ function evaluatePredictionAndThresholds({ compare, prediction, rollbackThreshol
     targetReflexCandidateTokens = rDiff?.candidateTokens ?? 0;
     targetReflexReductionPct = targetReflexBaselineTokens > 0
       ? +(((targetReflexBaselineTokens - targetReflexCandidateTokens) / targetReflexBaselineTokens) * 100).toFixed(2)
-      : (targetReflexCandidateTokens === 0 ? 100 : 0);
+      : null;
   }
 
   if (prediction?.metric === 'reflex_est_tokens' && targetReflexId) {
     const minCardRed = Number.isFinite(gate.minTokenReductionPct)
       ? gate.minTokenReductionPct
       : (Number.isFinite(prediction.expectedDeltaPct) && prediction.expectedDeltaPct < 0
-        ? Math.abs(prediction.expectedDeltaPct) * 0.6
+        ? Math.abs(prediction.expectedDeltaPct)
         : 0);
     if (targetReflexReductionPct < minCardRed) {
       failedReasons.push(`target_reflex_reduction_unmet: ${targetReflexId} ${targetReflexReductionPct}% < min=${minCardRed}%`);
@@ -480,14 +542,12 @@ function evaluatePredictionAndThresholds({ compare, prediction, rollbackThreshol
     triggeredThresholds.push({ threshold: 'expectedDeltaPct', limit: prediction.expectedDeltaPct, actual: compare.diff.estTokens.reductionPct });
   }
 
-  if (Number.isFinite(gate.shellGravityDetectionMinCalls) && compare.diff.shellGravity.shellGravityCalls < gate.shellGravityDetectionMinCalls) {
-    failedReasons.push(`shell_gravity_detection_dropped: ${compare.diff.shellGravity.shellGravityCalls} < ${gate.shellGravityDetectionMinCalls}`);
-  }
-  if (gate.requireNudgeActiveWhenWorkspaceReadAvailable && compare.diff.shellGravity.shellGravityCalls >= 2 && compare.diff.shellGravity.nudgeCandidate < 1) {
-    failedReasons.push('shell_gravity_nudge_inactive');
-  }
-
   const measuredDelta = {
+    evidenceKind: 'shadow_replay',
+    measuredBenefit: null,
+    independentTasks: tasks,
+    baselineErrorFacts: baseSalv,
+    candidateErrorFacts: candSalv,
     baselineTotalTokens: compare.diff.estTokens.baseline,
     candidateTotalTokens: compare.diff.estTokens.candidate,
     netTokensDelta,
@@ -501,9 +561,9 @@ function evaluatePredictionAndThresholds({ compare, prediction, rollbackThreshol
     baselineTriggerRounds: compare.diff.triggeredRounds.baseline,
     candidateTriggerRounds: compare.diff.triggeredRounds.candidate,
     triggerRoundsDelta: compare.diff.triggeredRounds.delta,
-    realSalvageBaseline: baseSalv,
-    realSalvageCandidate: candSalv,
-    salvageDelta: candSalv - baseSalv,
+    realSalvageBaseline: 0,
+    realSalvageCandidate: 0,
+    salvageDelta: 0,
     gatedButFailedBaseline: compare.diff.salvageSignals.gatedButFailedBaseline,
     gatedButFailedCandidate: compare.diff.salvageSignals.gatedButFailedCandidate,
     gateMissDelta,
@@ -580,6 +640,9 @@ export class EvoLedger {
       targetReflexId: row.target_reflex_id,
       recommendedAction: row.recommended_action,
       status: row.status,
+      evidenceKind: JSON.parse(row.guardrails_json)?.evidenceKind ?? 'legacy',
+      measuredBenefit: null,
+      deploymentAccepted: false,
       baselineCatalogPath: row.baseline_catalog_path,
       candidateCatalogPath: row.candidate_catalog_path,
       targetCatalogPath: row.target_catalog_path,
@@ -620,7 +683,8 @@ export class EvoLedger {
     targetCatalogPath = null,
     prediction = null,
     rollbackThresholds = null,
-    syncStore = true,
+    stream = undefined,
+    syncStore = false,
     nowMs = Date.now(),
   } = {}) {
     const baseLoaded = loadCatalogObject(baselineCatalog ?? baselineCatalogPath);
@@ -639,13 +703,26 @@ export class EvoLedger {
 
     const baselineHash = canonicalCatalogHash(baseLoaded.data);
     const candidateHash = canonicalCatalogHash(candLoaded.data);
-    const effectivePrediction = prediction ?? proposal?.prediction ?? {};
+    const effectivePrediction = structuredClone(prediction ?? proposal?.prediction ?? { metric: 'total_est_tokens' });
+    const gate = (effectivePrediction.acceptanceGate ??= {});
+    const requested = [stream, effectivePrediction.targetStream, gate.targetStream, proposal?.prediction?.acceptanceGate?.targetStream]
+      .filter(v => v != null && v !== 'all');
+    if (new Set(requested).size > 1 || requested.some(v => typeof v !== 'string' || !v.trim())) {
+      throw new Error('Conflicting trial streams');
+    }
+    gate.targetStream = requested[0] ?? 'all';
     const effectiveRollback = rollbackThresholds ?? effectivePrediction?.rollbackThreshold ?? {
       maxSalvageDrop: 0,
       maxGateMissIncrease: 0,
       maxLatencyP95Ms: 2.0,
     };
-    const effectiveGuardrails = proposal?.guardrails ?? {
+    const effectiveGuardrails = {
+      ...proposal?.guardrails,
+      evidenceKind: 'shadow_replay',
+      autoApplyAllowed: false,
+      syncStore: Boolean(syncStore),
+      ...(resolvedTargetPath ? { stagedFileHash: createHash('sha256')
+        .update(`${JSON.stringify(candLoaded.data, null, 2)}\n`).digest('hex') } : {}),
       protectedRedline: false,
       requiresLintPass: true,
       requiresCompareAcceptance: true,
@@ -655,43 +732,51 @@ export class EvoLedger {
     const generatedId = trialId || `trial-${String(existingCount + 1).padStart(4, '0')}-${candidateHash.slice(0, 8)}`;
     const targetReflexId = proposal?.suggestedPatch?.reflexId || proposal?.target?.reflexId || null;
 
-    if (syncStore) {
-      replaceStoreCatalog(this.store, candLoaded.data, nowMs);
+    if (proposal?.guardrails?.offlineTrialAllowed && (syncStore || resolvedTargetPath)) {
+      throw new Error('Offline-only proposals cannot change a mounted catalog');
     }
-    if (resolvedTargetPath) {
-      mkdirSync(dirname(resolvedTargetPath), { recursive: true });
-      writeFileSync(resolvedTargetPath, `${JSON.stringify(candLoaded.data, null, 2)}\n`, 'utf8');
+    const lint = lintReflexCatalog(candLoaded.data.reflexes.map(r => normalizeReflex(r)), getBuiltinContracts());
+    if (lint.errorCount) throw new Error(`Candidate schema lint failed: ${lint.errors[0]?.message ?? lint.errorCount}`);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      checkTarget(resolvedTargetPath, baselineHash, true);
+      if (syncStore) checkStore(this.store, baselineHash, true);
+      this.db.prepare(`
+        INSERT INTO evo_ledger (
+          trial_id, proposal_id, proposal_category, target_reflex_id, recommended_action, status,
+          baseline_catalog_path, candidate_catalog_path, target_catalog_path,
+          baseline_hash, candidate_hash, baseline_snapshot_json, candidate_snapshot_json,
+          prediction_json, rollback_thresholds_json, guardrails_json, proposal_json,
+          decision_reasons_json, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)
+      `).run(
+        generatedId,
+        proposal?.id || 'manual-trial',
+        proposal?.category || 'manual',
+        targetReflexId,
+        proposal?.recommendedAction || 'custom_patch',
+        baseLoaded.path,
+        candLoaded.path,
+        resolvedTargetPath,
+        baselineHash,
+        candidateHash,
+        JSON.stringify(baseLoaded.data),
+        JSON.stringify(candLoaded.data),
+        JSON.stringify(effectivePrediction),
+        JSON.stringify(effectiveRollback),
+        JSON.stringify(effectiveGuardrails),
+        proposal ? JSON.stringify(proposal) : null,
+        nowMs,
+        nowMs,
+      );
+
+      if (syncStore) replaceStoreCatalog(this.store, candLoaded.data, nowMs);
+      if (resolvedTargetPath) writeSnapshot(resolvedTargetPath, candLoaded.data);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
-
-    this.db.prepare(`
-      INSERT INTO evo_ledger (
-        trial_id, proposal_id, proposal_category, target_reflex_id, recommended_action, status,
-        baseline_catalog_path, candidate_catalog_path, target_catalog_path,
-        baseline_hash, candidate_hash, baseline_snapshot_json, candidate_snapshot_json,
-        prediction_json, rollback_thresholds_json, guardrails_json, proposal_json,
-        decision_reasons_json, created_at_ms, updated_at_ms
-      ) VALUES (?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)
-    `).run(
-      generatedId,
-      proposal?.id || 'manual-trial',
-      proposal?.category || 'manual',
-      targetReflexId,
-      proposal?.recommendedAction || 'custom_patch',
-      baseLoaded.path,
-      candLoaded.path,
-      resolvedTargetPath,
-      baselineHash,
-      candidateHash,
-      JSON.stringify(baseLoaded.data),
-      JSON.stringify(candLoaded.data),
-      JSON.stringify(effectivePrediction),
-      JSON.stringify(effectiveRollback),
-      JSON.stringify(effectiveGuardrails),
-      proposal ? JSON.stringify(proposal) : null,
-      nowMs,
-      nowMs,
-    );
-
     return this.getTrial(generatedId);
   }
 
@@ -706,7 +791,8 @@ export class EvoLedger {
     respectBaselineCooldowns = 'auto',
     maxTokensPerSession = 2400,
     maxCardsPerRound = 2,
-    syncStore = true,
+    stream = undefined,
+    syncStore = undefined,
     nowMs = Date.now(),
   } = {}) {
     if (!trialId) throw new Error('evaluateTrial requires trialId');
@@ -715,6 +801,7 @@ export class EvoLedger {
     const row = this.db.prepare('SELECT * FROM evo_ledger WHERE trial_id = ?').get(trialId);
     if (!row) throw new Error(`Trial not found in ledger: ${trialId}`);
 
+    if (row.status !== 'registered') return this.getTrial(trialId);
     const baseSnap = JSON.parse(row.baseline_snapshot_json);
     const candSnap = JSON.parse(row.candidate_snapshot_json);
     const prediction = JSON.parse(row.prediction_json);
@@ -723,6 +810,10 @@ export class EvoLedger {
 
     assertNoRedlineViolation(baseSnap.reflexes, candSnap.reflexes, proposal);
 
+    const registeredStream = prediction.acceptanceGate?.targetStream ?? 'all';
+    if (stream !== undefined && stream !== registeredStream) throw new Error('Trial stream differs from registration');
+    const registeredSync = JSON.parse(row.guardrails_json).syncStore ?? syncStore ?? true;
+    if (syncStore !== undefined && syncStore !== registeredSync) throw new Error('Trial store differs from registration');
     const evalTmp = mkdtempSync(join(tmpdir(), 'cortico-evo-trial-'));
     let compare;
     try {
@@ -733,6 +824,7 @@ export class EvoLedger {
 
       compare = compareCatalogs({
         input: inputPath,
+        stream: registeredStream,
         baselineCatalogPath: tmpBasePath,
         candidateCatalogPath: tmpCandPath,
         hours,
@@ -753,7 +845,14 @@ export class EvoLedger {
       targetReflexId: row.target_reflex_id,
     });
 
+    if (row.baseline_hash === row.candidate_hash) {
+      verdict.accepted = false;
+      verdict.failedReasons.push('identical_catalog');
+    }
     const compareSummary = {
+      streamFilter: registeredStream,
+      evidenceKind: 'shadow_replay',
+      measuredBenefit: null,
       roundsSimulated: compare.roundsSimulated,
       callsScanned: compare.callsScanned,
       baselinePolicy: compare.baselinePolicy,
@@ -761,18 +860,12 @@ export class EvoLedger {
       reflexDiff: compare.reflexDiff,
     };
 
+    checkTarget(row.target_catalog_path, row.candidate_hash, false, JSON.parse(row.guardrails_json).stagedFileHash);
+    if (registeredSync) checkStore(this.store, row.candidate_hash);
     if (verdict.accepted) {
-      if (syncStore) {
-        replaceStoreCatalog(this.store, candSnap, nowMs);
-      }
-      if (row.target_catalog_path && row.target_catalog_path !== DEFAULT_CATALOG_PATH) {
-        mkdirSync(dirname(row.target_catalog_path), { recursive: true });
-        writeFileSync(row.target_catalog_path, `${JSON.stringify(candSnap, null, 2)}\n`, 'utf8');
-      }
-
       const reasons = [
         `accepted: netTokensSaved=${verdict.measuredDelta.netTokensSaved >= 0 ? '+' : ''}${verdict.measuredDelta.netTokensSaved} tok`,
-        `salvagePreserved=${verdict.measuredDelta.realSalvageBaseline}->${verdict.measuredDelta.realSalvageCandidate}`,
+        `shadow_error_facts=${verdict.measuredDelta.baselineErrorFacts}->${verdict.measuredDelta.candidateErrorFacts}`,
         `p95=${verdict.measuredDelta.latencyP95Ms}ms`,
       ];
 
@@ -785,7 +878,7 @@ export class EvoLedger {
             rollback_evidence_json = NULL,
             evaluated_at_ms = ?,
             updated_at_ms = ?
-        WHERE trial_id = ?
+        WHERE trial_id = ? AND status = 'registered'
       `).run(
         JSON.stringify(compareSummary),
         JSON.stringify(verdict.measuredDelta),
@@ -797,55 +890,80 @@ export class EvoLedger {
       return this.getTrial(trialId);
     }
 
-    // Real snapshot rollback: restore baseline snapshot in SQLite store and target catalog file
-    let restoredStoreCount = null;
-    let restoredStoreHash = null;
-    if (syncStore) {
-      restoredStoreCount = replaceStoreCatalog(this.store, baseSnap, nowMs);
-      restoredStoreHash = canonicalCatalogHash(this.store.listReflexes({ status: null }));
+    return this._rollbackTrial({ trialId, nowMs, verdict, compareSummary, expected: 'registered' });
+  }
+
+  rollbackTrial({ trialId, nowMs = Date.now() } = {}) {
+    return this._rollbackTrial({ trialId, nowMs });
+  }
+
+  _rollbackTrial({ trialId, nowMs, verdict, compareSummary, expected }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db.prepare('SELECT * FROM evo_ledger WHERE trial_id = ?').get(trialId);
+      if (!row) throw new Error(`Trial not found in ledger: ${trialId}`);
+      if (row.status === 'rolled_back') {
+        this.db.exec('COMMIT');
+        return this.getTrial(trialId);
+      }
+      if (expected && expected !== row.status) throw new Error('Trial already settled');
+      const baseSnap = JSON.parse(row.baseline_snapshot_json);
+      const syncStore = JSON.parse(row.guardrails_json).syncStore ?? true;
+      checkTarget(row.target_catalog_path, row.candidate_hash, false, JSON.parse(row.guardrails_json).stagedFileHash);
+      let restoredStoreCount = null;
+      let restoredStoreHash = null;
+      if (syncStore) {
+        checkStore(this.store, row.candidate_hash);
+        restoredStoreCount = replaceStoreCatalog(this.store, baseSnap, nowMs);
+        restoredStoreHash = canonicalCatalogHash(this.store.listReflexes({ status: null }));
+      }
+      let restoredFileHash = null;
+      if (row.target_catalog_path) {
+        writeSnapshot(row.target_catalog_path, baseSnap);
+        restoredFileHash = canonicalCatalogHash(loadCatalogObject(row.target_catalog_path).data);
+      }
+      verdict ??= { failedReasons: ['manual_rollback'], triggeredThresholds: [],
+        measuredDelta: row.measured_delta_json ? JSON.parse(row.measured_delta_json) : null };
+      compareSummary ??= row.compare_summary_json ? JSON.parse(row.compare_summary_json) : null;
+      const rollbackEvidence = {
+        rolledBackAt: new Date(nowMs).toISOString(),
+        restoredCatalogHash: row.baseline_hash,
+        restoredStoreReflexCount: restoredStoreCount,
+        restoredStoreHash,
+        restoredTargetCatalogPath: row.target_catalog_path || null,
+        restoredTargetFileHash: restoredFileHash,
+        applied: Boolean(syncStore || row.target_catalog_path),
+        verifiedHashMatch: Boolean(syncStore || row.target_catalog_path) && (restoredStoreHash === null || restoredStoreHash === row.baseline_hash)
+          && (restoredFileHash === null || restoredFileHash === row.baseline_hash),
+        failedReasons: verdict.failedReasons,
+        triggeredThresholds: verdict.triggeredThresholds,
+      };
+
+      this.db.prepare(`
+        UPDATE evo_ledger
+        SET status = 'rolled_back',
+            compare_summary_json = ?,
+            measured_delta_json = ?,
+            decision_reasons_json = ?,
+            rollback_evidence_json = ?,
+            evaluated_at_ms = ?,
+            updated_at_ms = ?
+        WHERE trial_id = ?
+      `).run(
+        JSON.stringify(compareSummary),
+        JSON.stringify(verdict.measuredDelta),
+        JSON.stringify(verdict.failedReasons),
+        JSON.stringify(rollbackEvidence),
+        nowMs,
+        nowMs,
+        trialId,
+      );
+
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
-
-    let restoredFileHash = null;
-    if (row.target_catalog_path && row.target_catalog_path !== DEFAULT_CATALOG_PATH) {
-      mkdirSync(dirname(row.target_catalog_path), { recursive: true });
-      writeFileSync(row.target_catalog_path, `${JSON.stringify(baseSnap, null, 2)}\n`, 'utf8');
-      const reread = JSON.parse(readFileSync(row.target_catalog_path, 'utf8'));
-      restoredFileHash = canonicalCatalogHash(reread);
-    }
-
-    const rollbackEvidence = {
-      rolledBackAt: new Date(nowMs).toISOString(),
-      restoredCatalogHash: row.baseline_hash,
-      restoredStoreReflexCount: restoredStoreCount,
-      restoredStoreHash,
-      restoredTargetCatalogPath: row.target_catalog_path || null,
-      restoredTargetFileHash: restoredFileHash,
-      verifiedHashMatch: (restoredStoreHash === null || restoredStoreHash === row.baseline_hash)
-        && (restoredFileHash === null || restoredFileHash === row.baseline_hash),
-      failedReasons: verdict.failedReasons,
-      triggeredThresholds: verdict.triggeredThresholds,
-    };
-
-    this.db.prepare(`
-      UPDATE evo_ledger
-      SET status = 'rolled_back',
-          compare_summary_json = ?,
-          measured_delta_json = ?,
-          decision_reasons_json = ?,
-          rollback_evidence_json = ?,
-          evaluated_at_ms = ?,
-          updated_at_ms = ?
-      WHERE trial_id = ?
-    `).run(
-      JSON.stringify(compareSummary),
-      JSON.stringify(verdict.measuredDelta),
-      JSON.stringify(verdict.failedReasons),
-      JSON.stringify(rollbackEvidence),
-      nowMs,
-      nowMs,
-      trialId,
-    );
-
     return this.getTrial(trialId);
   }
 
@@ -916,6 +1034,10 @@ export function registerTrial(opts = {}) {
   return withLedger(opts, (ledger) => ledger.registerTrial(opts));
 }
 
+export function rollbackTrial(opts = {}) {
+  return withLedger(opts, (ledger) => ledger.rollbackTrial(opts));
+}
+
 export function evaluateTrial(opts = {}) {
   return withLedger(opts, (ledger) => ledger.evaluateTrial(opts));
 }
@@ -945,7 +1067,7 @@ export function formatTrialTerminal(trial) {
   if (trial.measuredDelta) {
     lines.push(
       `实测净 Token: ${md.baselineTotalTokens} -> ${md.candidateTotalTokens} tok (净节省=${md.netTokensSaved >= 0 ? '+' : ''}${md.netTokensSaved} tok, ${md.tokenReductionPct}%) | p95=${md.latencyP95Ms}ms`,
-      `可挽救信号: ${md.realSalvageBaseline} -> ${md.realSalvageCandidate} | 漏杀: ${md.gatedButFailedBaseline} -> ${md.gatedButFailedCandidate}`,
+      `错误事实数: ${md.baselineErrorFacts} -> ${md.candidateErrorFacts} | 漏杀: ${md.gatedButFailedBaseline} -> ${md.gatedButFailedCandidate}`,
     );
   }
   if (trial.decisionReasons?.length) {
@@ -963,7 +1085,7 @@ export function formatLedgerTerminal(ledgerExport) {
   const s = ledgerExport.summary;
   const lines = [
     '=== cortico-self-evo Step 5 进化账本 ===',
-    `试验总计: ${s.totalTrials} | accepted: ${s.acceptedCount} | rolled_back: ${s.rolledBackCount} | registered: ${s.registeredCount} | 累计净省 Token: ${s.totalNetTokensSaved >= 0 ? '+' : ''}${s.totalNetTokensSaved} tok`,
+    `试验总计: ${s.totalTrials} | accepted: ${s.acceptedCount} | rolled_back: ${s.rolledBackCount} | registered: ${s.registeredCount} | 回放预计净省 Token: ${s.totalNetTokensSaved >= 0 ? '+' : ''}${s.totalNetTokensSaved} tok`,
     '',
     'Trial ID              | Proposal                             | Status      | NetSaved | Salvage | RollbackHash',
     '-'.repeat(112),
@@ -971,7 +1093,7 @@ export function formatLedgerTerminal(ledgerExport) {
   for (const t of ledgerExport.trials) {
     const md = t.measuredDelta;
     const netStr = md ? `${md.netTokensSaved >= 0 ? '+' : ''}${md.netTokensSaved}` : '—';
-    const salvStr = md ? `${md.realSalvageBaseline}->${md.realSalvageCandidate}` : '—';
+    const salvStr = md ? `${md.baselineErrorFacts}->${md.candidateErrorFacts}` : '—';
     const rbStr = t.rollbackEvidence ? t.rollbackEvidence.restoredCatalogHash.slice(0, 12) : '—';
     lines.push([
       t.trialId.padEnd(21),

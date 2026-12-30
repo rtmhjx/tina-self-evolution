@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { productLabel } from '../console/product.ts';
 import { sidebarBrand } from '../console/rail/brand.ts';
 
 let life;
@@ -33,8 +34,8 @@ describe('Christmas wordmark', () => {
     vi.setSystemTime(new Date(year, month - 1, day, 0, 0, 0));
     const brand = mount();
     expect(Boolean(hat(brand))).toBe(visible);
-    expect(brand.getAttribute('aria-label')).toBe('Tina Self Evolution');
-    expect(brand.querySelector('.companion-brand-tail').textContent).toBe('TinaSELF EVOLUTION');
+    expect(brand.getAttribute('aria-label')).toBe(productLabel);
+    expect(brand.querySelector('.companion-brand-tail').textContent).toBe('Tina' + productLabel.slice('Tina '.length).toUpperCase());
     if (visible) expect(hat(brand).parentElement).toBe(brand.querySelector('.companion-brand'));
   });
 

@@ -5,6 +5,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isSqliteBusyError } from './vendor/shared/gitmem-shared.mjs';
 import { segmentForFts } from './text.mjs';
+import { ledgerText, noteBody } from './write-input.mjs';
 
 export const NOTE_HORIZONS = Object.freeze(['evergreen', 'daily', 'operational', 'ephemeral']);
 export const NOTEBOOK_KINDS = Object.freeze(['daily', 'ops', 'watchlist']);
@@ -228,9 +229,10 @@ const entryNameArg = (value, fallback = LEDGER_ENTRY) => {
   return name;
 };
 
-const normalizeRev = (value) => {
-  const rev = String(value ?? 'HEAD').trim() || 'HEAD';
-  if (rev.startsWith('-') || rev.length > 200 || /[\x00-\x20\x7f]/.test(rev)) {
+// A missing revision means latest. A supplied but empty pin must never read a different version.
+const normalizeRev = (value = 'HEAD') => {
+  const rev = typeof value === 'string' ? value.trim() : '';
+  if (!rev || rev.startsWith('-') || rev.length > 200 || /[\x00-\x20\x7f]/.test(rev)) {
     throw fail('INVALID_REV', 'Invalid revision');
   }
   return rev;
@@ -393,9 +395,9 @@ export function clearGitLogCache() {
   gitLogCacheMisses = 0;
 }
 
-export async function gitLogFileAsync(authorityDir, relPath, limit = 20) {
+export async function gitLogFileAsync(authorityDir, relPath, limit = 20, snapshot) {
   const normDir = resolve(authorityDir);
-  const head = await resolveGitHeadFast(normDir);
+  const head = snapshot === undefined ? await resolveGitHeadFast(normDir) : normalizeRev(snapshot);
   if (head) {
     const prevHead = gitLastHeadByDir.get(normDir);
     if (prevHead && prevHead !== head) {
@@ -416,7 +418,7 @@ export async function gitLogFileAsync(authorityDir, relPath, limit = 20) {
     gitLogCacheMisses++;
     const res = await execGitAsync(
       authorityDir,
-      ['log', `-n${limit}`, '--format=%H\t%h\t%aI\t%an\t%s', '--', relPath],
+      ['log', `-n${limit}`, '--format=%H\t%h\t%aI\t%an\t%s', head, '--', relPath],
     );
     if (!res.ok) return [];
     const parsed = parseGitLogLines(res.stdout);
@@ -490,9 +492,11 @@ function sliceLines1Based(content, { startLine, endLine, tailLines } = {}) {
  * (any level, matched by its text), create the section at the end when it is missing,
  * or remove it when `text` is empty. Only the changed section travels in the tool call.
  */
-function setMarkdownSection(base, section, text, docLabel = '文档') {
+function setMarkdownSection(base, section, text, docLabel = 'document') {
+  if (docLabel === 'note') noteBody({ section, content: text });
+  else ledgerText(text, 'set', 'text');
   const name = String(section ?? '').trim().replace(/^#+\s*/, '');
-  if (!name) throw fail('SECTION_REQUIRED', 'set 需要 section（标题文字）');
+  if (!name) throw fail('SECTION_REQUIRED', 'Set requires a section heading');
   const body = String(base ?? '').replace(/\r\n/g, '\n');
   const lines = body === '' ? [] : body.replace(/\n+$/, '').split('\n');
   const wanted = name.toLowerCase();
@@ -501,12 +505,12 @@ function setMarkdownSection(base, section, text, docLabel = '文档') {
   for (let i = 0; i < lines.length; i++) {
     const m = /^(#{1,6})\s+(.+?)\s*$/.exec(lines[i]);
     if (m && m[2].toLowerCase() === wanted) {
-      if (start >= 0) throw fail('AMBIGUOUS_MATCH', `${docLabel}里有多个同名标题「${name}」；请先改名或整篇替换。`);
+      if (start >= 0) throw fail('AMBIGUOUS_MATCH', `Multiple headings match "${name}" in this ${docLabel}.`);
       start = i;
       level = m[1].length;
     }
   }
-  const content = String(text ?? '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+  const content = text.replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
   if (start < 0) {
     if (!content) return body;
     const head = lines.join('\n').replace(/\s+$/, '');
@@ -526,15 +530,12 @@ function setMarkdownSection(base, section, text, docLabel = '文档') {
 }
 
 
-const LEDGER_GUIDE = Object.freeze([
+// A store can serve clients with different tool sets. Its snapshots carry only reference semantics.
+const LEDGER_GUIDE = [
   '## Declarative Memory Guide (Quick Reference)',
-  '- Shared canvas: `SELF.md` is the shared cross-window declarative canvas; inspect via `mem_read({ ref: "SELF.md" })` and patch via `self_memory_patch`.',
-  '- Search: `mem_search` runs FTS5 + subword search across synced sources and promoted notes, returning short `[src:...]` / `[note:...]` refs.',
-  '- Read: `mem_read` accepts `src:...`, `note:...`, `SELF.md`, `ref:guide`, `ref:seed`, and `bot:<agentId>`.',
-  '- Window ledger: `mem_ledger` manages per-window `bots/<agentId>/LEDGER.md` (`read`/`set`/`replace`/`append`) backed by Git history or WAL section CAS.',
-  '- Archival notes: use `mem_note` for promoted knowledge that does not need permanent space on the always-on canvas.',
-  'Full hierarchy guide: `mem_read({ ref: "ref:guide" })`.',
-].join('\n'));
+  'src:… points to an original, note:… to a versioned note and bot:<agentId> to a task ledger.',
+  'ref:guide and ref:seed identify the local guide and starter context. The host supplies the available actions.',
+].join('\n');
 
 export { segmentForFts };
 

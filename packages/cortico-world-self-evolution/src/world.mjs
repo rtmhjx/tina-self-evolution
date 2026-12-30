@@ -1,7 +1,8 @@
+import { promptStrings } from './strings.mjs';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { modelLanguage, promptPath } from './model-text.mjs';
 import { defaults, ID, legacyConfigKeys, parseConfig } from './config.mjs';
 import { JobManager } from './io/jobs.mjs';
 import { posixShell, privateMode, windows } from './io/platform.mjs';
@@ -11,8 +12,10 @@ import { SessionManager } from './io/sessions.mjs';
 import { describeWorkspaceTools, getWorkspaceSpecs, WORKSPACE_EVENTS } from './specs.mjs';
 import { workspaceJob } from './tools/job.mjs';
 import { workspaceRun } from './tools/run.mjs';
-const ENV_PROMPT_PATH = fileURLToPath(new URL('../ENV_PROMPT.md', import.meta.url));
-const ENV_PROMPT_TEMPLATE = readFileSync(ENV_PROMPT_PATH, 'utf8');
+const templates = {
+  zh: readFileSync(promptPath({ modelLanguage: 'zh' }), 'utf8'),
+  en: readFileSync(promptPath({ modelLanguage: 'en' }), 'utf8'),
+};
 const TOOL_CAMEL = Object.freeze({
   workspace_read: 'workspaceRead', workspace_write: 'workspaceWrite', workspace_edit: 'workspaceEdit',
   workspace_search: 'workspaceSearch', workspace_run: 'workspaceRun', workspace_job: 'workspaceJob',
@@ -30,24 +33,48 @@ async function loadDefaultImpl(name) {
 
 const fmtDur = ms => (ms < 1000 ? `${Math.max(0, Math.round(ms))}ms` : `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`);
 const fmtSize = b => (b < 1024 ? `${b}B` : b < 1048576 ? `${(b / 1024).toFixed(1).replace(/\.0$/, '')}KB` : `${(b / 1048576).toFixed(1).replace(/\.0$/, '')}MB`);
-const NATIVE_MODEL_RE = /^(?:claude|gpt|o[134](?:-|$)|deepseek|qwen|kimi|glm|minimax|mistral|llama)/i;
 
-function detectFencedWireProvider(ctx, hostRef) {
-  const wire = ctx?.wireFormat ?? ctx?.cfg?.wireFormat;
-  if (typeof wire === 'string' && wire.trim()) {
-    if (/native/i.test(wire)) return false;
-    if (/fenced[-_ ]?wire|gateway|relay/i.test(wire)) return true;
+// Describe only the capabilities of this mount. Transport integrity is
+// checked on the actual bytes regardless of the provider.
+function promptVars(config, shell, language) {
+  const { permissions: grants, withHash, defaultWaitSec, useScope } = config;
+  if (!grants.size) return null;
+  const syntaxHint = grants.has('write')
+    ? (language === 'en' ? 'A write receipt can include syntax diagnostics.' : '写入回执的 syntax 表示语法诊断。')
+    : '';
+  const format = withHash ? 'N:hh|' : 'N|';
+  const scoped = process.platform === 'linux' && useScope;
+  const capabilities = language === 'en' ? [
+    grants.has('read') && `Read and search label lines as ${format}.`,
+    syntaxHint,
+    grants.has('execute') && `Scripts use ${shell} and go into the background after ${defaultWaitSec}s by default. ` +
+      (scoped ? 'Only systemd jobs can survive a reload.' : 'Background jobs end on host exit.'),
+  ].filter(Boolean).join(' ') : [
+    grants.has('read') && `读取和搜索按 ${format} 标行。`,
+    syntaxHint,
+    grants.has('execute') && `脚本使用 ${shell}，默认等待 ${defaultWaitSec}s 后转后台。` +
+      (scoped ? '仅 systemd 托管的作业可跨重载。' : '后台作业随主实例退出。'),
+  ].filter(Boolean).join('');
+  return {
+    'workspace.root': config.rootDir,
+    'workspace.capabilities': capabilities,
+    // Existing user-edited prompt documents may still reference these keys.
+    'workspace.shell': grants.has('execute') ? shell : '',
+    'workspace.syntaxHint': syntaxHint,
+  };
+}
+
+// 'done' only describes the job lifecycle. Never infer success from output
+// strings or recover a missing exit status by assuming zero.
+function completionStatus(rec) {
+  if (rec.reason === 'lost_after_restart') return { phase: 'unknown', outcome: 'unknown' };
+  if (rec.status === 'done' && rec.code === 0 && !rec.reason && !rec.signal) {
+    return { phase: 'completed', outcome: 'succeeded' };
   }
-  const explicit = ctx?.provider ?? ctx?.cfg?.provider ?? process.env.WSE_PROVIDER ?? process.env.CORTICO_ACTIVE_PROVIDER;
-  if (typeof explicit === 'string' && explicit.trim()) return /fenced[-_ ]?wire|gateway|relay/i.test(explicit);
-  try {
-    const model = hostRef?.modelFacts?.model?.();
-    if (typeof model === 'string' && model.trim()) {
-      if (/fenced[-_ ]?wire|gateway|relay/i.test(model)) return true;
-      if (NATIVE_MODEL_RE.test(model)) return false;
-    }
-  } catch { /* fallback to default fenced-wire mode */ }
-  return true;
+  if (rec.status === 'cancelled' || rec.reason || rec.signal || Number.isInteger(rec.code)) {
+    return { phase: 'failed', outcome: 'failed' };
+  }
+  return { phase: 'unknown', outcome: 'unknown' };
 }
 
 function renderPromptWithVars(template, vars) {
@@ -75,7 +102,7 @@ async function deliverCompletion(host, rec, secretValues) {
   return Promise.resolve(host.pushEvent({
     source: ID, type: 'workspace.job', senderKey: `workspace.job:${rec.id}`, origin: 'external',
     ts: new Date(rec.endedAt ?? Date.now()).toISOString(), text,
-    meta: { jobId: rec.id, state: rec.status, ...(Number.isInteger(rec.code) && { code: rec.code }), ...(rec.session && { session: rec.session }) },
+    meta: { jobId: rec.id, state: rec.status, ...completionStatus(rec), ...(Number.isInteger(rec.code) && { code: rec.code }), ...(rec.session && { session: rec.session }) },
   }, { trigger: 'flush' })).catch(() => {});
 }
 
@@ -99,10 +126,10 @@ export function createWorld(ctx = {}, deps = {}) {
   const config = parseConfig(ctx);
   const shell = windows ? 'PowerShell' : basename(posixShell);
   const legacyKeys = legacyConfigKeys(ctx);
-  const secretValues = collectEnvSecretValues({
+  const secretValues = config.permissions.size ? collectEnvSecretValues({
     ...(config.envDir && { botDir: config.envDir }),
     ...(config.dataDir && { dataDir: config.dataDir }),
-  });
+  }) : [];
   const overrides = deps?.toolImpls ?? ctx?.toolImpls ?? {};
   const implCache = new Map();
   const pending = new Set();
@@ -166,45 +193,40 @@ export function createWorld(ctx = {}, deps = {}) {
   return {
     id: ID,
     config,
-    envPromptVars() {
-      if (!config.permissions.size) return null;
-      const isFencedWire = detectFencedWireProvider(ctx, hostRef);
-      return {
-        'workspace.root': config.rootDir, 'workspace.shell': shell,
-        'workspace.syntaxHint': isFencedWire ? '' : '- 写入回执若报 `syntax` 错，立即按行号修复，不要整文件重写。',
-      };
-    },
+    envPromptVars() { return promptVars(config, shell, modelLanguage(ctx)); },
     renderEnvPrompt() {
-      const vars = this.envPromptVars() ?? { 'workspace.root': config.rootDir, 'workspace.shell': shell, 'workspace.syntaxHint': '' };
-      return renderPromptWithVars(ENV_PROMPT_TEMPLATE, vars);
+      const vars = this.envPromptVars();
+      return vars ? renderPromptWithVars(templates[modelLanguage(ctx)], vars) : '';
     },
     tools() { return specs.map(spec => ({ ...spec, handler: handlers.get(spec.name) })); },
     handlers,
     webUi(language = 'zh') {
       const zh = language === 'zh' || language === 'zh-Hant';
+      const copy = promptStrings(language);
       return {
         label: zh ? '自我进化 · 工具' : 'Self Evolution · Tools',
         lamps: [{ label: zh ? '工作区' : 'Workspace', state: shutdown.signal.aborted ? 'offline' : 'online', hint: `${specs.length} tools` }],
         promptDocs: [{
-          key: 'worlds.workspace.envPrompt', role: 'envPrompt', path: ENV_PROMPT_PATH,
+          key: 'worlds.workspace.envPrompt', role: 'envPrompt', path: promptPath(ctx),
           title: zh ? '自我进化 · 工具 · 环境提示词' : 'Self Evolution · Tools · Environment Prompt',
-          description: zh ? '向模型说明工作区默认目录与核心操作规范。' : 'Describes default workspace root and core tool rules.',
+          description: copy.description,
           vars: [
             { name: 'workspace.root', description: zh ? '默认工作区根目录。' : 'Default workspace root directory.' },
             { name: 'workspace.shell', description: zh ? '脚本解释器。' : 'Script interpreter.' },
-            { name: 'workspace.syntaxHint', description: zh ? '按模型通道渲染的语法检查提示（原生直连通道省略传输损坏归因）。' : 'Provider-aware syntax check hint.' },
+            { name: 'workspace.syntaxHint', description: copy.syntaxHint },
+            { name: 'workspace.capabilities', description: copy.capabilities },
           ],
         }],
       };
     },
     async start(host) {
-      if (config.dataDir && config.rootDir === join(config.dataDir, 'workspace')) {
+      if (config.permissions.size && config.dataDir && config.rootDir === join(config.dataDir, 'workspace')) {
         await mkdir(config.rootDir, { recursive: true });
       }
       hostRef = host ?? null;
       if (shutdown.signal.aborted) shutdown = new AbortController();
       if (config.permissions.has('execute')) { ensureJobs(); ensureSessions(); }
-      if (legacyKeys.length) {
+      if (config.permissions.size && legacyKeys.length) {
         const notice = warnMigration(config.stateDir, legacyKeys).catch(() => {});
         pending.add(notice);
         notice.finally(() => pending.delete(notice));

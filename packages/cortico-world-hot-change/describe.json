@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "world_hot_change",
-      "description": "On-demand Cortico World hot-loading bridge: discover (catalog), mount, call, one-shot exec, unmount, or inspect status without mutating top-level tools.",
+      "description": "catalog lists local Worlds and guides (id selects one). market searches packages by query. mount returns signatures. call uses a mount. exec acquires and releases one reference. call/exec take id, tool and args.",
       "tags": [
         "read",
         "act"
@@ -24,24 +24,20 @@
               "exec",
               "unmount",
               "status"
-            ],
-            "description": "Operation to run."
+            ]
           },
           "id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120,
-            "description": "Target World ID."
+            "maxLength": 120
           },
           "tool": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120,
-            "description": "Sub-tool name."
+            "maxLength": 120
           },
           "args": {
-            "type": "object",
-            "description": "Sub-tool arguments."
+            "type": "object"
           },
           "ttlMs": {
             "type": "integer",
@@ -50,20 +46,37 @@
           },
           "hold": {
             "type": "boolean",
-            "description": "Suspend idle TTL reclamation until hold:false or holdMaxMs expires."
+            "description": "Mount with idle expiry paused. False releases the pause."
           },
           "holdMaxMs": {
             "type": "integer",
             "minimum": 1,
-            "description": "Safety cap (ms) for a hold lease; after it the normal idle TTL resumes."
+            "description": "Duration of a mount pause (ms)."
+          },
+          "query": {
+            "type": "string",
+            "description": "Market search."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Market category (world by default or all)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "excludeUnsafe": {
+            "type": "boolean",
+            "description": "Hide flagged market results."
           },
           "force": {
             "type": "boolean",
-            "description": "Force abort on unmount."
+            "description": "Abort on unmount."
           },
           "config": {
             "type": "object",
-            "description": "Per-mount config overrides."
+            "description": "Mount overrides."
           }
         }
       },
@@ -79,7 +92,7 @@
       "key": "worlds.hot-change.envPrompt",
       "title": "World扩展自由热加载 · 环境提示词",
       "role": "envPrompt",
-      "content": "World扩展自由热加载桥 `world_hot_change`（将可选扩展延后按需挂载，用完即卸）：\n- 多步：`catalog` 查目录 → `mount(id)` 挂载并读子工具签名与经验卡 → `call(id, tool, args)` 调用 → 用完 `unmount(id)`。\n- 单步：可用 `exec(id, tool, args)` 一次闭环并自动卸载。\n- 边界：严禁猜测未挂载工具或无视经验卡禁忌；核心/通道 World 禁止卸载；失败按 `errorCode`/`nextAction` 处理。\n可用扩展：{{hotChange.catalog}}\n- mount 示例：`mount(\"self-evolution\", {\"config\":{\"root\":\"<workspaceRoot>\",\"stateDir\":\"<wse-state>\"}})`；`world-registry.json` 为空也能挂载已安装的 World。\n- 找现成优先：重工程先用 `market` 查扩展市场找现成 World 拆解热挂，别急着自己手搓。\n"
+      "content": "`world_hot_change` 的本地注册项为 {{hotChange.catalog}}。经验卡与市场条目可供参考，挂载取决于本地注册。\n"
     }
   ]
 }

@@ -1,1 +1,1 @@
-Step 4/5 advisory world (read-only by default). Use `step45_brief` to summarize candidate improvement signals from telemetry counters without echoing raw receipts, `step45_route` for non-blocking advisory actions, and `step45_measure` to evaluate candidate metrics against a baseline before requesting human review.
+离线统计只描述传入记录。同流参考窗为 1000 次有效调用或 24 小时，未验证线上收益。

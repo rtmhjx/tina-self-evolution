@@ -2,8 +2,9 @@ import { canonical, digest } from './vendor/capture/journal.mjs';
 import { extractReasoning } from './vendor/capture/cot-recall.mjs';
 import { normalizeNativeRecord } from './vendor/intake/agent-intake.mjs';
 import { slimSourceOriginal } from './core-helpers.mjs';
-import { buildMemoryGuidance } from './memory-guidance.mjs';
+import { buildMemoryGuidance, GUIDANCE_VERSION } from './memory-guidance.mjs';
 import { textOf } from './handoff-format.mjs';
+import { withoutReasoning } from './capture-filter.mjs';
 
 const normalizeEvent = (event, includeReasoning = false) => {
   const isMessage = ['user/message', 'assistant/message'].includes(event.type);
@@ -42,8 +43,9 @@ export const captureMethods = {
     // Compression and canvas refresh are still the same logical conversation.
     const key = `memory-guidance:${this.sourceSessionId}:${this.guidanceEpoch}`;
     let snapshot = JSON.parse(this.journal.meta(key) ?? 'null');
-    if (!snapshot && select) {
-      snapshot = buildMemoryGuidance(this.config.memoryGuidance);
+    // Preserve the chosen rules across a package upgrade, never old generated instructions.
+    if (select && (!snapshot || snapshot.version !== GUIDANCE_VERSION)) {
+      snapshot = buildMemoryGuidance(snapshot ?? this.config.memoryGuidance);
       this.journal.meta(key, JSON.stringify(snapshot));
     }
     return snapshot ? structuredClone(snapshot) : null;
@@ -59,7 +61,7 @@ export const captureMethods = {
   },
 
   captureOriginal(input) {
-    return this.journal.capture(input);
+    return this.journal.capture(this.config.captureReasoning === false ? withoutReasoning(input) : input);
   },
 
   captureRecord(entry, sessionId = this.sourceSessionId) {
@@ -80,7 +82,8 @@ export const captureMethods = {
       const nativeKey = `native-ref:${digest(canonical([origin.sessionId, native]))}`;
       const savedRef = this.journal.meta(nativeKey);
       if (typeof savedRef === 'string' && savedRef.startsWith('src:')) return savedRef; // A config change never re-identifies an already captured original.
-      const parsed = normalizeEvent(native, this.config.captureReasoning !== false);
+      const includeReasoning = this.config.captureReasoning !== false;
+      const parsed = normalizeEvent(includeReasoning ? native : withoutReasoning(native), includeReasoning);
       const control = ['system', 'developer'].includes(entry.item.role) || native.type === 'system/message';
       const content = control ? textOf(entry) : parsed.text;
       const raw = { sessionId: origin.sessionId, event: native };
@@ -98,7 +101,7 @@ export const captureMethods = {
       const ref = this.captureOriginal({ kind,
         sessionId: origin.sessionId, key: `native:${native.seq}`, raw, content,
         role: control ? (entry.item.role ?? 'system') : parsed.role,
-        ...(this.config.captureReasoning !== false && parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
+        ...(includeReasoning && parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
         ...(derived ? { derived: true, transitional: true } : {}),
       });
       this.journal.meta(nativeKey, ref);

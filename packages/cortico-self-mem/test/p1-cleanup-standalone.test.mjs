@@ -58,10 +58,10 @@ test('P1-9: SelfMemPersona uses built-in default coreSegment/roundSoftHint and h
   cleanup.defer(() => { try { defaultPersona.journal.close(); } catch {} });
   const defaultSegs = await defaultPersona.systemSegments();
   assert.equal(defaultSegs[0].sourceKey, 'selfMem.core');
-  assert.equal(defaultSegs[0].title, '运行规则');
-  assert.match(defaultSegs[0].text, /第 6 轮/);
-  assert.match(defaultSegs[0].text, /第 10 轮/);
-  assert.match(defaultPersona.roundSoftHint(), /第 6 轮/);
+  assert.ok(defaultSegs[0].title);
+  assert.match(defaultSegs[0].text, /Round 6.*reminder/);
+  assert.match(defaultSegs[0].text, /up to 10 rounds/);
+  assert.match(defaultPersona.roundSoftHint(), /Round 6 of 10/);
 
   // 2) Explicitly injected coreSegment & roundSoftHint via createSelfMemBot
   const dir2 = cleanup.tempDir('p1-cleanup-persona-inj-');

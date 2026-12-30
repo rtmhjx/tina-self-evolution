@@ -29,6 +29,9 @@ export function buildObservabilityReport(store, { modelFamily = null } = {}) {
     return {
       reflexId: m.reflexId,
       stage: r?.stage ?? 'unknown',
+      ruleStatus: r?.status ?? 'missing',
+      matchedOutcomes: m.exposures,
+      measuredBenefit: null,
       worldId: r?.worldId ?? 'unknown',
       protectedRedline: r ? isProtectedRedline(r) : false,
       modelFamily: m.modelFamily,
@@ -91,6 +94,7 @@ export function buildObservabilityReport(store, { modelFamily = null } = {}) {
   return {
     generatedAt: new Date().toISOString(),
     modelFilter: modelFamily,
+    measuredBenefit: null,
     summary: {
       trackedPairs: items.length,
       totalTriggers,
@@ -120,8 +124,8 @@ export function formatObservabilityTerminal(report) {
   const s = report.summary;
   const lines = [
     `=== cortico-self-evo Reflex 可观测性看板 (${report.modelFilter || 'all-models'}) ===`,
-    `主动统计: 触发=${s.totalTriggers} | 注入轮=${s.totalInjectedTurns} | 挽救=${s.totalRescues} | 花费tok=${s.totalTokensSpent} | 估算省回=${s.totalTokensSavedEst} | 净收益=${s.netTokens >= 0 ? '+' : ''}${s.netTokens}`,
-    `影子观测: 影子触发=${s.totalShadowTriggers} | 强清晰态拦截=${s.totalShadowGated} | 预计tok=${s.totalShadowEstTokens} | 可挽救信号=${s.totalShadowSalvageable}`,
+    `主动统计: 已归因结果=${s.totalTriggers} | 注入轮=${s.totalInjectedTurns} | 同目标重试成功=${s.totalRescues} | 花费tok=${s.totalTokensSpent} | 估算省回=${s.totalTokensSavedEst} | 估算净差=${s.netTokens >= 0 ? '+' : ''}${s.netTokens}`,
+    `影子观测: 影子触发=${s.totalShadowTriggers} | 强清晰态拦截=${s.totalShadowGated} | 预计tok=${s.totalShadowEstTokens} | 重复失败信号=${s.totalShadowSalvageable}`,
     `当前厚度分布: L3=${s.activeByLevel.L3}  L2=${s.activeByLevel.L2}  L1=${s.activeByLevel.L1}  L0=${s.activeByLevel.L0} | 待处理演化建议: ${s.actionableCount}`,
     '',
     [
@@ -132,7 +136,7 @@ export function formatObservabilityTerminal(report) {
       pad('Trig', 5, true),
       pad('Shad', 5, true),
       pad('Gate', 5, true),
-      pad('Save', 5, true),
+      pad('Retry', 5, true),
       pad('NetTok', 8, true),
       'Advice',
     ].join(' | '),
@@ -148,7 +152,7 @@ export function formatObservabilityTerminal(report) {
       pad(r.triggers, 5, true),
       pad(r.shadowTriggers, 5, true),
       pad(r.shadowGated, 5, true),
-      pad(r.rescues + r.shadowSalvageable, 5, true),
+      pad(r.rescues, 5, true),
       pad((r.netTokens >= 0 ? '+' : '') + r.netTokens, 8, true),
       r.protectedRedline ? `${r.recommendation} [pinned]` : r.recommendation,
     ].join(' | '));
@@ -169,7 +173,7 @@ export function buildDemoReport() {
 
   for (let i = 0; i < 16; i++) {
     store.recordOutcome({
-      modelFamily: 'deepseek-flash',
+      modelFamily: 'fixture-a',
       reflexId: 'workspace-edit-anchor-refresh',
       injectedLevel: 'L3',
       tokensInjected: 82,
@@ -181,7 +185,7 @@ export function buildDemoReport() {
   }
   for (let i = 0; i < 20; i++) {
     store.recordOutcome({
-      modelFamily: 'claude-sonnet-4',
+      modelFamily: 'fixture-c',
       reflexId: 'workspace-job-wait-discipline',
       injectedLevel: 'L2',
       wasProbe: true,
@@ -213,26 +217,27 @@ export function buildLiveObservabilityReport({
   streamDirs,
   usageFiles,
 } = {}) {
-  if (dbPath && existsSync(dbPath)) {
-    const store = new ReflexStore(dbPath);
-    const report = buildObservabilityReport(store, { modelFamily });
-    store.close();
-    return report;
+  const scoped = stream !== 'all' || Boolean(input) || Boolean(streamDirs);
+  // An existing aggregate cannot establish which stream earned its samples.
+  const liveStore = new ReflexStore(scoped ? ':memory:' : dbPath || ':memory:');
+  try {
+    if (!scoped && dbPath && existsSync(dbPath)) {
+      return buildObservabilityReport(liveStore, { modelFamily });
+    }
+    const replay = runShadowReplay({
+      input,
+      hours,
+      stream,
+      catalogPath,
+      extraCatalogPaths,
+      store: liveStore,
+      streamDirs,
+      usageFiles,
+      persistShadowToStore: true,
+    });
+    const report = buildObservabilityReport(liveStore, { modelFamily });
+    return { ...report, replaySummary: replay.summary, latencyMs: replay.latencyMs };
+  } finally {
+    liveStore.close();
   }
-
-  const liveStore = new ReflexStore(dbPath || ':memory:');
-  const replay = runShadowReplay({
-    input,
-    hours,
-    stream,
-    catalogPath,
-    extraCatalogPaths,
-    store: liveStore,
-    streamDirs,
-    usageFiles,
-    persistShadowToStore: true,
-  });
-  const report = buildObservabilityReport(liveStore, { modelFamily });
-  liveStore.close();
-  return { ...report, replaySummary: replay.summary, latencyMs: replay.latencyMs };
 }

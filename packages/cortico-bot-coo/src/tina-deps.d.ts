@@ -25,7 +25,6 @@ declare module 'cortico-self-mem/cortico' {
   }): {
     tools: Array<{ name: string; handler(args: Record<string, unknown>): Promise<string> }>;
     mem: {
-      flushAllLedgers(): Promise<unknown[]>;
       getSystemBlock(options: {
         agentId: string;
         forceRefresh: boolean;
@@ -41,17 +40,27 @@ declare module 'cortico-self-evo/hook' {
   import type { ContextRecord } from 'cortico/protocol/open-responses/context.ts';
 
   export type Mode = 'off' | 'shadow' | 'active';
-  export function createSelfEvoHook(options: { mode: Mode; dbPath: string }): {
+  export function createSelfEvoHook(options: { mode: Mode; dbPath: string; maxTokensPerSession?: number | null; maxCardsPerRound?: number }): {
     beforeRequest(ctx: {
       outbound: ContextRecord[];
       sessionId: string;
+      modelFamily: string;
+      turnId: string;
+      taskId?: string | null;
       userText: string;
       role: string;
       activeTools: string[];
       spec: { model: string };
-    }): { mutated: boolean; outbound: ContextRecord[] };
+    }): {
+      mutated: boolean;
+      outbound: ContextRecord[];
+      admit?: (text: string, commit: () => boolean, show?: boolean) => boolean;
+    };
     afterTool(ctx: {
       sessionId: string;
+      turnId: string;
+      taskId?: string | null;
+      callId?: string;
       tool: string;
       args: Record<string, unknown>;
       receipt: string;
@@ -64,7 +73,17 @@ declare module 'cortico-self-evo/hook' {
       activeInjected: number;
       shadowLogged: number;
       failOpenErrors: number;
+      observedRetries: number;
+      independentSamples: number;
     };
     close(): void;
   };
+}
+
+declare module 'cortico-self-evo/telemetry-signals.mjs' {
+  export function extractToolErrorCode(receipt: string, failed?: boolean): string | null;
+  export function mobileOperation(fields: Record<string, unknown>): string | undefined;
+  export function receiptState(fields: Record<string, unknown>, failed?: boolean): import('./review/facts.ts').Result;
+  export function interpretReceipt(name: string, text: string, failed?: boolean, args?: Record<string, unknown>, callId?: string):
+    import('./review/facts.ts').Fact;
 }

@@ -1,10 +1,12 @@
 {
   "name": "@coodock/auth-adapter",
-  "version": "0.1.0-dev.2",
+  "version": "4.0.0",
   "type": "module",
   "description": "Host-independent service sessions, replaceable identity drivers and short-lived device handoff.",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "main": "./src/index.mjs",
   "exports": {
     ".": "./src/index.mjs",
@@ -20,5 +22,16 @@
     "LICENSE",
     "LICENSES"
   ],
-  "scripts": { "test": "node --test test/*.test.mjs" }
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rtmhjx/tina-self-evolution.git",
+    "directory": "packages/auth-adapter"
+  },
+  "homepage": "https://github.com/rtmhjx/tina-self-evolution/tree/main/packages/auth-adapter#readme",
+  "bugs": {
+    "url": "https://github.com/rtmhjx/tina-self-evolution/issues"
+  }
 }

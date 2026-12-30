@@ -1,6 +1,6 @@
 /**
  * Writes `build/core-modules.json` into an assembled app directory: the compiled source of the modules the Core loads,
- * which `core/modules.mjs` serves. The list is esbuild's module graph from the Core's entries; CommonJS files and native
+ * which `core/modules.mjs` serves. The list is esbuild's module graph from the Core's entries; JSON, CommonJS files and native
  * addons stay on disk.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -27,10 +27,14 @@ export async function writeCoreModules(app: string): Promise<{ modules: number; 
   });
   const sources: Record<string, string> = {};
   const packages: Record<string, string> = {};
-  const inputs = Object.entries(metafile.inputs).filter(([, input]) => input.format === 'esm');
+  // esbuild also marks JSON imported with a type attribute as ESM. The
+  // installed loader serves this cache as JavaScript, so leave data files
+  // with Node's native loader to preserve their import attributes.
+  const inputs = Object.entries(metafile.inputs).filter(([file, input]) =>
+    input.format === 'esm' && /\.m?[jt]s$/.test(file));
   const held = new Set(inputs.map(([file]) => slash(file)));
   for (const [file, input] of inputs) {
-    const path = slash(file), typescript = path.endsWith('.ts');
+    const path = slash(file), typescript = /\.m?ts$/.test(path);
     const text = readFileSync(join(app, path), 'utf8');
     sources[path] = typescript
       ? (await esbuild.transform(text, { loader: 'ts', format: 'esm', target: 'node24', platform: 'node', keepNames: true, sourcemap: 'inline', sourcesContent: false, sourcefile: basename(path) })).code

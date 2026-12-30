@@ -1,18 +1,29 @@
-// A quiet update that failed leaves `data\logs\last-update-error.txt` (installer/update.nsh): the
-// program directory it was for and the version it was installing.
-const { unlinkSync } = require('node:fs');
-const { join } = require('node:path');
+// A quiet update failure leaves a UTF-16LE notice next to the program, even
+// when the user keeps their active profile in a different data directory.
+const { lstatSync, unlinkSync } = require('node:fs');
+const { isAbsolute, join } = require('node:path');
 const { samePath } = require('./data-dir.cjs');
+const product = require('./product.cjs');
+const { checkData } = require('./product-data.cjs');
 const { readTextFile } = require('./read-text.cjs');
 
-/** The failed update recorded for this program directory, removing the record; null when there is none. */
+/** Consume only a notice written for this program, directory and product. */
 function takeInstallerFailure(programDir) {
-  const logs = join(programDir, 'data', 'logs');
+  const data = join(programDir, 'data');
+  const logs = join(data, 'logs');
   const marker = join(logs, 'last-update-error.txt');
   try {
-    const [owner, version] = readTextFile(marker).split(/\r?\n/);
+    if (!lstatSync(data).isDirectory() || !lstatSync(logs).isDirectory()) return null;
+    const stat = lstatSync(marker);
+    if (!stat.isFile() || stat.size > 8192 || !checkData(data)) return null;
+    const lines = readTextFile(marker).split('\r\n');
+    if (lines.pop() !== '') return null;
+    const [owner, version, appId] = lines;
+    // The original product wrote two lines before the installer knew about siblings.
+    const ours = lines.length === 2 ? product.base : lines.length === 3 && appId === product.appId;
+    if (!ours || !version || !isAbsolute(owner) || !samePath(programDir, owner)) return null;
     unlinkSync(marker);
-    return owner && version && samePath(programDir, owner) ? { version, logFile: join(logs, 'installer.log') } : null;
+    return { version, logFile: join(logs, 'installer.log') };
   } catch {
     return null;
   }

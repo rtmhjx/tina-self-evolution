@@ -239,7 +239,7 @@ function eventBlobs(events: readonly EventEnvelope[]): BlobRef[] {
   return events.flatMap((e) => e.blobs ?? []);
 }
 
-/** 撤回记录的事件类型；meta.cursor 指向被撤回的事件。 */
+/** 撤回记录的事件类型。meta.cursor 指向单条事件，meta.cursors 指向一批事件。 */
 const WITHDRAWAL_TYPE = 'core.withdrawal';
 
 /** 重启补投的数量上限；仅补投最近事件，更早的事件标记已处理并推进水位。 */
@@ -318,13 +318,8 @@ export class MainLoop {
   private hardLimitUnreachable: number | null = null;
   /** onDelivery 执行期间（含其 Promise 完成前），injectInternal 的即时项加入当前批，不经过总线。 */
   private deliveryCollector: EventEnvelope[] | null = null;
-  /** 已投递但前面仍有外部缺口的游标；水位只越过连续前缀。 */
-  private readonly deliveredCursors = new Set<number>();
-  /**
-   * 已由候选处理函数处理的原始归档位置，包含选中及丢弃项。
-   * 未处理的归档项阻止水位越过；该集合不持久化，重启时根据已生成事件的来源引用恢复。
-   */
-  private readonly settledArchives = new Set<number>();
+  /** 已经结清、但排在一条尚未投递的事件之后的游标。水位追上后立即移除。 */
+  private readonly handledCursors = new Set<number>();
   /**
    * 上次模型输出写进 session 之后新进上下文的记录，各带按来源分的比例：来源是 World id,null 是不属于任何 World 的部分。
    * 每次模型请求的用量记录据此带上 UsageSources;模型输出写进 session、交接或清空 session 时清空;不持久化。
@@ -687,15 +682,8 @@ export class MainLoop {
     const { session, persona, store, cfg, log } = this.d;
     const projections = await this.prepareCandidateProjections(batch, generation);
     if (!this.active(generation)) return false;
-    // 已调用候选处理函数的原始事件均标记已处理，含选中与丢弃项。
-    // 尚未交给处理函数的候选继续阻止水位推进。
-    for (const item of batch) {
-      for (const event of item.candidate?.sourceEvents ?? []) this.settledArchives.add(event.cursor);
-    }
     const delivered: EventEnvelope[] = [];
-    for (const item of batch) {
-      if (item.event) delivered.push(item.event);
-    }
+    for (const item of batch) if (item.event) delivered.push(item.event);
     for (let index = 0; index < batch.length; index++) {
       for (const projection of projections.get(index) ?? []) {
         const { blobs: inputs, ...event } = projection.event;
@@ -713,6 +701,10 @@ export class MainLoop {
             sourceCursors: projection.sourceCursors,
           },
         }));
+        // 投影已写入事件库，重启可按来源引用恢复。投影落库前保留补投原文的机会。
+        if (projection.origin === 'external') {
+          for (const cursor of projection.sourceCursors) this.handledCursors.add(cursor);
+        }
       }
       const deferred = batch[index].deferred;
       if (!deferred) continue;
@@ -816,11 +808,11 @@ export class MainLoop {
 
     const prepared = new Map<number, PreparedCandidateProjection[]>();
     for (const group of groups) {
+      const claimed = new Set<number>();
       try {
         const out = group.project(group.entries.map((entry) => entry.candidate));
         const projected = out instanceof Promise ? await this.withinRenderDeadline(out) : out;
         if (!this.active(generation)) return new Map();
-        const claimed = new Set<number>();
         for (const projection of projected) {
           const indexes = [...new Set(projection.candidateIndexes)].sort((a, b) => a - b);
           const invalid = indexes.length === 0 || indexes.some((index) =>
@@ -847,6 +839,13 @@ export class MainLoop {
           source: group.source,
           err: error,
         });
+      }
+      if (!this.active(generation)) return new Map();
+      // 下一组投影、延迟渲染和 Persona 钩子都可能异步等待。先结清已确定筛掉的项。
+      if (claimed.size < group.entries.length) {
+        const discarded = group.entries.flatMap(({ candidate }, index) =>
+          claimed.has(index) ? [] : candidate.sourceEvents);
+        this.acknowledgeDiscarded(discarded);
       }
     }
     return prepared;
@@ -957,28 +956,24 @@ export class MainLoop {
     });
   }
 
-  /**
-   * 投递水位仅推进已了结事件的连续前缀，不跨越未投递外部事件。遍历和推进均使用存储位置游标，不使用信封自报的 cursor。
-   */
-  private noteHandled(delivered: readonly EventEnvelope[], generation: number): void {
+  /** 推进连续水位和重启补投必须使用同一个判据。按存储位置查结清记录。 */
+  private needsDelivery(event: EventEnvelope, cursor: number): boolean {
+    return event.origin === 'external' && !event.finalArchive && !this.handledCursors.has(cursor);
+  }
+
+  private noteHandled(events: readonly EventEnvelope[], generation: number): void {
     if (!this.active(generation)) return;
     const { state, store } = this.d;
-    for (const event of delivered) this.deliveredCursors.add(event.cursor);
     let top = state.data.lastDeliveredCursor;
+    for (const event of events) {
+      if (event.cursor > top && this.needsDelivery(event, event.cursor)) this.handledCursors.add(event.cursor);
+    }
     const latest = store.latestCursor();
     for (let c = top + 1; c <= latest; c++) {
       const next = store.get(c);
-      // 清空分片或跳过损坏行留下的空位没有可投递内容，不阻止水位推进。
-      if (next) {
-        // 未处理的 archive-only 项必须保留在水位之后，重启才会补投。
-        // 已处理项由 settledArchives 标识。
-        const skippable = next.origin === 'internal'
-          || (next.contextDelivery === 'archive-only' && this.settledArchives.has(c));
-        // 集合记录存储位置；装载期重排保证 next.cursor === c。
-        if (!skippable && !this.deliveredCursors.has(c)) break;
-      }
-      this.deliveredCursors.delete(c);
-      this.settledArchives.delete(c);
+      // 清空分片或跳过损坏行留下的空位没有可投递内容。
+      if (next && this.needsDelivery(next, c)) break;
+      this.handledCursors.delete(c);
       top = c;
     }
     if (top === state.data.lastDeliveredCursor) return;
@@ -999,51 +994,39 @@ export class MainLoop {
   /**
    * 重启时补投水位之后的外部事件；内部事件不跨重启投递。
    * session 里已有事件块记着的事件已经投递过，不再补投。
-   * archive-only 已被投影引用则不重复投递，未被引用则按原文补投。超过条数上限时只入队最近一段，更早事件结清水位。
+   * 仅归档、撤回及投影已引用的原文不再入队。尚未处理的候选原文可以补投。
    */
   private requeueUndelivered(): void {
     const { bus, session, state, store, log } = this.d;
-    // 水位只推进连续前缀，前面有未了结的事件时，已进 session 的后续事件仍在水位之后
-    const inSession = new Set<number>();
-    for (const { context } of session.records) for (const ref of context.frame?.events ?? []) {
-      if (ref.cursor > state.data.lastDeliveredCursor) inSession.add(ref.cursor);
-    }
-    for (const c of inSession) this.deliveredCursors.add(c);
-    // 推进水位前，先从已生成事件的引用恢复 settledArchives。
-    // 否则重启前已处理的原始归档仍会阻止水位推进。
     const from = state.data.lastDeliveredCursor + 1;
-    if (from > store.latestCursor()) {
-      this.noteHandled([], this.generation);
-      return;
-    }
+    if (from > store.latestCursor()) return;
     const after = store.range({ fromCursor: from });
-    const referenced = new Set<number>();
-    const withdrawn = new Set<number>();
-    for (const event of after) {
-      if (event.source === 'core' && event.type === WITHDRAWAL_TYPE) {
-        const cursor = (event.meta as { cursor?: unknown } | undefined)?.cursor;
-        if (typeof cursor === 'number') withdrawn.add(cursor);
-        continue;
-      }
-      if (event.contextDelivery !== 'deliver') continue;
-      const cursors = (event.meta as { sourceCursors?: unknown } | undefined)?.sourceCursors;
-      if (!Array.isArray(cursors)) continue;
-      for (const c of cursors) if (typeof c === 'number') referenced.add(c);
+    for (const { context } of session.records) for (const ref of context.frame?.events ?? []) {
+      if (ref.cursor >= from) this.handledCursors.add(ref.cursor);
     }
-    for (const c of referenced) this.settledArchives.add(c);
-    // 撤回的事件按已了结处理，水位可越过。
-    for (const c of withdrawn) this.deliveredCursors.add(c);
-    this.noteHandled([], this.generation);
-    const pending = after.filter((event) => event.origin === 'external' && !withdrawn.has(event.cursor) && !inSession.has(event.cursor)
-      && (event.contextDelivery !== 'archive-only' || !referenced.has(event.cursor)));
-    if (pending.length === 0) return;
-
+    for (const event of after) {
+      const withdrawn = event.source === 'core' && event.type === WITHDRAWAL_TYPE;
+      if (!withdrawn && event.contextDelivery !== 'deliver') continue;
+      // 老的单条撤回仍然有效。多条消费或筛除合写一行，不复制原文。
+      const refs = withdrawn ? event.meta?.cursors ?? [event.meta?.cursor] : event.meta?.sourceCursors;
+      if (!Array.isArray(refs)) continue;
+      for (const c of refs) {
+        if (!Number.isSafeInteger(c) || c < from || c >= event.cursor) continue;
+        // World 自己的同名字段不能结清一条普通来信。
+        if (withdrawn || store.get(c)?.contextDelivery === 'archive-only') this.handledCursors.add(c);
+      }
+    }
+    // World.start 可能先恢复了自己的收件箱。排队中的正文和候选仍待投递，
+    // 不能补投第二份，也不能让水位越过它们。只对待恢复的历史应用数量上限。
+    const queued = bus.queuedCursors('all');
+    const pending = after.filter(event => !queued.has(event.cursor) && this.needsDelivery(event, event.cursor));
     const skipped = Math.max(0, pending.length - MAX_REQUEUE);
+    const stale = pending.slice(0, skipped);
+    this.acknowledgeDiscarded(stale);
+    if (pending.length === 0) return;
     const kept = skipped > 0 ? pending.slice(skipped) : pending;
     if (skipped > 0) {
-      const stale = pending.slice(0, skipped);
-      state.data.lastDeliveredCursor = Math.max(state.data.lastDeliveredCursor, kept[0].cursor - 1);
-      state.save();
+      this.notifySettled(stale, 'discarded');
       log.warn('重启补投超过上限,更早的一段按上一世代结清,不进上下文', {
         skipped,
         requeued: kept.length,
@@ -1052,7 +1035,7 @@ export class MainLoop {
         latestTs: stale[stale.length - 1].ts,
       });
     }
-    for (const event of kept) bus.push({ event }, { trigger: 'piggyback' });
+    bus.prependRecovered(kept);
     log.info('重启补投:水位之后还没进过 session 的外部事件已重新入队', {
       count: kept.length,
       fromCursor: kept[0].cursor,
@@ -1635,26 +1618,37 @@ export class MainLoop {
     this.pendingToolCalls.clear();
   }
 
-  /** 运维显式丢弃的即时事件也结清水位，但不写入 session。 */
   acknowledgeDiscarded(events: readonly EventEnvelope[]): void {
     this.noteHandled(events, this.generation);
+    this.retainDiscards(events);
   }
 
-  /**
-   * 事件库追加撤回记录并结清水位；重启补投按记录跳过该事件。事件此时已离开队列，循环停止后
-   * 仍写记录，水位由重启时按记录结清。
-   */
+  /** 只归档的决定已写入原行。入队后才撤下且仍在水位之后的项才需要另存游标。 */
+  private retainDiscards(events: readonly EventEnvelope[]): void {
+    const watermark = this.d.state.data.lastDeliveredCursor;
+    const cursors: number[] = [];
+    for (const event of events) {
+      if (event.cursor > watermark && event.origin === 'external' && !event.finalArchive) cursors.push(event.cursor);
+    }
+    if (cursors.length) this.appendWithdrawal(cursors);
+  }
+
+  /** 主动撤回始终留记录，即使循环已停止。 */
   recordWithdrawn(event: EventEnvelope): void {
+    this.appendWithdrawal([event.cursor]);
+    this.noteHandled([event], this.generation);
+  }
+
+  private appendWithdrawal(cursors: readonly number[]): void {
     const { store, cfg } = this.d;
     store.append({
       type: WITHDRAWAL_TYPE,
       ts: nowIso(cfg.timezone),
       source: 'core',
       origin: 'internal',
-      text: `withdrawn #${event.cursor}`,
-      meta: { cursor: event.cursor },
+      text: cursors.length === 1 ? `withdrawn #${cursors[0]}` : `withdrawn (${cursors.length})`,
+      meta: cursors.length === 1 ? { cursor: cursors[0] } : { cursors },
     });
-    this.noteHandled([event], this.generation);
   }
 
   /** 按事件来源通知产生它们的 World;钩子异常记 warn。 */
@@ -2066,14 +2060,13 @@ export class MainLoop {
   private watermarkBacklog(): { behind: number; oldest: EventEnvelope | null; onlyPiggyback: boolean } {
     const { bus, state, store } = this.d;
     const latest = store.latestCursor();
-    const waiting = bus.piggybackCursors();
+    const waiting = bus.queuedCursors('piggyback');
     let behind = 0;
     let oldest: EventEnvelope | null = null;
     let onlyPiggyback = true;
     for (let c = state.data.lastDeliveredCursor + 1; c <= latest; c++) {
       const e = store.get(c);
-      if (!e) continue;
-      if (e.origin !== 'external' || e.contextDelivery === 'archive-only') continue;
+      if (!e || !this.needsDelivery(e, c) || e.contextDelivery === 'archive-only') continue;
       behind++;
       if (!oldest) oldest = e;
       if (!waiting.has(c)) onlyPiggyback = false;

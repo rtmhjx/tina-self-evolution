@@ -1,6 +1,13 @@
-# World扩展自由热加载（cortico-world-hot-change v0.1.7-tina.0）
+<!-- Owner: src/world.mjs -->
+# World扩展自由热加载（cortico-world-hot-change v4.0.0）
 
-**cortico-world-hot-change 0.1.7-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.6 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
+## Step 4 · 4.0.0
+
+`npm install --save-exact cortico-world-hot-change@4.0.0`
+
+Use a local registry of trusted Worlds. This package provides world_hot_change for manual and on-demand loading. Keep your current rules file when upgrading.
+
+**cortico-world-hot-change 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.6 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 **Hot World Change**：面向 Cortico World API 6 的 World 扩展自由热加载与空闲自动卸载桥。
 
@@ -18,14 +25,14 @@ Cortico 顶层只需常驻一个 `world_hot_change` 工具；低频或重型外�
 在 Cortico 实例的 `extensions/` 目录执行：
 
 ```bash
-npm install --save-exact cortico-world-hot-change@0.1.6
+npm install --save-exact cortico-world-hot-change@4.0.0
 ```
 
 ## WebUI 可视化立规矩
 
 启用本扩展后，在 Cortico WebUI 打开「World扩展自由热加载」（`Hot World Change`）页面即可配置三条核心规矩，保存后立即热生效：
 
-1. **哪些 World 留在 System（受保护白名单）**：核心工作区、记忆与消息通道留在 `protectedIds` 中，热加载桥不会接管或卸载它们（`hot-change` 自身与同类热加载桥自动锁定保护，严禁套娃入池）。
+1. **哪些 World 留在 System（受保护白名单）**：核心工作区、记忆与消息通道留在 `protectedIds` 中，热加载桥不会接管或卸载它们（`hot-change` 自身与同类热加载桥由宿主保护）。
 2. **哪些 World 移入动态按需池**：自动扫描宿主 `extensions/` 下已安装的 World 扩展，展示工具数量与来源，一键切换为「留在 System / 动态按需池 / 未纳管」三态；也支持手动添加本地 `.mjs` / `.js` 模块入口。
 3. **空闲多久自动卸载**：支持全局默认空闲时长（`defaultTtlMs`，默认 120 秒）以及**每个动态 World 独立的空闲时长（`ttlMs`）**。倒计时归零且无在途工具调用时，自动调用 `stop()` 并清理子进程树。
 
@@ -63,11 +70,12 @@ npm install --save-exact cortico-world-hot-change@0.1.6
 }
 ```
 
-`world_hot_change` 支持六种动作：
+`world_hot_change` 支持以下七种动作。
 
 | 动作 | 示例参数 | 说明 |
 |---|---|---|
-| `catalog` | `{"action":"catalog"}` | 查看动态池目录、挂载状态、生效 `ttlMs` 与经验卡匹配 |
+| `catalog` | `{"action":"catalog"}` | 查看本地注册项。传入 `id` 可查单张经验卡，单独的卡片不占注册项。 |
+| `market` | `{"action":"market","query":"reader"}` | 只读查询市场。结果可带风险标签。 |
 | `mount` | `{"action":"mount","id":"browser-and-network","hold":true,"holdMaxMs":600000}` | 启动子进程并返回环境提示、子工具签名与经验卡（可选 `hold` 免空闲回收租约） |
 | `call` | `{"action":"call","id":"browser-and-network","tool":"session_status","args":{}}` | 调用已挂载子工具并按规则续期空闲计时 |
 | `exec` | `{"action":"exec","id":"browser-and-network","tool":"session_status"}` | 单次完成挂载、调用并在引用归零后自动卸载 |
@@ -135,10 +143,18 @@ npm pack --dry-run
 
 [许可范围](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)
 
-## 扩展市场阅览（0.1.5）
+## 市场、挂载和动作回执
 
-重工程优先去扩展市场 / npm 找现成 World 拆解热挂。通过 `world_hot_change({ action: "market", query: "..." })` 只读检索并透传 `sticky` 风险标签。
+`world_hot_change({ action: "market", query: "..." })` 读取市场目录并在本机过滤。`kind` 默认为 world，all 包含其他类别。`limit` 范围是 1 至 100。默认展示 `stickyFlags`，`excludeUnsafe: true` 隐藏带风险标记的条目。市场搜索本身不安装、注册或执行包。
+
+宿主可在 `worlds.hot-change.marketCatalogFile` 指定离线目录文件，相对路径以部署目录为基准。未设置时，只有 market 查询会获取远程目录，搜索词留在本机。`cfg.modelLanguage` 支持 zh（默认）和 en。
+
+`mount` 增加一个引用，`call` 只调用已挂载项。`exec` 临时持有并释放一个引用，其他挂载仍有效时返回 `autoUnmounted: false`。`mount` 和 `call` 接受毫秒单位的 `ttlMs`。`hold: false` 明确解除空闲回收暂停。
+
+`phase` 记录处理阶段，`outcome` 记录可确认的结果。`planned`、`queued`、`claimed`、`accepted` 和 `running` 的结果仍为 pending。设备状态只取自该工具本次回执。派发、观察、动作效果和内容验收各自独立。设备缺失终态时返回 unknown。子工具的失败会传至 API 6 的 `failed` 字段。旧接口的 `errorCode` 与 `nextAction` 保留。
+
+桌宠的 `pet_cua_*` 可返回首行 JSON 加本地化正文。桥只读取符合桌宠协议的首行，正文中的日志和嵌套回执不会改变状态。图像等附件通过 API 6 的 `blobs` 独立转交，文本回执不含附件字节。预演遇到最小化窗口时可同时返回 `planned/pending` 和 `failed: true`，表示预演本身遇阻。
 
 ## 只读宿主存储代理（0.1.6）
 
-为挂载 World 补充只读 `host.store` 代理（暴露 `latestCursor` / `get` / `range` / `around` / `grep`，不暴露写入接口），并在子进程宿主初始化、调用与事件推送后同步最新游标；租约失效后拦截调用并返回安全空值。
+进程内 World 通过 `read_only_proxy` 读取宿主实际提供的 `latestCursor`、`get`、`range`、`around` 和 `grep`，无写入接口。IPC 与 stdio 子进程的 `cursor_only` 只同步最新游标。子进程的历史查询方法返回兼容空值，无法据此判断宿主是否有历史记录。挂载回执的 `transport` 和 `storeAccess` 显示这两项信息。

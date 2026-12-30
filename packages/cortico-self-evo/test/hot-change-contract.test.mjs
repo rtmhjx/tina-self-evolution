@@ -30,8 +30,12 @@ test('regression: world_hot_change builtin contract lookup and schema-lint pass 
   assert.ok(schema, 'world_hot_change schema must exist in BUILTIN_TOOL_SCHEMAS');
   assert.deepEqual(
     schema.parameters.properties.action.enum,
-    ['catalog', 'mount', 'call', 'exec', 'unmount', 'status'],
+    ['catalog', 'market', 'mount', 'call', 'exec', 'unmount', 'status'],
   );
+  const fields = schema.parameters.properties;
+  assert.equal(fields.hold.type, 'boolean');
+  assert.equal(fields.holdMaxMs.minimum, 1);
+  assert.equal(fields.query.type, 'string');
   assert.ok(BUILTIN_ERROR_CODES_BY_WORLD['hot-change'] instanceof Set);
   assert.ok(BUILTIN_ERROR_CODES_BY_WORLD['hot-change'].has('ERR_WORLD_NOT_MOUNTED'));
   assert.ok(BUILTIN_ERROR_CODES_BY_WORLD['hot-change'].has('ERR_UNKNOWN_WORLD'));
@@ -52,7 +56,7 @@ test('regression: world_hot_change triggers world-operator-mount-discipline with
   store.seedCatalog(loadCatalogFile(CATALOG_PATH, 'hc-contract-test'));
   const router = new ReflexRouter(store);
 
-  // 1. Weak model with only world_hot_change matches triggers.tools and intentKeywords
+  // 1. Schema visibility and intent alone do not establish an error
   const weakRoute = router.route({
     modelFamily: 'deepseek-flash',
     modelTier: 'weak',
@@ -62,10 +66,7 @@ test('regression: world_hot_change triggers world-operator-mount-discipline with
     allowedTools: ['world_hot_change'],
     ctxRatio: 0.45,
   });
-  assert.ok(
-    weakRoute.selected.some((item) => item.reflex.id === 'world-operator-mount-discipline'),
-    'expected world-operator-mount-discipline to be selected for world_hot_change',
-  );
+  assert.equal(weakRoute.tailText, '');
   assert.equal(
     weakRoute.suppressed.some((item) => item.id === 'world-operator-mount-discipline' && item.reason === 'tool-not-allowed'),
     false,

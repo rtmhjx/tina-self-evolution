@@ -1,3 +1,5 @@
+import product from '../../app/product.cjs';
+const productLabel = product.label;
 import type { Translation } from 'cortico/core/language.ts';
 import type { CoreText } from './index.ts';
 
@@ -5,17 +7,17 @@ const MAC = process.platform === 'darwin';
 
 const de: Translation<CoreText> = {
   settings: {
-    autoUpdate: { title: "Automatische Updates", description: "Updates werden automatisch heruntergeladen und beim Beenden installiert. Ausschalten stoppt sofort die Suche und Downloads und verhindert die automatische Installation bereits heruntergeladener Updates." },
+    autoUpdate: { title: "Automatische Updates", description: "Signierte Updates von der unten angegebenen Adresse laden und beim Beenden installieren. Ausschalten stoppt Suche, Download und Installation." },
     language: { title: 'Sprache', description: 'Die Oberfläche und Coo verwenden diese Sprache. Gilt sofort.' },
-    telemetry: { title: 'Anonyme Nutzungsstatistik', description: 'Sendet Nutzungszahlen und Einstellungen, nie Unterhaltungen, um Coopanion (survey.palailab.org) zu verbessern. Die Felder stehen in docs/TELEMETRY.md.' },
+    telemetry: { title: "Nutzungsstatistik", description: "Sendet eine zufällige Installations-ID und tägliche Summen für Starts, Token, Aufrufe und Fehler. Chats, Schlüssel und Dateien bleiben privat." },
     contextRing: { title: 'Kontextring', description: 'Zeigt im Eingabefeld der Chat-Seite einen Ring, wie weit es noch ist, bis das frühere Gespräch aufgeräumt wird.' },
-    roundsSoft: { title: 'Abschluss-Erinnerung', suffix: 'Anfragen', description: 'Nach so vielen Modellanfragen in einem Aufwachen wird Coo erinnert, das Laufende abzuschließen und die Runde zu beenden.' },
-    roundsHard: { title: 'Anfragen pro Aufwachen', suffix: 'Anfragen', description: 'Höchstzahl der Modellanfragen in einem Aufwachen; ist sie erreicht, endet die Runde.' },
+    roundsSoft: { title: 'Anfragehinweis', suffix: 'Anfragen', description: 'Coo erhält nach dieser Zahl von Anfragen pro Aktivierung einen Hinweis. 0 schaltet ihn aus.' },
+    roundsHard: { title: 'Anfragen pro Aufwachen', suffix: 'Anfragen', description: 'Bei dieser Zahl endet die Runde. 0 hebt die Grenze auf und kann die Kosten erhöhen.' },
   },
 
   failure: {
     text: (n: number, status: number, reason: string, advice: string) => `Meine letzten ${n} Anfragen an das Modell sind fehlgeschlagen. Fehler${status ? ` ${status}` : ''}: ${reason}.${advice && ` ${advice}`}`,
-    reasoningReplay: (n: number) => `Meine letzten ${n} Anfragen an das Modell sind fehlgeschlagen: Dieser Dienst verlangt, dass das Nachdenken vor jedem Werkzeugaufruf zurückgeschickt wird, und Tina Self Evolution hat das für ihn ausgeschaltet. Bitte melde das den Entwicklern: https://github.com/rtmhjx/tina-self-evolution/issues`,
+    reasoningReplay: (n: number) => `Meine letzten ${n} Anfragen an das Modell sind fehlgeschlagen: Dieser Dienst verlangt, dass das Nachdenken vor jedem Werkzeugaufruf zurückgeschickt wird, und ${productLabel} hat das für ihn ausgeschaltet. Bitte melde das den Entwicklern: https://github.com/rtmhjx/tina-self-evolution/issues`,
     advice: {
       key: 'Prüf den API Key auf der Seite Start in den Einstellungen; dort kannst du die Verbindung testen.',
       model: 'Prüf den Modellnamen auf der Seite Start in den Einstellungen; dort kannst du die Verbindung testen.',
@@ -36,6 +38,7 @@ const de: Translation<CoreText> = {
   quit: 'App beenden',
 
   status: {
+    computer: 'Verwende Desktop-Werkzeug', mobile: 'Verwende Handy-Werkzeug', controls: 'Öffne Steuerungseinstellungen', notes: 'Bearbeite Notizen', review: 'Prüfe Werkzeugergebnisse',
     read: 'Liest', browse: 'Stöbert', memory: 'Gedächtnis', find: 'Sucht', search: 'Durchsucht', write: 'Schreibt', edit: 'Bearbeitet', append: 'Ergänzt',
     delete: 'Löscht', moveFile: 'Verschiebt', save: 'Speichert', screen: 'Schaut auf den Bildschirm', windows: 'Schaut auf die offenen Fenster', rightClick: 'Rechtsklickt', doubleClick: 'Doppelklickt', click: 'Klickt',
     move: 'Bewegt die Maus', drag: 'Zieht', mouseDown: 'Drückt die Maustaste', mouseUp: 'Lässt die Maustaste los', scroll: 'Scrollt', focus: 'Wechselt das Fenster', type: 'Tippt', key: 'Drückt', wait: 'Wartet',

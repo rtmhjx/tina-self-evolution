@@ -1,0 +1,4 @@
+**
+!core/usage-protocol.ts
+!telemetry-server/server.mjs
+!telemetry-server/stats.mjs

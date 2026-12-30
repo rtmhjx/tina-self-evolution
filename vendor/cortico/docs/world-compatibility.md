@@ -32,7 +32,7 @@
 
 - 按 `trigger` 安排投递:`preempt` 取消尚未产生外部输出的模型调用并立即投递,`interrupt` 停止当前轮
   (模型调用与 `interruptible` 工具)并立即投递,`flush` 立即投递并带上积压,
-  `debounce` 参与合批,`piggyback` 只排队、随其他批次投递;`deliver: false` 只存储。
+  `debounce` 参与合批,`piggyback` 只排队、随其他批次投递;`deliver: false` 只存储。隐藏和仅存储的事件跨重启也不投递。
 - `pushDeferred`:投递时才调用 `render` 生成正文;返回 null、抛错或超时时不存储、不投递。
 - `pushCandidate`:先归档原始事件,投递时整批交给 World 选取并生成正文;`project` 返回 Promise 时等它。
 - `ephemeral` 事件在下一批投递时从 session 移除,事件库保留。

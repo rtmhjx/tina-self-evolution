@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
-  "description": "Frozen paired multi-turn episode replay fixture (30 episodes) with non-null inputTokens and outputTokens attribution.",
+  "source": "synthetic",
+  "description": "Synthetic paired multi-turn episode replay fixture (30 episodes) with non-null inputTokens and outputTokens attribution.",
   "baseline": "baseline",
   "cases": [
     "ep-001", "ep-002", "ep-003", "ep-004", "ep-005", "ep-006", "ep-007", "ep-008", "ep-009", "ep-010",

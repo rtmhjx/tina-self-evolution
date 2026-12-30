@@ -21,7 +21,8 @@ test('API 6 · configuration keys, tools and panels match the ten Tina Worlds', 
     throw new Error('World constructors must be offline');
   });
   const names = new Map();
-  const definitions = await tinaWorlds();
+  let language = 'zh';
+  const definitions = await tinaWorlds(() => language);
   assert.equal(definitions.length, 10);
   for (const { name, id } of TINA_WORLDS) await t.test(id, async () => {
     const def = definitions.find(d => d.id === id);
@@ -35,7 +36,18 @@ test('API 6 · configuration keys, tools and panels match the ten Tina Worlds', 
     const report = await dryMountWorld(def, opts);
     assert.deepEqual(report.failures, []);
     assert.deepEqual(report.warnings, []);
-    const world = def.create(fakeWorldContext(def, opts));
+    const context = fakeWorldContext(def, opts);
+    const world = def.create(context);
+    if (['workspace', 'peer-stream', 'hot-change', 'step45', 'step5'].includes(id)) {
+      const template = () => world.webUi('zh').promptDocs.find(d => d.role === 'envPrompt').path;
+      assert.match(template(), /ENV_PROMPT\.md$/);
+      language = 'en';
+      assert.match(template(), /ENV_PROMPT\.en\.md$/);
+      context.cfg.modelLanguage = 'zh';
+      assert.match(template(), /ENV_PROMPT\.md$/);
+      language = 'zh';
+      delete context.cfg.modelLanguage;
+    }
     for (const tool of world.tools()) {
       assert.equal(names.has(tool.name), false, 'Duplicate tool ' + tool.name);
       names.set(tool.name, id);

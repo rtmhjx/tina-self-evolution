@@ -340,7 +340,13 @@ native?.on('answered', ({ askId, index, text: words }) => {
 });
 let working = false;
 link.on('status', (s) => { working = !!s; talk.status(s); stage.set({ thinking: s?.kind === 'think', status: s && s.kind !== 'think' ? s.kind : null }); chat.typing(!!s); });
-link.on('say', (beats) => { chat.add({ kind: 'say', beats, ts: Date.now() }); talk.say(beats); away({ text: beats.map((b) => b.text).filter(Boolean).join('\n') }); if (floating) buzz(20); });
+link.on('say', (beats) => {
+  const written = chat.add({ kind: 'say', beats, ts: Date.now() });
+  talk.say(beats);
+  away({ text: beats.map((b) => b.text).filter(Boolean).join('\n') });
+  if (floating) buzz(20);
+  return written;
+});
 link.on('activity', (a) => chat.add({ kind: 'activity', ts: Date.now(), ...a }));
 link.on('ask', (a) => {
   const m = asked = { kind: 'ask', ts: Date.now(), ...a };

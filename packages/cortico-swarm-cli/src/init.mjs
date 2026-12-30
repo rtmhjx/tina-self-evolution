@@ -16,9 +16,12 @@ import {
   DEFAULT_BASE_PORT,
   DEFAULT_MAX_CONCURRENT_NODES,
   DEFAULT_PRESET_ID,
-  DEFAULT_WORKER_ROUNDS,
   PLACEHOLDER_API_KEY_ENVS,
   loadPreset,
+  resolveEvolutionDefaults,
+  resolveReasoning,
+  resolveRounds,
+  resolveSelfEvo,
   validateSwarmConfig,
 } from './schema.mjs';
 
@@ -27,7 +30,7 @@ function buildWorkerId(index) {
   return `worker-${index + 1}`;
 }
 
-function buildWorkerEntries(workerCount, basePort, preset) {
+function buildWorkerEntries(workerCount, basePort, preset, workerMode) {
   const templates = Array.isArray(preset.workerTemplates) && preset.workerTemplates.length > 0
     ? preset.workerTemplates
     : [
@@ -50,11 +53,15 @@ function buildWorkerEntries(workerCount, basePort, preset) {
   const bindHost = assertLoopbackHost(preset.security?.bindHost || '127.0.0.1');
   const peerBase = basePort + (preset.ports?.offsets?.workerPeerBase ?? 21);
   const webBase = basePort + (preset.ports?.offsets?.workerWebBase ?? 31);
+  // Old presets can specify a shared pair. A template may override either
+  // field, including by explicitly clearing it with zero.
+  const shared = resolveRounds(preset.security?.workerRounds, 'security.workerRounds');
   const workers = [];
 
   for (let i = 0; i < workerCount; i += 1) {
     const tpl = templates[i % templates.length];
     const id = assertValidWorkerId(buildWorkerId(i));
+    const field = `workerTemplates[${i % templates.length}]`;
     const peerPort = peerBase + i;
     const webPort = webBase + i;
     const aliases = i < templates.length && Array.isArray(tpl.aliases)
@@ -74,14 +81,33 @@ function buildWorkerEntries(workerCount, basePort, preset) {
       provider: tpl.provider || 'deepseek',
       apiKeyEnv: tpl.apiKeyEnv || 'DEEPSEEK_API_KEY',
       model: tpl.model || 'deepseek-chat',
-      // Workers are strictly bounded: no self-modifying persona edits, capped round budget.
       allowSelfPatch: false,
-      rounds: { ...DEFAULT_WORKER_ROUNDS },
-      selfEvoMode: preset.selfEvo?.workerMode || 'shadow',
+      ...resolveReasoning(tpl, field),
+      rounds: resolveRounds(tpl.rounds, `${field}.rounds`, shared),
+      selfEvoMode: tpl.selfEvoMode ?? workerMode,
     });
   }
 
   return workers;
+}
+
+// Keep the Coo fields and legacy deployment aliases in step. Each file
+// receives the node's resolved pair, never a new per-role default.
+function deploymentOptions(cfg, node) {
+  return {
+    ...resolveReasoning(node),
+    rounds: node.rounds,
+    loop: { softCap: node.rounds.soft, hardCap: node.rounds.hard },
+    selfEvo: resolveSelfEvo(cfg, node),
+    selfMem: {
+      agentId: node.id,
+      allowSelfPatch: node.allowSelfPatch,
+      rounds: node.rounds,
+      remoteUrl: cfg.selfMem.url,
+      tokenEnv: cfg.selfMem.tokenEnv,
+      ledgerMode: 'wal',
+    },
+  };
 }
 
 function buildByokConfigs({ swarmDir, swarmConfig }) {
@@ -103,22 +129,7 @@ function buildByokConfigs({ swarmDir, swarmConfig }) {
       allowedHosts: ['localhost', '127.0.0.1'],
     },
     paths: { memory: 'workspace', data: 'data' },
-    loop: {
-      softCap: swarmConfig.flagship.rounds.soft,
-      hardCap: swarmConfig.flagship.rounds.hard,
-    },
-    selfEvo: {
-      mode: swarmConfig.selfEvo.flagshipMode,
-      maxTokensPerSession: swarmConfig.selfEvo.maxTokensPerSession,
-      maxCardsPerRound: swarmConfig.selfEvo.maxCardsPerRound,
-    },
-    selfMem: {
-      agentId: 'flagship',
-      allowSelfPatch: true,
-      remoteUrl: swarmConfig.selfMem.url,
-      tokenEnv: swarmConfig.selfMem.tokenEnv,
-      ledgerMode: 'wal',
-    },
+    ...deploymentOptions(swarmConfig, swarmConfig.flagship),
   });
 
   const files = [
@@ -156,23 +167,7 @@ function buildByokConfigs({ swarmDir, swarmConfig }) {
           stateDir: 'data/wse-state',
         },
       },
-      loop: {
-        softCap: DEFAULT_WORKER_ROUNDS.soft,
-        hardCap: DEFAULT_WORKER_ROUNDS.hard,
-      },
-      selfEvo: {
-        mode: worker.selfEvoMode,
-        maxTokensPerSession: swarmConfig.selfEvo.maxTokensPerSession,
-        maxCardsPerRound: swarmConfig.selfEvo.maxCardsPerRound,
-      },
-      selfMem: {
-        agentId: worker.id,
-        allowSelfPatch: false,
-        remoteUrl: swarmConfig.selfMem.url,
-        tokenEnv: swarmConfig.selfMem.tokenEnv,
-        rounds: { ...DEFAULT_WORKER_ROUNDS },
-        ledgerMode: 'wal',
-      },
+      ...deploymentOptions(swarmConfig, worker),
     });
     files.push(`byok/deployments/${worker.id}/deployment.json`, `byok/deployments/${worker.id}/config.json`);
   }
@@ -248,7 +243,8 @@ export function initSwarm({
   const flagshipWebPort = effectiveBasePort + (presetObj.ports?.offsets?.flagshipWeb ?? 10);
   const flagshipCallbackPort = effectiveBasePort + (presetObj.ports?.offsets?.flagshipCallback ?? 11);
 
-  const workerEntries = buildWorkerEntries(workerCount, effectiveBasePort, presetObj);
+  const selfEvo = resolveEvolutionDefaults(presetObj.selfEvo);
+  const workerEntries = buildWorkerEntries(workerCount, effectiveBasePort, presetObj, selfEvo.workerMode);
   const swarmConfig = {
     schemaVersion: 1,
     presetId: presetObj.presetId || DEFAULT_PRESET_ID,
@@ -275,13 +271,7 @@ export function initSwarm({
       tokenFile: '.secrets/self-mem.token',
       tokenEnv: 'SELF_MEM_TOKEN',
     },
-    selfEvo: {
-      enabled: true,
-      flagshipMode: presetObj.selfEvo?.flagshipMode || 'active',
-      workerMode: presetObj.selfEvo?.workerMode || 'shadow',
-      maxTokensPerSession: presetObj.selfEvo?.maxTokensPerSession ?? 2400,
-      maxCardsPerRound: presetObj.selfEvo?.maxCardsPerRound ?? 2,
-    },
+    selfEvo,
     flagship: {
       id: 'flagship',
       role: 'flagship',
@@ -296,7 +286,8 @@ export function initSwarm({
       apiKeyEnv: presetObj.flagship?.apiKeyEnv || 'OPENAI_API_KEY',
       model: presetObj.flagship?.model || 'gpt-4.1',
       allowSelfPatch: Boolean(presetObj.flagship?.allowSelfPatch ?? true),
-      rounds: presetObj.flagship?.rounds || { soft: 48, hard: 64 },
+      ...resolveReasoning(presetObj.flagship, 'flagship'),
+      rounds: resolveRounds(presetObj.flagship?.rounds, 'flagship.rounds'),
     },
     workers: workerEntries,
     providers: presetObj.providers || {},
@@ -318,6 +309,7 @@ export function initSwarm({
           tokenFile: w.tokenFile,
           aliases: w.aliases,
           allowSelfPatch: false,
+          ...resolveReasoning(w),
           rounds: w.rounds,
         },
       ]),
@@ -366,10 +358,12 @@ export function initSwarm({
     totalNodes,
     workerCount: workerEntries.length,
     allowLargeFleet: Boolean(allowLargeFleet),
+    flagship: { id: swarmConfig.flagship.id, ...resolveReasoning(swarmConfig.flagship), rounds: swarmConfig.flagship.rounds },
     workers: workerEntries.map((w) => ({
       id: w.id,
       url: w.url,
       allowSelfPatch: w.allowSelfPatch,
+      ...resolveReasoning(w),
       rounds: w.rounds,
       apiKeyEnv: w.apiKeyEnv,
     })),

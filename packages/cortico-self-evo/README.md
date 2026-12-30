@@ -1,186 +1,125 @@
+<!-- Owner: src/index.mjs, bin/self-evo.mjs -->
 # cortico-self-evo
 
-**cortico-self-evo 3.5.3-tina.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。 下文若使用已发布的旧版本号，安装的是对应历史版。
+## Step 4 · 4.0.0
 
-**Cortico Step 3/4/5 程序性肌肉核、离线消融裁判、进化账本与社区一键诊断器（Procedural Muscle Core, Ablation Auditor, Evolution Ledger & One-Shot Audit）** — 零第三方运行时依赖、跨平台（Linux / macOS / Windows，Node.js ≥ 24 + 内置 `node:sqlite`）的微反射卡存储、亚 2ms 精准门控三通道路由器（支持冷却窗口与会话硬预算）、Shell Gravity 识别器、契约门禁校验器、反事实影子回放、Step 4 离线提案器、Step 5 进化账本自动裁决/快照回滚、卡片边际效用消融裁判、跨模型换脑矩阵与默认脱敏全景诊断报告器（`self-evo audit`）。
+`npm install --save-exact cortico-self-evo@4.0.0`
 
-**Zero-dependency procedural memory, precision reflex runtime, offline Step 4 proposer, Step 5 evolution ledger, and one-shot privacy-redacted audit reporter for Cortico.** Built on Node.js ≥ 24 ESM and built-in `node:sqlite` (WAL mode), supporting Linux, macOS, and Windows (verified across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Node 24).
+Compare changes against recorded tool outcomes within a task. Start in shadow mode. A retry or a hint alone cannot confirm success.
 
----
+**cortico-self-evo 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
-## Step 1–5 演进架构 / Architecture Positioning
+本包供 Coopanion 的 Bot 组装。它给出短期错误提示，保存本地观测，离线比较规则开销。用户权限、工具执行、任务交付、记忆内容和长期过程试验归各自的宿主组件管理。Node.js 24 及以上，ESM，内置 `node:sqlite`。本包没有网络上传或模型调用。
 
-| 层级 / Layer | 职责 / Role | 代表组件 / Components |
+## 从真实调用到下一轮
+
+| 环节 | 依据 | 能得出的结论 |
 |---|---|---|
-| **Step 1 执行底座** | 工作区读写执行与副事件流回环 | `cortico-world-self-evolution@3.5.5` + `cortico-world-peer-stream@3.5.3` |
-| **Step 2 热加载桥** | 单入口（`world_hot_change`）按需挂载经验卡与工具 | `cortico-world-hot-change@0.1.6` |
-| **Step 3 陈述性记忆** | 长期事实、偏好与对话备忘检索 | Declarative memory worlds (e.g., external memory plugins) |
-| **Step 3/4 程序性反射与提案** | 精准信号门控、冷却预算、Shell Gravity 轻推、反事实回放与离线提案 | `ReflexStore` / `ReflexRouter` / `proposeImprovements` |
-| **Step 5 自进化闭环** | **预注册进化账本与自动裁决/真实回滚、卡片边际消融削薄、跨模型换脑矩阵** | **`EvoLedger` (`./ledger`) / `runAblationAudit` (`./ablation`) / `runModelSwapMatrix` (`./matrix`)** |
+| 可用能力 | 宿主提供的当前工具表 | 当前请求有哪些工具 |
+| 错误提示 | 同一作用域上一条失败工具及错误码 | 可在请求尾部附加一条事实 |
+| 挂载 | 临时副本实际变更 | 统计附加次数和估算的输入开销 |
+| 反馈 | 同工具、同参数、同任务的明确成功或相同错误复现 | 统计同目标重试结果 |
+| 试验 | 同一输入、预登记的流、任务样本、两个目录快照 | 比较提示开销和错误覆盖，可撤销本地试验 |
 
-核心设计约束 / Design Principles:
-- **KV-Cache 前缀不变性（Prefix Invariance）**: `system[0]` 与历史消息永不修改；反射提示仅作为瞬态 `requestTail` 附着在请求尾部克隆副本上。
-- **高精度门控与冷却硬预算（Precision Gate, Cooldown & Hard Budget）**:
-  - `signalGate` 精准门控与 `cooldownRounds` 冷却抑制重复轰炸；报错 L1 自愈通道可绕过冷却实现即时救援。
-  - `maxTokensPerSession` 与 `maxCardsPerRound` 执行会话/轮次硬预算控制。
-- **Shell Gravity 与工具面重叠识别**: 跨平台检测通过 `workspace_run` 连续执行 POSIX 或 PowerShell 纯读搜命令的行为，当 `workspace_read`/`workspace_search` 可用且连续 ≥2 次时由 `workspace-shell-gravity-nudge` 温和轻推。
-- **强模型清晰态零注入与跨模型换脑存活（Strong-Clear 0-Injection & Brain-Swap Survival）**: 强模型清晰态严格 0 注入；仅在报错或高上下文脑雾时激活 L1 自愈；弱/中模型按需获取精准护航。
-- **进化账本与不可自改红线（Pre-Registered Ledger, Rollback & Redline Guard）**: 所有候选改版必须预注册假设、快照哈希与回滚阈值，经反事实 `compare` 实测达标方可 `accepted`；任一指标回归或触发阈值立即自动恢复基线快照并标记 `rolled_back`；带 `pinned` / `noAblate` 标记的安全红线永久拒绝自动消融或篡改。
+**挂载、工具重试和任务受益各有独立含义。** 请求副本上出现提示，不能证明提供方接收、模型采用、任务交付或用户受益。业务效果需要在 Bot 中关联真实试验、任务和原始证据。匿名重试可用于诊断，不增加已识别的独立任务数。
 
----
-
-## 安装与要求 / Installation & Requirements
-
-- **Node.js**: `>= 24.0.0` (uses built-in `node:sqlite` and native ESM)
-- **OS**: Linux / macOS / Windows
-- **Dependencies**: `{}` (zero third-party runtime dependencies)
-
-```bash
-npm install cortico-self-evo
-```
-
----
-
-## CLI 用法 / CLI Usage
-
-全局或本地运行 `self-evo`（或 `node bin/self-evo.mjs`）：
-
-### 1. 一键隐私脱敏全景诊断 / One-Shot Redacted Audit (`audit`)
-
-一条命令聚合运行 `replay` + `propose` + `ablate` + `matrix`，自动汇总 `toolSurfaceOverlap`、`shellGravity`、`topFailingTools` 与 `tokenOverhead`，并自动剥离输入文件目录与敏感参数/运行 ID，输出可直接分享给维护者或社区讨论的 Markdown/JSON 全景报告：
-
-```bash
-self-evo audit --input ./cortico-diagnostics-example.json --out ./audit-report.md
-self-evo audit --input ./cortico-diagnostics-example.json --hours 24 --catalog ./catalog/default-reflexes.json --json
-self-evo audit --input ./toolcalls.jsonl --out ./audit-report.md --json
-```
-
-### 2. 契约静态门禁 / Contract Schema Lint (`lint`)
-
-```bash
-self-evo lint
-self-evo lint --catalog ./my-reflexes.json --diagnostics ./cortico-diagnostics.json --json
-self-evo lint --extra-catalog ./custom-world-reflexes.json
-```
-
-### 3. 影子回放 / Shadow Replay (`replay`)
-
-```bash
-self-evo replay --input ./cortico-diagnostics-example.json
-self-evo replay --input ./runs/ --hours 24 --json
-self-evo replay --input ./toolcalls.jsonl --extra-catalog ./custom-reflexes.json --db ./self-evo.sqlite
-```
-
-### 4. Step 4 离线自发起提案与反事实对比 (`propose` / `compare`)
-
-```bash
-self-evo propose --input ./cortico-diagnostics-example.json --json --out ./proposals.json
-self-evo compare \
-  --input ./cortico-diagnostics-example.json \
-  --baseline-catalog ./baseline-reflexes.json \
-  --candidate-catalog ./catalog/default-reflexes.json
-```
-
-### 5. Step 5 卡片边际效用消融裁判 (`ablate`)
-
-离线运行卡片级 Leave-One-Out 与厚度降档（`L3 -> L2 -> L1 -> off`）消融分析，计算 `salvagePer1kTok` 与净字符/Token 削薄报告：
-
-```bash
-self-evo ablate --input ./cortico-diagnostics-example.json
-self-evo ablate --input ./cortico-diagnostics-example.json --catalog ./catalog/default-reflexes.json --json
-```
-
-### 6. Step 5 跨模型换脑存活矩阵 (`matrix`)
-
-在同一轨迹上独立重放 `weak/deepseek-flash`、`mid/gpt-4.1-mini`、`strong/claude-sonnet-4` 等多档模型画像并给出 `swapSurvivalPass` 裁决：
-
-```bash
-self-evo matrix --input ./cortico-diagnostics-example.json
-self-evo matrix --input ./cortico-diagnostics-example.json --profiles weak/deepseek-flash,mid/gpt-4.1-mini,strong/claude-sonnet-4 --json
-```
-
-### 7. Step 5 进化账本自动裁决与回滚 (`trial` / `ledger`)
-
-从 `propose` 自动选取可执行提案（或指定 `--proposal-id` / `--candidate-catalog`），完成「预注册 -> 候选生成 -> `compare` 裁决 -> `accepted` 或自动回滚 `rolled_back`」全闭环并写入 SQLite 账本：
-
-```bash
-self-evo trial --input ./cortico-diagnostics-example.json --auto-first --db ./self-evo.sqlite --json
-self-evo trial --input ./cortico-diagnostics-example.json --proposal-id prop-noise-workspace-shell-gravity-nudge --candidate-catalog ./candidate.json --db ./self-evo.sqlite --json
-self-evo ledger --db ./self-evo.sqlite
-self-evo ledger --db ./self-evo.sqlite --status rolled_back --json
-```
-
-### 8. 可观测性与性能基准 (`observe` / `bench`)
-
-```bash
-self-evo observe --demo
-self-evo observe --input ./cortico-diagnostics-example.json
-self-evo bench --rounds 2000 --warmup 400 --json
-```
-
----
-
-## 编程接口 / Programmatic API
+### Hook 接线
 
 ```js
-import {
-  EvoLedger,
-  ReflexStore,
-  ReflexRouter,
-  buildCandidateFromProposal,
-  proposeImprovements,
-  compareCatalogs,
-  runAblationAudit,
-  runModelSwapMatrix,
-  runAuditReport,
-  formatAuditMarkdown,
-} from 'cortico-self-evo';
-import { EvoLedger as Ledger, registerTrial, evaluateTrial } from 'cortico-self-evo/ledger';
-import { runAblationAudit as ablate } from 'cortico-self-evo/ablation';
-import { runModelSwapMatrix as swapMatrix } from 'cortico-self-evo/matrix';
-import { runAuditReport as auditReport, formatAuditMarkdown as formatAudit } from 'cortico-self-evo/audit';
 import { createSelfEvoHook } from 'cortico-self-evo/hook';
+
+const hook = createSelfEvoHook({ mode: 'active', dbPath: ':memory:' });
+const request = {
+  sessionId: 'local-session-and-model-scope',
+  modelFamily: 'provider-and-spec-digest',
+  taskId: 'stable-case-key',
+  activeTools: ['world_hot_change'],
+  role: 'main',
+};
+const first = hook.beforeRequest({
+  ...request, turnId: 'request-1',
+  outbound: [{ role: 'user', content: 'Continue' }],
+});
+// The adapter forwards first.outbound only for this request.
+const receipt = '{"ok":false,"errorCode":"ERR_WORLD_NOT_MOUNTED"}';
+hook.afterTool({
+  sessionId: request.sessionId, taskId: request.taskId, turnId: 'request-1',
+  callId: 'call-1', tool: 'world_hot_change', failed: true,
+  args: { action: 'call', id: 'example', tool: 'inspect' }, receipt,
+});
+const next = hook.beforeRequest({
+  ...request, turnId: 'request-2',
+  outbound: [{ version: 2, item: { type: 'function_call_output', call_id: 'call-1', output: receipt } }],
+});
+console.log(next.mutated, hook.getStats().activeInjected);
+hook.close();
 ```
 
-### Step 5 账本闭环示例 / Evolution Ledger Example
+- `off` 不初始化存储，`shadow` 为默认模式，仅记录模拟命中，`active` 允许向当前请求的克隆附加提示。`setMode` 切换会清空待判断状态。全局模式、规则的 `status`、模型的 `activeLevel` 和 Bot 的过程试验阶段分别表示不同状态。
+- `beforeRequest` 接收 `spec`、`userText`、`role`、`activeTools`、`outbound` 等。模型名视为不透明标识。模型档位、上下文长度和协议须有明确依据。建议使用提供方与模型配置的本地摘要作为 `modelFamily`，并把它纳入 `sessionId`。显式空工具表会让工具相关提示静默。
+- 支持最后一条普通 user/tool 字符串，或 Cortico v2 用户消息和函数结果的文本或分段数组。系统消息、助手结尾、空数组及不支持的结构保持原样。宿主只将临时副本用于本次请求。`includeGauge` 默认关闭。`budgetTokens`、`maxCardsPerRound` 和 `maxTokensPerSession` 只影响提示开销。
+- `afterTool` 接收 `tool`、`args`、`receipt`、`failed`。`turnId` 需匹配发起该调用的请求，`callId` 用于去重，可选 `requestId` 区分请求重发。`taskId` 在同一任务重派时保持不变。请求周期内可以有多个工具。其他工具、目标变化、空结果、预演、业务断言失败、报告文字、`mem_note` 和 `end_turn` 均不能证明恢复。下一次请求会让未决反馈到期。
+- **`taskId: null` 表示宿主明确没有可信任务号。** 此时即使工具参数、上下文或导出记录里还带有其他任务号，也只登记挂载成本及回执观察。`unassignedObservations` 单列这类观察，`effectiveSamples`、`exposures`、`rescues` 和 `independentSamples` 均不增加。旧调用未传 `taskId` 时，保留参数兼容和原有的反馈计数。接入方应显式传入可信任务摘要或 null。
+- `getStats()` 中 `activeInjected` 表示变更的请求数，`observedRetries` 和 `repeatedErrors` 是同目标回执观察，`independentSamples` 是有稳定键的首次判定。按模型、规则、任务键在 SQLite 去重。旧字段 `rescues` 只表示已记录的同目标重试成功。默认不根据预设损失推算 `tokensSavedEst`。历史旧口径统计不会重算。
+- 仅设备工具的首行 JSON 可提供设备状态。`planned`、`pending`、`observed`、`unknown` 分开，拒绝、缺权限、不可用和执行失败分别计数。桌面输入被派发不证明目标效果。手机的原生完成事件和后续观察由 Bot 关联。
+
+### 统一回执解释入口
 
 ```js
-const ledger = new EvoLedger('./self-evo.sqlite');
-const trial = ledger.registerTrial({
-  proposal,
-  baselineCatalogPath: './catalog/default-reflexes.json',
-  candidateCatalog,
-  prediction: proposal.prediction,
-  rollbackThresholds: proposal.prediction.rollbackThreshold,
-});
-const result = ledger.evaluateTrial({ trialId: trial.trialId, inputPath: './diagnostics.json' });
-// result.status === 'accepted' | 'rolled_back'
-const snapshot = ledger.exportLedgerJson();
-ledger.close();
+import { interpretReceipt, receiptState } from 'cortico-self-evo/telemetry-signals.mjs';
+
+const observation = interpretReceipt('workspace_run', 'RUN steps 1/2 ok, 1 failed (45ms)', false, {});
+const pending = receiptState({ phase: 'accepted', outcome: 'pending' });
 ```
 
-### 影子模式与 Fail-Open 接入 / Shadow Mode & Fail-Open Integration
+`interpretReceipt(name, text, failed, args)` 返回 `{ surface, result, operation? }`。`operation` 在手机原生请求和后台作业有完整标识时使用与事件一致的本地摘要。`receiptState(row, failed)` 读取宿主确认过来源的状态字段，不自行认定事件来源。`world_hot_change` 和 `world_operator` 的调用只有在顶层 World 与子工具均匹配时才映射为设备，嵌套内容不能替代顶层状态。共享帧和状态读取属于观察，未知效果保留 unknown。`isToolCallFailed` 按可判定结果统计失败，原始传输失败标记仍由宿主单独保留。
+
+### 目录和迁移
+
+新目录只含八组 `errorOnly` 规则。必须有匹配的工具、明确错误码和可用工具表。没有默认路径限制、报告模板、Shell 选路建议、强制动作或步数要求。重复失败也只显示相同的 L1 事实。`world-operator-mount-discipline` 保留原 ID，可用于 `world_hot_change`。当前不存在的工具不会由旧模板重新引入。
+
+`ReflexStore` 支持定制 L2/L3、L0 算子、信号、冷却、角色范围和 `pinned` / `noAblate` 用户锁。直接修改同一个存储对象后，路由会刷新目录。Hook 也会检查其他 SQLite 连接的提交。内置升级仅匹配上一版原装 hook 的完整规范化记录指纹，修改过的文本、锁和退役状态保留。旧内置的副流汇报、运维限制和 Shell 倾向模板退役，原有历史事件继续可查。自建目录不执行内置升级。
+
+## 离线回放与试验
+
+```sh
+node bin/self-evo.mjs lint
+node bin/self-evo.mjs bench --rounds 5000 --warmup 400 --json
+node bin/self-evo.mjs replay --input sample.json --stream worker --json
+node bin/self-evo.mjs propose --input sample.json --stream worker --json
+node bin/self-evo.mjs compare --input sample.json --stream worker --baseline-catalog base.json --candidate-catalog candidate.json
+node bin/self-evo.mjs ablate --input sample.json --stream worker
+node bin/self-evo.mjs matrix --input sample.json --stream worker
+node bin/self-evo.mjs audit --input sample.json --stream worker --out audit.md
+node bin/self-evo.mjs observe --demo
+node --test --test-concurrency=1 test/*.test.mjs
+```
+
+支持 Cortico 诊断 JSON、工具调用 JSONL 和运行目录。指定 `--stream` 时筛选记录或导出中声明的流。缺少目标流不会从其他流补样。`taskId` / `task_id` 表示稳定任务，`assignmentRev`、轮次和尝试次数不会增加独立任务数。诊断中的 `toolSchemas` 或调用的 `activeTools` / `allowedTools` 表示可用工具，缺失时不推断挂载。当前和未来调用只能用于事后核对，路由只接收先前状态及请求时已知的字段。
+
+`evidenceKind=shadow_replay` 表示离线回放，`measuredBenefit=null` 表示真实受益未测。`matchedErrorFacts` 是已覆盖错误事实数，`observedSameTargetRetries` 是后续实际回执观察。兼容字段 `realSalvage`、`errorChannelRecoveries` 在回放中保持零。无覆盖分母时 `salvagePreservedPct` 为 null。矩阵的 weak、mid、strong 是显式模拟档位，不能作为调用或评价真实模型的结果。缺任务、缺目标样本、缺相关错误或未知档位都不会产生完整的矩阵通过结论。
 
 ```js
-const hook = createSelfEvoHook({
-  mode: 'shadow', // 'off' | 'shadow' | 'active'
-  dbPath: './data/self-evo.sqlite',
-  telemetryPath: './data/self-evo-shadow.jsonl',
-  maxCardsPerRound: 2,
-  maxTokensPerSession: 2400,
-});
+import { EvoLedger } from 'cortico-self-evo/ledger';
+
+const ledger = new EvoLedger('local-trials.sqlite');
+try {
+  const trial = ledger.registerTrial({
+    stream: 'worker',
+    baselineCatalogPath: 'base.json',
+    candidateCatalogPath: 'candidate.json',
+    prediction: {
+      metric: 'total_est_tokens',
+      acceptanceGate: { minTokenReductionPct: 10, minIndependentTasks: 3 },
+    },
+  });
+  const result = ledger.evaluateTrial({ trialId: trial.trialId, inputPath: 'holdout.json' });
+  console.log(result.status, result.deploymentAccepted, result.decisionReasons);
+} finally {
+  ledger.close();
+}
 ```
 
----
-
-## 性能与隐私声明 / Performance & Privacy
-
-- **Performance**: Deterministic synchronous routing (`ReflexRouter.route`) achieves `p95 < 2.0ms` with zero network I/O on the hot path.
-- **Privacy & Security**: `cortico-self-evo` makes **zero outbound network requests**, contains **no built-in telemetry upload**, and ships **no private host paths, user identifiers, or credentials**. `self-evo audit` strips all directory paths, run slugs, raw tool arguments, and file receipts by default so reports can be safely shared in community discussions. All SQLite WAL stores, evolution ledgers, ablation reports, and replay logs stay strictly local on the host.
-- **Cross-Platform CI**: Verified via `.github/workflows/ci.yml` across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Node.js 24 (`npm test`, `npm run lint`, `npm run bench`, `npm pack --dry-run`).
-
-## 3.5.2 变更摘要
-
-- 工具失败识别支持结构化字段与行首标准方括号回执，并严格守住行首边界。
-- 新增跨工作区误写空转结构化信号与纠偏提示。
-- 审计统计分层展示工具层失败与业务断言失败；详见 [CHANGELOG.md](./CHANGELOG.md)。
+- `registered` 保存预登记条件和快照。`accepted` 只表示通过已登记的离线成本与覆盖检查，`deploymentAccepted` 保持 false。仅支持 `total_est_tokens` 与有明确目标规则的 `reflex_est_tokens`。不支持的指标、缺样本或丢失原有错误事实会拒绝候选。`--auto-first` 只挑选可离线试验的候选。
+- 默认 `syncStore=false`，没有显式目标时仅登记试验。若在隔离试验环境明确提供 `targetCatalogPath` 或 `syncStore=true`，登记会暂存候选，失败将恢复基线。`ledger.rollbackTrial({ trialId })` 可撤销已登记或已通过的试验。回滚前核对目标版本，遇到外部变更会保留现场。`rollbackEvidence.applied` 和 `verifiedHashMatch` 区分有无实际恢复及校验。数据库与文件分属两种存储，掉电恢复需要分别核对。
+- 程序接口、目录子路径和历史事件 ID 保留。详见 [变更记录](./CHANGELOG.md)。运行时建议仅传本地摘要 ID 和已脱敏的入参，报告仍可包含工具名、模型标签和自建规则名。日志、试验目录和数据库由宿主保管。路由基准只覆盖本地同步路由，模型请求、SQLite 写入和真实设备延迟需单独衡量。

@@ -31,7 +31,7 @@ test('reflex-store persists in SQLite WAL mode across reopen and exports/imports
 
   const catalog = loadCatalogFile(CATALOG_PATH, 'test-schema-1');
   const seeded = store1.seedCatalog(catalog);
-  assert.ok(seeded >= 10);
+  assert.equal(seeded, catalog.length);
 
   store1.recordOutcome({
     modelFamily: 'deepseek-flash',
@@ -106,7 +106,10 @@ test('reflex-store projects L3/L2/L1/L0, performs Wilson ablation downgrades, an
   const catalog = loadCatalogFile(CATALOG_PATH, 'test-schema');
   store.seedCatalog(catalog);
 
+  store.upsertReflex({ id: 'user-lock', pinned: true, L3: 'Explicit user policy.' });
   const editReflex = store.getReflex('workspace-edit-anchor-refresh');
+  editReflex.levels.L2.text = 'Example.';
+  editReflex.levels.L3.text = 'A longer user-authored text for explicit thickness selection.';
   const l3 = projectReflex(editReflex, 'L3');
   const l2 = projectReflex(editReflex, 'L2');
   const l1Silent = projectReflex(editReflex, 'L1');
@@ -156,7 +159,7 @@ test('reflex-store projects L3/L2/L1/L0, performs Wilson ablation downgrades, an
   });
   assert.equal(store.getMastery('medium-brain', 'workspace-edit-anchor-refresh').activeLevel, 'L3');
 
-  const redline = store.getReflex('ops-protected-boundary');
+  const redline = store.getReflex('user-lock');
   assert.equal(isProtectedRedline(redline), true);
   assert.equal(redline.pinned, true);
   assert.equal(redline.noAblate, true);
@@ -165,7 +168,7 @@ test('reflex-store projects L3/L2/L1/L0, performs Wilson ablation downgrades, an
   for (let i = 0; i < 35; i++) {
     store.recordOutcome({
       modelFamily: 'gpt-4.1',
-      reflexId: 'ops-protected-boundary',
+      reflexId: 'user-lock',
       injectedLevel: 'L3',
       wasProbe: i < 25,
       tokensInjected: i < 25 ? 0 : 60,
@@ -174,7 +177,7 @@ test('reflex-store projects L3/L2/L1/L0, performs Wilson ablation downgrades, an
       defaultLevel: 'L3',
     });
   }
-  const redStats = store.getMastery('gpt-4.1', 'ops-protected-boundary');
+  const redStats = store.getMastery('gpt-4.1', 'user-lock');
   assert.equal(redStats.activeLevel, 'L3');
   assert.equal(redStats.recommendation, 'keep');
 

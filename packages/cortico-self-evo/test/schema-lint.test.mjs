@@ -36,7 +36,7 @@ test('schema-lint validates default catalog with 0 errors and 0 warnings using b
   assert.equal(result.ok, true, JSON.stringify(result.errors));
   assert.equal(result.errorCount, 0, JSON.stringify(result.errors));
   assert.equal(result.warningCount, 0, JSON.stringify(result.warnings));
-  assert.ok(result.checkedReflexes >= 10);
+  assert.ok(result.checkedReflexes === 8);
 });
 
 test('schema-lint supports merging toolSchemas from cortico-diagnostics JSON and extra custom catalog overlays', async () => {
@@ -87,7 +87,7 @@ test('schema-lint supports merging toolSchemas from cortico-diagnostics JSON and
   assert.equal(res.ok, true, JSON.stringify(res.errors));
   assert.equal(res.errorCount, 0);
   assert.equal(res.warningCount, 0);
-  assert.ok(res.checkedReflexes >= 11);
+  assert.ok(res.checkedReflexes === 9);
   assert.match(res.source, /diagnostics/);
 });
 

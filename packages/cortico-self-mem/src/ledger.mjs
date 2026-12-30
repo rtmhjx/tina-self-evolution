@@ -1,3 +1,5 @@
+import { RUNTIME } from './model-text.mjs';
+import { checkLedgerRevision, ledgerWriteArgs } from './write-input.mjs';
 import { isSqliteBusyError } from './vendor/shared/gitmem-shared.mjs';
 import {
   DEFAULT_LEDGER_MAX_CHARS,
@@ -20,7 +22,7 @@ import {
 } from './ledger-wal.mjs';
 
 function setLedgerSection(base, section, text) {
-  return setMarkdownSection(base, section, text, '小账本');
+  return setMarkdownSection(base, section, text, 'ledger');
 }
 
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -107,7 +109,7 @@ export const ledgerMethods = {
         usedChars: view.usedChars,
         remainingChars: view.remainingChars,
         usagePct: view.usagePct,
-        rev: view.lastGitRev ? String(view.lastGitRev).slice(0, 12) : null,
+        rev: !view.dirty && view.lastGitRev ? String(view.lastGitRev).slice(0, 12) : null,
         ledgerMode: 'wal',
         dirty: view.dirty,
       };
@@ -168,11 +170,11 @@ export const ledgerMethods = {
     agentId,
     section,
     heading,
-    body = '',
+    body,
     newText,
     expectedVersion = null,
     expectedRevHash = null,
-    expectedRevision = null,
+    expectedRevision,
     commandId = null,
     summary = '',
     reason = 'agent_ledger_set_section',
@@ -185,7 +187,7 @@ export const ledgerMethods = {
       section: secName,
       newText: contentText,
       summary,
-      expectedRevision: expectedRevision || '',
+      expectedRevision,
       expectedVersion,
       expectedRevHash,
       commandId,
@@ -197,27 +199,17 @@ export const ledgerMethods = {
     return this.patchLedger(opts);
   },
 
-  async patchLedger({
-    agentId,
-    mode,
-    action: rawAction,
-    oldText = '',
-    newText = '',
-    section = '',
-    summary = '',
-    expectedRevision = '',
-    expectedVersion = null,
-    expectedRevHash = null,
-    commandId = null,
-    reason = 'agent_ledger_patch',
-  } = {}) {
+  async patchLedger(args = {}) {
+    const {
+      agentId, section, summary = '', expectedVersion = null, expectedRevHash = null,
+      commandId = null, reason = 'agent_ledger_patch',
+    } = args;
+    const action = String(args.mode ?? args.action ?? 'replace').trim().toLowerCase();
+    if (action === 'read') return this.readLedger(args);
+    if (!['replace', 'append', 'set'].includes(action)) throw fail('INVALID_MODE', 'mode must be "replace", "append", or "set"');
+    const { newText, oldText, expectedRevision } = ledgerWriteArgs(action, args);
     const targetAgentId = this._ledgerAgent(agentId);
     await this.ensureReady(targetAgentId, { syncIndex: false });
-    const resolvedMode = mode !== undefined
-      ? mode
-      : (rawAction && String(rawAction).trim().toLowerCase() !== 'read' ? rawAction : 'replace');
-    const action = String(resolvedMode || 'replace').trim().toLowerCase();
-    if (!['replace', 'append', 'set'].includes(action)) throw fail('INVALID_MODE', 'mode must be "replace", "append", or "set"');
 
     if (this.ledgerMode === 'wal') {
       const store = await this._ensureWalLedgerHydrated(targetAgentId);
@@ -263,32 +255,25 @@ export const ledgerMethods = {
     }
 
     const current = await this._ledgerView(targetAgentId);
-    if (expectedRevision && String(expectedRevision).trim() !== current.revision) {
-      throw Object.assign(
-        fail('LEDGER_REVISION_CONFLICT', `小账本 revision 已变化（当前 ${current.revision}）；请先 mem_ledger 读取最新内容后再修订。`),
-        { currentRevision: current.revision }
-      );
-    }
+    checkLedgerRevision(expectedRevision, current.revision);
 
     const base = current.content;
-    const replacement = String(newText ?? '');
     let updated;
     if (action === 'set') {
-      updated = setLedgerSection(base, section, replacement);
+      updated = setLedgerSection(base, section, newText);
     } else if (action === 'append') {
-      if (!replacement.trim()) throw fail('EMPTY_NEW_TEXT', 'append 需要非空 newText');
-      updated = appendLedgerText(base, replacement);
-    } else if (!String(oldText ?? '').trim() || String(oldText).trim() === '*') {
-      updated = replacement.replace(/\r\n/g, '\n');
+      updated = appendLedgerText(base, newText);
+    } else if (!oldText || oldText.trim() === '*') {
+      updated = newText.replace(/\r\n/g, '\n');
     } else {
-      updated = replaceLedgerSnippet(base, oldText, replacement, current.revision);
+      updated = replaceLedgerSnippet(base, oldText, newText, current.revision);
     }
 
     const maxChars = this.ledgerMaxChars || DEFAULT_LEDGER_MAX_CHARS;
     const usedChars = charCount(updated);
     if (usedChars > maxChars) {
       throw Object.assign(
-        fail('LEDGER_FULL', `小账本将达到 ${usedChars} 字（上限 ${maxChars} 字）；请精简，或把细节收进 mem_note。`),
+        fail('LEDGER_FULL', `Ledger needs ${usedChars} characters. Limit ${maxChars}.`),
         { usedChars, maxChars }
       );
     }
@@ -316,7 +301,13 @@ export const ledgerMethods = {
       return { ...result, changed: false, commit: null, fullCommit: null, operationId: null, status: 'unchanged', replayed: false };
     }
 
-    const receipt = await this.shared.writeBotEntry({ botId: targetAgentId, content: updated });
+    const receipt = await this.shared.writeBotEntry({
+      botId: targetAgentId, content: updated,
+      // Another writer may commit while this edit is being prepared.
+      checkCurrent: expectedRevision
+        ? (body) => checkLedgerRevision(expectedRevision, computeRevision(body.replace(/\r\n/g, '\n')))
+        : undefined,
+    });
     return {
       ...result,
       changed: true,
@@ -351,6 +342,11 @@ export const ledgerMethods = {
     }
 
     await this.ensureReady(targetAgentId, { syncIndex: false });
+    return this._flushWalLedger(targetAgentId, { force, targetPath, includeHeader });
+  },
+
+  // Closing rejects new requests before draining the already open WAL.
+  async _flushWalLedger(targetAgentId, { force, targetPath, includeHeader }) {
     const store = await this._ensureWalLedgerHydrated(targetAgentId);
     const view = store.readLedger(targetAgentId, { maxChars: this.ledgerMaxChars || DEFAULT_LEDGER_MAX_CHARS });
     if (targetPath) {
@@ -409,16 +405,16 @@ export const ledgerMethods = {
     if (!dirty.length && !force) return [];
     const results = [];
     for (const d of dirty) {
-      results.push(await this.flushLedger({ agentId: d.agentId, force }));
+      results.push(await this._flushWalLedger(d.agentId, { force }));
     }
     return results;
   },
 
   _ledgerSection(ledger) {
-    const heading = `## 本窗口任务小账本（${ledger.path} · ref=bot:${ledger.agentId}${ledger.revision ? ` · revision ${ledger.revision}` : ''}）`;
+    const heading = RUNTIME.ledger(ledger);
     const body = String(ledger.content || '').trim();
     return !ledger.exists || !body
-      ? `${heading}\n（本窗口小账本尚为空）可用 mem_ledger 记录本窗口专有任务进度、检验结论与避坑点；写入会自动进入 Git 历史，也随时可用 mem_read 读取 bot:${ledger.agentId} 再读回。`
+      ? `${heading}\nNo entries.`
       : `${heading}\n${body}`;
   },
 };

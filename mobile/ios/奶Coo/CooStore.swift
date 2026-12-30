@@ -18,6 +18,7 @@ import SwiftUI
     @Published var working = false
     private var token: String?
     private var history: LocalHistory?
+    private var verifiedEventRevision: Int?
     @Published private(set) var synchronizing = false
     private let deviceID: String
     var canSend: Bool { token != nil && history != nil && !synchronizing && !working }
@@ -77,6 +78,9 @@ import SwiftUI
         var req = URLRequest(url: url); req.httpMethod = method; req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let bearer = bearer { req.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
+        if method == "GET" && path.hasPrefix("/v1/feed?") {
+            req.setValue("1", forHTTPHeaderField: "X-CooDock-Event-Head")
+        }
         req.httpBody = body
         let result: (Data, URLResponse)
         do { result = try await URLSession.shared.data(for: req) }
@@ -254,7 +258,9 @@ import SwiftUI
         do {
             let health: Health = try await request(address, path: "/v1/health", bearer: token)
             guard health.ok, health.`protocol` == "tina-mobile/1", health.server_id == current.serverID else { throw CooError.serverChanged }
-            if current.supportsFiles != (health.files == true) {
+            let filesChanged = current.supportsFiles != (health.files == true)
+            let idle = current.pending.isEmpty && !filesChanged
+            if filesChanged {
                 current.supportsFiles = health.files == true; try save(current, endpoint: address)
                 history = current; filesSupported = health.files == true
             }
@@ -285,24 +291,38 @@ import SwiftUI
             repeat {
                 let feed: Feed = try await request(address, path: "/v1/feed?device_id=\(deviceID)&after=\(current.cursor)&limit=100", bearer: token)
                 guard feed.server_id == current.serverID, feed.next_cursor >= current.cursor else { throw CooError.serverChanged }
+                if idle, pages == 0, !feed.has_more, feed.items.isEmpty, feed.next_cursor == current.cursor,
+                   verifiedEventRevision == connectionRevision, eventWarning == nil, errorText == nil,
+                   current.eventBootstrapTarget == nil, let cursor = current.eventCursor,
+                   (0...9_007_199_254_740_991).contains(cursor),
+                   feed.coo_event_head?.cursor == String(cursor) { return }
                 var received = 0
+                var stateChanged = false
                 for row in feed.items {
                     if row.kind == "message_state", let target = row.in_reply_to,
-                       let index = current.entries.firstIndex(where: { $0.id == target }) {
-                        current.entries[index].state = row.state ?? current.entries[index].state
+                       let index = current.entries.firstIndex(where: { $0.id == target }),
+                       let state = row.state, current.entries[index].state != state {
+                        current.entries[index].state = state
+                        stateChanged = true
                     } else if ["user_message", "assistant_message"].contains(row.kind), !current.entries.contains(where: { $0.id == row.id }) {
                         current.entries.append(ChatEntry(id: row.id, kind: row.kind, text: row.text, createdAt: row.created_at,
                                                          state: row.state ?? "", sourceRef: row.source_ref))
                         received += 1
                     }
                 }
-                current.cursor = feed.next_cursor
-                try save(current, endpoint: address); history = current; entries = current.entries
+                let entriesChanged = received > 0 || stateChanged
+                if entriesChanged || current.cursor != feed.next_cursor {
+                    current.cursor = feed.next_cursor
+                    try save(current, endpoint: address)
+                    history = current
+                    if entriesChanged { entries = current.entries }
+                }
                 if received > 0 { DiagnosticLog.shared.record(.connection, [.action: .label(.feed), .result: .label(.succeeded), .count: .number(received)]) }
                 pages += 1
                 if !feed.has_more { break }
             } while pages < 10
             do {
+                verifiedEventRevision = nil
                 var eventPages = 0
                 repeat {
                     let cursor = current.eventCursor ?? 0
@@ -324,21 +344,44 @@ import SwiftUI
                             rows.append(event); added.append(event)
                         }
                     }
-                    current.events = rows; current.eventCursor = feed.next_cursor
                     if let boundary = current.eventBootstrapTarget, feed.next_cursor >= boundary { current.eventBootstrapTarget = nil }
-                    try save(current, endpoint: address); history = current; events = rows
-                    if !added.isEmpty { DiagnosticLog.shared.record(.connection, [.action: .label(.events), .result: .label(.succeeded), .count: .number(added.count)]) }
+                    // A nil cursor still needs its first baseline, even for an empty page at zero.
+                    if current.eventCursor != feed.next_cursor || current.eventBootstrapTarget != suppressThrough {
+                        current.events = rows
+                        current.eventCursor = feed.next_cursor
+                        try save(current, endpoint: address)
+                        history = current
+                    }
+                    if !added.isEmpty {
+                        events = rows
+                        DiagnosticLog.shared.record(.connection, [.action: .label(.events), .result: .label(.succeeded), .count: .number(added.count)])
+                    }
                     for event in added where suppressThrough == nil || event.id > (suppressThrough ?? 0) { WorldAlerts.shared.show(event, serverID: current.serverID) }
                     eventPages += 1
-                    if feed.next_cursor >= feed.latest { break }
+                    if feed.next_cursor >= feed.latest {
+                        verifiedEventRevision = connectionRevision
+                        break
+                    }
                 } while eventPages < 10
-                eventWarning = nil
-            } catch { DiagnosticLog.shared.record(.connection, [.action: .label(.events), .result: .label(.failed)], throttle: true); eventWarning = "事件同步暂不可用：\(error.localizedDescription)" }
-            if connectionText != "已连接 Coo" { DiagnosticLog.shared.record(.connection, [.action: .label(.sync), .result: .label(.succeeded)]) }
-            connectionText = "已连接 Coo"; errorText = nil
+                if eventWarning != nil { eventWarning = nil }
+            } catch {
+                DiagnosticLog.shared.record(.connection, [.action: .label(.events), .result: .label(.failed)], throttle: true)
+                let warning = "事件同步暂不可用：\(error.localizedDescription)"
+                if eventWarning != warning { eventWarning = warning }
+            }
+            if connectionText != "已连接 Coo" {
+                DiagnosticLog.shared.record(.connection, [.action: .label(.sync), .result: .label(.succeeded)])
+                connectionText = "已连接 Coo"
+            }
+            if errorText != nil { errorText = nil }
         } catch {
-            if connectionText != "连接中断 · 将重试" { DiagnosticLog.shared.record(.connection, [.action: .label(.sync), .result: .label(.failed), .count: .number(current.pending.count)]) }
-            connectionText = "连接中断 · 将重试"; errorText = error.localizedDescription
+            verifiedEventRevision = nil
+            if connectionText != "连接中断 · 将重试" {
+                DiagnosticLog.shared.record(.connection, [.action: .label(.sync), .result: .label(.failed), .count: .number(current.pending.count)])
+                connectionText = "连接中断 · 将重试"
+            }
+            let message = error.localizedDescription
+            if errorText != message { errorText = message }
         }
     }
 }

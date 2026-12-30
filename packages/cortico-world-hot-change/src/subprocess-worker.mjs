@@ -1,3 +1,4 @@
+import { encodeToolResult } from './subprocess-blobs.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -206,7 +207,7 @@ async function handleRequest(msg) {
         signal: ac.signal,
         log: makeHostProxy(worldInstance?.id ?? 'worker').log,
       });
-      sendResponse(id, { result });
+      sendResponse(id, { result: encodeToolResult(result) });
     } finally {
       activeCalls.delete(callId);
     }

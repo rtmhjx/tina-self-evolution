@@ -123,6 +123,7 @@ export async function waitForHttpEndpoint(
     try {
       const res = await fetchFn(url, {
         method: 'GET',
+        redirect: 'error',
         headers,
         signal: AbortSignal.timeout(Math.min(1000, Math.max(100, deadline - Date.now()))),
       });

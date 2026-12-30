@@ -1,3 +1,4 @@
+import { productLabel } from '../../../product.ts';
 import type { en } from './strings.ts';
 
 const pluralRules = new Intl.PluralRules('ru');
@@ -44,7 +45,7 @@ export const S: Partial<typeof en> = {
   removeInUseProvider: 'Этот провайдер ещё использует подключение к модели. Сначала удалите это подключение.',
   removeBody: 'Удаляет этот пакет из общей папки расширений; вступает в силу после перезапуска процесса. Это затронет другие боты, которые его используют. Memory, сохранённая конфигурация и локальные папки с исходным кодом сохраняются.',
   builtin: 'Встроенное',
-  builtinNote: 'Входит в Tina Self Evolution и остаётся той версии, что в нём; удалить отдельно или сменить версию нельзя.',
+  builtinNote: `Входит в ${productLabel} и остаётся той версии, что в нём; удалить отдельно или сменить версию нельзя.`,
 
   installedAction: 'Установка',
   updatedAction: 'Обновление',

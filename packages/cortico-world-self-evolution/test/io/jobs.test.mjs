@@ -281,7 +281,15 @@ test('systemd-service jobs survive JobManager.dispose() reload, support post-rel
   // 2) Surviving job with stdin finishes with exit code 42 after dispose() reload
   const bg = await jm1.runWithWait({
     script: 'python3 -',
-    stdin: 'import sys, time\ntime.sleep(0.28)\nprint("SURVIVED_EXIT_42", flush=True)\nsys.exit(42)\n',
+    // Keep the child alive until the second manager is actually waiting, including on a busy build host.
+    stdin: [
+      'import os, sys, time',
+      'release = ' + JSON.stringify(join(stateDir, 'release')),
+      'deadline = time.monotonic() + 20',
+      'while not os.path.exists(release) and time.monotonic() < deadline: time.sleep(0.02)',
+      'print("SURVIVED_EXIT_42", flush=True)',
+      'sys.exit(42 if os.path.exists(release) else 1)',
+    ].join('\n'),
     waitSec: 0,
     useScope: true,
   });
@@ -299,8 +307,10 @@ test('systemd-service jobs survive JobManager.dispose() reload, support post-rel
   assert.equal(jm2.list().find(j => j.id === bg.id)?.status, 'running');
 
   const t0 = performance.now();
-  const waited = await jm2.wait(bg.id, { waitSec: 5 });
-  const dt = performance.now() - t0;
+  const waitingForExit = jm2.wait(bg.id, { waitSec: 5 }).then(waited => ({ waited, dt: performance.now() - t0 }));
+  await sleep(100);
+  await writeFile(join(stateDir, 'release'), '');
+  const { waited, dt } = await waitingForExit;
   assert.ok(dt >= 80, `post-reload wait() must block until exit, returned in ${dt}ms`);
   assert.equal(waited.status, 'done');
   assert.equal(waited.code, 42);
@@ -316,7 +326,8 @@ test('systemd-service jobs survive JobManager.dispose() reload, support post-rel
   const gapBg = await jm3.runWithWait({ script: 'sleep 0.08; echo GAP_DONE; exit 7', waitSec: 0, useScope: true });
   t.after(() => cleanupSystemdService(gapBg.unit));
   await jm3.dispose();
-  await sleep(250);
+  await t.waitFor(async () => assert.notEqual((await inspectSystemdService(gapBg.unit))?.state, 'running'),
+    { interval: 20, timeout: 3000 });
 
   const jm4 = new JobManager({ stateDir });
   t.after(() => jm4.dispose({ cancelAll: true }));

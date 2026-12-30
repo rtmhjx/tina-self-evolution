@@ -57,7 +57,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Optional Android capabilities behind an authenticated loopback boundary. Starting this
+ * Companion invokes device primitives in-process. Workbench also exposes an authenticated loopback. Starting this
  * bridge does not load a World, show a pet, request a permission or start device capture.
  */
 public final class NativeSurfaceServer implements AutoCloseable {
@@ -72,7 +72,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
     private ThreadPoolExecutor workers;
     private ServerSocket server;
     private Thread listener;
-    private volatile boolean closed;
+    private volatile boolean closed = true;
     private volatile TextToSpeech speech;
     private volatile boolean speechReady;
     private volatile String speechState = "not_started";
@@ -82,6 +82,15 @@ public final class NativeSurfaceServer implements AutoCloseable {
     private final Deque<MediaQueueItem> mediaQueue = new ArrayDeque<>();
     private final LinkedHashSet<String> recentDedupIds = new LinkedHashSet<>();
     private MediaPlayer activeMediaPlayer;
+    private MediaQueueItem activeMediaItem;
+    // Only operations received through negotiated native polling have an
+    // observer. Manual playback, local HTTP and voice streams stay independent.
+    private final NativeEffectJournal.Callbacks playbacks = new NativeEffectJournal.Callbacks();
+
+    private void finishPlayback(String id, String state) {
+        playbacks.finish(id, state);
+    }
+
     private String activePlaybackId;
     private float activePlaybackSpeed = 1.0f;
     private boolean activeAllowSpeaker;
@@ -91,6 +100,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
     private BroadcastReceiver becomingNoisyReceiver;
     private Object audioModeChangedListener;
     private boolean audioWatchRegistered;
+    private boolean bluetoothConnected;
 
     private static final class MediaQueueItem {
         final String playbackId;
@@ -225,27 +235,37 @@ public final class NativeSurfaceServer implements AutoCloseable {
         this.adapter = adapter;
     }
     public JSONObject invoke(String path, JSONObject request) throws Exception {
+        return invoke(path, request, null);
+    }
+
+    JSONObject invoke(String path, JSONObject request, NativeEffectJournal.Playback observer) throws Exception {
         if ("/native/capabilities".equals(path)) return capabilities();
-        if ("/native/audio".equals(path) && "tts".equals(request.optString("action"))) return onMain(() -> speak(request));
-        if ("/native/audio".equals(path) && "play_media".equals(request.optString("action"))) return onMain(() -> playMedia(request));
+        if ("/native/audio".equals(path) && "tts".equals(request.optString("action"))) return onMain(() -> speak(request, observer));
+        if ("/native/audio".equals(path) && "play_media".equals(request.optString("action"))) return onMain(() -> playMedia(request, observer));
         if ("/native/audio".equals(path) && "stop".equals(request.optString("action"))) return onMain(this::stopAllAudio);
         if ("/native/audio".equals(path) && "vibrate".equals(request.optString("action"))) return onMain(() -> vibrateOnly(request));
         if (adapter != null && ("/native/capture".equals(path) || "/native/media".equals(path) || "/native/audio".equals(path)))
             return adapter.invoke(path, request);
-        if ("/native/tts".equals(path)) return onMain(() -> speak(request));
+        if ("/native/tts".equals(path)) return onMain(() -> speak(request, observer));
         if ("/native/notification".equals(path)) return onMain(() -> notifyUser(request));
         if ("/native/panel".equals(path)) return onMain(() -> panel(request));
         return json("ok", false, "state", "unavailable", "error", "native_capability_unavailable");
     }
 
     public synchronized void start() throws IOException {
-        if (server != null && !server.isClosed()) return;
+        if (!closed) return;
+        // Only a separate Workbench engine consumes the HTTP bridge. A phone
+        // paired to a remote World needs no local listener or worker pool.
+        if (BuildConfig.LOCAL_WORKBENCH) {
+            server = new ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"));
+            workers = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8),
+                    runnable -> { Thread thread = new Thread(runnable, "Tina-Native-Request"); thread.setDaemon(true); return thread; });
+            workers.allowCoreThreadTimeOut(true);
+            listener = new Thread(this::accept, "Tina-Native-Listener");
+            listener.setDaemon(true);
+        }
         closed = false;
-        server = new ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"));
-        workers = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8),
-                runnable -> { Thread thread = new Thread(runnable, "Tina-Native-Request"); thread.setDaemon(true); return thread; });
-        workers.allowCoreThreadTimeOut(true);
-        listener = new Thread(this::accept, "Tina-Native-Listener"); listener.setDaemon(true); listener.start();
+        if (listener != null) listener.start();
         registerBluetoothDisconnectGuard();
         main.post(() -> {
             if (closed) return;
@@ -264,9 +284,10 @@ public final class NativeSurfaceServer implements AutoCloseable {
                         current.setLanguage(Locale.CHINA);
                         current.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                             @Override public void onStart(String id) { speechState = "speaking"; }
-                            @Override public void onDone(String id) { speechState = "ready"; main.post(() -> abandonAudioFocus()); }
-                            @Override public void onError(String id) { speechState = "playback_error"; main.post(() -> abandonAudioFocus()); }
-                            @Override public void onStop(String id, boolean interrupted) { speechState = "ready"; main.post(() -> abandonAudioFocus()); }
+                            @Override public void onDone(String id) { finishPlayback(id, "succeeded"); speechState = "ready"; main.post(() -> abandonAudioFocus()); }
+                            @Override public void onError(String id) { finishPlayback(id, "playback_error"); speechState = "playback_error"; main.post(() -> abandonAudioFocus()); }
+                            @Override public void onError(String id, int errorCode) { onError(id); }
+                            @Override public void onStop(String id, boolean interrupted) { finishPlayback(id, "stopped"); speechState = "ready"; main.post(() -> abandonAudioFocus()); }
                         });
                     }
                 });
@@ -375,7 +396,8 @@ public final class NativeSurfaceServer implements AutoCloseable {
         if (speechReady) speechState = "ready";
         stopMediaQueueLocked();
         abandonAudioFocus();
-        return json("ok", true, "state", "succeeded", "stopped", true, "media_queue_size", 0);
+        // The platform reports interrupted utterances asynchronously.
+        return json("ok", true, "state", "requested", "stop_requested", true, "media_queue_size", 0);
     }
 
     private synchronized int currentMediaQueueSize() {
@@ -385,6 +407,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
     private synchronized void stopMediaQueueLocked() {
         while (!mediaQueue.isEmpty()) {
             MediaQueueItem item = mediaQueue.pollFirst();
+            finishPlayback(item.playbackId, "stopped");
             cleanupTempMediaItem(item);
         }
         abortActiveStreamLocked("media_stopped");
@@ -402,11 +425,12 @@ public final class NativeSurfaceServer implements AutoCloseable {
     }
 
     private synchronized void releaseActiveMediaPlayerLocked(MediaQueueItem expected) {
-        if (expected != null && activeMediaPlayer != null && !expected.playbackId.equals(activePlaybackId)) {
-            return;
-        }
+        if (expected != null && expected != activeMediaItem) return;
+        MediaQueueItem releasing = activeMediaItem;
+        if (expected == null && releasing != null) finishPlayback(releasing.playbackId, "stopped");
         MediaPlayer mp = activeMediaPlayer;
         activeMediaPlayer = null;
+        activeMediaItem = null;
         activePlaybackId = null;
         activeAllowSpeaker = false;
         if (mp != null) {
@@ -415,9 +439,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
             try { mp.stop(); } catch (Exception ignored) {}
             try { mp.release(); } catch (Exception ignored) {}
         }
-        if (expected != null) {
-            cleanupTempMediaItem(expected);
-        }
+        cleanupTempMediaItem(releasing);
     }
 
     private void cleanupTempMediaItem(MediaQueueItem item) {
@@ -435,19 +457,20 @@ public final class NativeSurfaceServer implements AutoCloseable {
         audioWatchRegistered = true;
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
+            // Android sends the current inventory on registration. Keep the
+            // first snapshot in the initial poll and publish only real edges.
+            bluetoothConnected = isBluetoothAudioOutputConnected(context);
             audioDeviceCallback = new AudioDeviceCallback() {
-                @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                    boolean removedBt = false;
-                    if (removedDevices != null) {
-                        for (AudioDeviceInfo dev : removedDevices) {
-                            if (dev != null && dev.isSink()
-                                    && VoiceAlertPolicy.isBluetoothAudioDeviceType(dev.getType())) {
-                                removedBt = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (removedBt && !isBluetoothAudioOutputConnected(context)) {
+                @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) { updateRoute(); }
+                @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) { updateRoute(); }
+                private void updateRoute() {
+                    if (closed) return;
+                    boolean connected = isBluetoothAudioOutputConnected(context);
+                    if (connected == bluetoothConnected) return;
+                    if (connected) {
+                        bluetoothConnected = true;
+                        syncCapabilitiesSafely();
+                    } else {
                         handleBluetoothAudioDisconnected();
                     }
                 }
@@ -512,11 +535,15 @@ public final class NativeSurfaceServer implements AutoCloseable {
     }
 
     private void handleBluetoothAudioDisconnected() {
+        if (closed) return;
+        boolean changed = bluetoothConnected;
+        bluetoothConnected = false;
         stopBluetoothOnlyPlayback();
         net.tina.mobile.Settings settings = new net.tina.mobile.Settings(context);
         if (VoiceAlertPolicy.shouldAutoMuteOnBluetoothDisconnect(settings.voiceAlertMuted())) {
             settings.setVoiceAlertMuted(true);
-            MobileService.refreshVoiceMuteUiIfRunning(context);
+            MobileRuntime.get(context).refreshVoiceAlertState();
+        } else if (changed) {
             syncCapabilitiesSafely();
         }
     }
@@ -555,7 +582,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
                 "dedup_id", messageId == null ? "" : messageId,
                 "interrupt", false,
                 "allow_speaker", true);
-        return onMain(() -> playMedia(req));
+        return onMain(() -> playMedia(req, null));
     }
 
     JSONObject playManualAudio(String localFilePath) throws Exception {
@@ -566,10 +593,10 @@ public final class NativeSurfaceServer implements AutoCloseable {
                 "allow_speaker", true,
                 "bypass_mute", true,
                 "bypass_dedup", true);
-        return onMain(() -> playMedia(req));
+        return onMain(() -> playMedia(req, null));
     }
 
-    private JSONObject playMedia(JSONObject request) {
+    private JSONObject playMedia(JSONObject request, NativeEffectJournal.Playback observer) {
         boolean muted = new net.tina.mobile.Settings(context).voiceAlertMuted();
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         int mode = am == null ? AudioManager.MODE_NORMAL : am.getMode();
@@ -623,6 +650,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
         }
         String playbackId = "media-" + UUID.randomUUID();
         MediaQueueItem item = new MediaQueueItem(playbackId, audioFile.getAbsolutePath(), speed, cleanupTemp, allowSpeaker);
+        playbacks.watch(playbackId, observer);
         boolean startNow = false;
         int queuedDepth;
         synchronized (this) {
@@ -651,7 +679,12 @@ public final class NativeSurfaceServer implements AutoCloseable {
     }
 
     private boolean startQueueItemNow(AudioManager am, MediaQueueItem item) {
-        if (closed || item == null) return false;
+        if (item == null) return false;
+        if (closed) {
+            finishPlayback(item.playbackId, "stopped");
+            cleanupTempMediaItem(item);
+            return false;
+        }
         MediaPlayer mp = new MediaPlayer();
         try {
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -661,11 +694,17 @@ public final class NativeSurfaceServer implements AutoCloseable {
             mp.setAudioAttributes(attrs);
             try { mp.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK); } catch (RuntimeException ignored) {}
             mp.setDataSource(item.filePath);
-            mp.setOnCompletionListener(player -> main.post(() -> {
-                releaseActiveMediaPlayerLocked(item);
-                drainNextMediaItem(am);
-            }));
+            // Record the first framework callback before scheduling release.
+            // A later stop or reuse of the player cannot overwrite that fact.
+            mp.setOnCompletionListener(player -> {
+                finishPlayback(item.playbackId, "succeeded");
+                main.post(() -> {
+                    releaseActiveMediaPlayerLocked(item);
+                    drainNextMediaItem(am);
+                });
+            });
             mp.setOnErrorListener((player, what, extra) -> {
+                finishPlayback(item.playbackId, "playback_error");
                 main.post(() -> {
                     releaseActiveMediaPlayerLocked(item);
                     drainNextMediaItem(am);
@@ -678,6 +717,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
             }
             synchronized (this) {
                 activeMediaPlayer = mp;
+                activeMediaItem = item;
                 activePlaybackId = item.playbackId;
                 activePlaybackSpeed = item.speed;
                 activeAllowSpeaker = item.allowSpeaker;
@@ -689,9 +729,11 @@ public final class NativeSurfaceServer implements AutoCloseable {
             synchronized (this) {
                 if (activeMediaPlayer == mp) {
                     activeMediaPlayer = null;
+                    activeMediaItem = null;
                     activePlaybackId = null;
                 }
             }
+            finishPlayback(item.playbackId, "playback_error");
             cleanupTempMediaItem(item);
             return false;
         }
@@ -846,7 +888,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
         return json("ok", vibrated, "state", vibrated ? "succeeded" : "unavailable", "vibrated", vibrated, "muted", muted);
     }
 
-    private JSONObject speak(JSONObject request) {
+    private JSONObject speak(JSONObject request, NativeEffectJournal.Playback observer) {
         String text = request.optString("text", "").trim();
         if (text.isEmpty() || text.length() > 4000) return error("text_must_be_1_to_4000_chars");
         boolean muted = new net.tina.mobile.Settings(context).voiceAlertMuted();
@@ -873,8 +915,17 @@ public final class NativeSurfaceServer implements AutoCloseable {
         }
         requestTransientAudioFocus(am);
         String id = "world-" + UUID.randomUUID();
-        int result = current.speak(text, request.optBoolean("interrupt") ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id);
+        playbacks.watch(id, observer);
+        int result;
+        try {
+            result = current.speak(text, request.optBoolean("interrupt") ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id);
+        } catch (RuntimeException failed) {
+            playbacks.forget(id);
+            abandonAudioFocus();
+            throw failed;
+        }
         if (result == TextToSpeech.ERROR) {
+            playbacks.forget(id);
             abandonAudioFocus();
             return json("ok", false, "state", "rejected", "error", "tts_rejected", "vibrated", vibrated, "muted", muted);
         }
@@ -1026,6 +1077,7 @@ public final class NativeSurfaceServer implements AutoCloseable {
         closed = true;
         if (server != null) try { server.close(); } catch (IOException ignored) { }
         server = null;
+        listener = null;
         for (Socket connection : connections) try { connection.close(); } catch (IOException ignored) { }
         connections.clear();
         if (workers != null) workers.shutdownNow();
@@ -1034,7 +1086,13 @@ public final class NativeSurfaceServer implements AutoCloseable {
             stopMediaQueueLocked();
             abandonAudioFocus();
             TextToSpeech current = speech; speech = null; speechReady = false; speechState = "not_started";
-            if (current != null) { current.stop(); current.shutdown(); }
+            if (current != null) {
+                try { current.stop(); } catch (RuntimeException ignored) { }
+                try { current.shutdown(); } catch (RuntimeException ignored) { }
+            }
+            // Shutdown cannot tell whether a vendor engine stopped or completed
+            // a previously queued utterance. Preserve the last observed state.
+            playbacks.clear();
         });
     }
 }

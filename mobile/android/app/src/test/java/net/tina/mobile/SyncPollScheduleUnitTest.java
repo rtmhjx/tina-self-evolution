@@ -44,4 +44,32 @@ public final class SyncPollScheduleUnitTest {
         assertFalse(SyncPollSchedule.shouldHoldScreenOffWakeLock(true, true, 0L));
         assertFalse(SyncPollSchedule.shouldHoldScreenOffWakeLock(false, false, 0L));
     }
+
+    @Test public void periodicPollJoinsCurrentRequest() {
+        SyncPollSchedule.NativeDispatch polls = new SyncPollSchedule.NativeDispatch();
+        assertTrue(polls.begin(false));
+        assertFalse(polls.begin(false));
+        assertFalse(polls.finish(true));
+        assertTrue(polls.begin(false));
+    }
+
+    @Test public void latestChangeWhileBusyFollowsImmediatelyAndOnlyOnce() {
+        SyncPollSchedule.NativeDispatch polls = new SyncPollSchedule.NativeDispatch();
+        assertTrue(polls.begin(false));
+        for (int i = 0; i < 100; i++) assertFalse(polls.begin(true));
+        assertFalse(polls.begin(false));
+        assertTrue(polls.finish(true));
+        assertFalse(polls.finish(true));
+        assertTrue(polls.begin(true));
+        assertFalse(polls.finish(true));
+    }
+
+    @Test public void stopDiscardsQueuedSnapshot() {
+        SyncPollSchedule.NativeDispatch polls = new SyncPollSchedule.NativeDispatch();
+        assertTrue(polls.begin(true));
+        assertFalse(polls.begin(true));
+        assertFalse(polls.finish(false));
+        assertTrue(polls.begin(true));
+        assertFalse(polls.finish(true));
+    }
 }
