@@ -1,9 +1,9 @@
 <!-- Owner: src/world.mjs, src/dock-actions.mjs -->
 # 移动前端coodock
 
-> 本目录是 Tina 4.0.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
+> 本目录是 Tina 4.1.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
 
-**cortico-world-milkcoo-app 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.6.0-beta.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-world-milkcoo-app 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.6.0-beta.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 > 2026-11-14 表情存储修复：表情图片与索引仅写入本 World 的 `milkcoo_app/stickers/`。不自动发现、读取或改写 QQ 等其他 World 的表情目录。兼容读取 CooDock 自己旧的 `milkcoo_app/sticker-index.json`，只保留图片实际存在于自己目录的条目；旧索引不改写。其他 World 的表情需由使用者先显式导出，再通过手机表情上传导入 CooDock。此前已写进其他 World 的文件不自动回滚或删除。
 

@@ -1,19 +1,29 @@
 /** Bot API for reviewing evidence and trying a revision of a local procedure. */
 import type { ToolCallContext, ToolDef, ToolDescribe } from 'cortico/core/types.ts';
+import { reviewStep4, type Step4Args } from 'cortico-self-evo/review';
 import type { Mode } from 'cortico-self-evo/hook';
 import type { deploymentMemory } from '../tina-memory.ts';
 import { ReviewInputError } from './error.ts';
 import type { Journal } from './journal.ts';
 
-const actions = ['summary', 'try', 'measure', 'adopt', 'retire', 'undo'];
+const readActions = ['summary', 'advise'];
+const actions = [...readActions, 'try', 'measure', 'adopt', 'retire', 'undo'];
+const advice = 'advise checks supplied data offline. Pair op with one input: brief/stats, route/events or measure/metrics.';
+const inputs = {
+  op: { type: 'string', enum: ['brief', 'route', 'measure'] },
+  stats: { type: 'object', description: 'summary {totalCalls,realFailedCalls}, repairLoop {callsInLoops}, waste {duplicateCalls,emptyTail0bCount}.' },
+  events: { type: 'array', items: { type: 'object' }, description: 'Ordered receipts from one task. Include tool and receipt.' },
+  metrics: { type: 'object', description: 'taskId, digest, topic, baseCalls, baseHits, baseFailures, calls, hits, failures, hours. For comparison include baseScope and sampleScope with stream, model, unit and build.' },
+};
 export const reviewDescription: ToolDescribe = {
   name: 'tina_review',
-  description: 'summary lists results and repeated failures by tool. try pins a note for a tool. active offers references after failures. measure compares retries. adopt, retire and undo use change. Page with next as offset.',
+  description: 'summary lists results and repeated failures by tool. try pins a note for a tool. active offers references after failures. measure compares retries. adopt, retire and undo use change. Page with next as offset. ' + advice,
   tags: ['read', 'write'],
   parameters: {
     type: 'object', additionalProperties: false, required: ['action'],
     properties: {
       action: { type: 'string', enum: actions },
+      ...inputs,
       offset: { type: 'integer', minimum: 0 },
       tool: { type: 'string', description: 'Tool name. Optional for summary.' },
       ref: { type: 'string', description: 'note:ID from mem_note or mem_search.' },
@@ -43,9 +53,9 @@ export function reviewTool(opts: {
   const hasNotes = opts.memory.enabled;
   const available = hasNotes ? reviewDescription : {
     ...reviewDescription,
-    description: 'Review results for this model. Page with next as offset.',
+    description: 'Review results for this model. Page with next as offset. ' + advice,
     tags: ['read'] as const,
-    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['summary'] },
+    parameters: { type: 'object', additionalProperties: false, properties: { action: { type: 'string', enum: readActions }, ...inputs,
       offset: { type: 'integer', minimum: 0 }, tool: { type: 'string' } }, required: ['action'] },
   };
 
@@ -53,6 +63,17 @@ export function reviewTool(opts: {
     const scope = opts.scope(ctx);
     if (!scope) throw new ReviewInputError('No matching model request.');
     const { model, contracts } = scope;
+    if (args.action === 'advise') {
+      if (opts.mode === 'off' || !contracts.has(reviewDescription.name)) throw new ReviewInputError('Review is unavailable.');
+      // Run before opening the journal. Input is supplied by the caller, never measured evidence.
+      const { action: _, ...request } = args;
+      try {
+        return reviewStep4(request as Step4Args, { requireScope: true });
+      } catch {
+        throw new ReviewInputError('Invalid Step 4 input. Supply one matching op and payload.');
+      }
+    }
+    if (Object.keys(inputs).some(key => Object.hasOwn(args, key))) throw new ReviewInputError('Use advise with Step 4 inputs.');
     const store = opts.journal();
     const offset = args.offset ?? 0;
     if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new ReviewInputError('Invalid offset.');

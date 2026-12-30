@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.0
+
+- Keep worker reporting separate from flagship acceptance. This version aligns the CLI and its companion modules with the 4.1.0 desktop.
+
 ## 4.0.0 · Step 4
 
 Use the Swarm CLI to create isolated streams and track peer work. Keep your current configuration and data directory when testing an upgrade.

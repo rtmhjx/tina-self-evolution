@@ -1,8 +1,8 @@
 # cortico-self-mem · [src/cortico-adapter.mjs](src/cortico-adapter.mjs) · [src/persona.mjs](src/persona.mjs)
 
-## Step 4 · 4.0.0
+## Step 4 · 4.1.0
 
-`npm install --save-exact cortico-self-mem@4.0.0`
+`npm install --save-exact cortico-self-mem@4.1.0`
 
 Preserve the Git repository and matching store when moving an existing memory. Review note revisions before using them as evidence for a change.
 
@@ -98,4 +98,4 @@ The library retains its historical capture default. For new captures, `captureRe
 
 ## License
 
-**cortico-self-mem 4.0.0** · Commercial use is permitted under the terms of the [AGPL-3.0-only](./LICENSE). A [separate commercial license](./LICENSES/LicenseRef-rtmhjx-Commercial.txt) is available for additions where all rights are held. Material released under the [MIT License](./LICENSES/MIT.txt) through version 3.5.1 retains its original license.
+**cortico-self-mem 4.1.0** · Commercial use is permitted under the terms of the [AGPL-3.0-only](./LICENSE). A [separate commercial license](./LICENSES/LicenseRef-rtmhjx-Commercial.txt) is available for additions where all rights are held. Material released under the [MIT License](./LICENSES/MIT.txt) through version 3.5.1 retains its original license.

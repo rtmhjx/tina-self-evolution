@@ -314,7 +314,7 @@ async function main() {
     assert.equal(midFlagship.live.nonBlocking, true);
     assert.equal(midFlagship.live.runPhase.state, 'ready');
 
-    // Workers edit their respective isolated worktrees using cortico-world-self-evolution@4.0.0 tools and run tests
+    // Workers edit their respective isolated worktrees using cortico-world-self-evolution@4.1.0 tools and run tests
     const mathFileInA = join(wtA, 'src', 'math.mjs');
     const textFileInB = join(wtB, 'src', 'text.mjs');
     const originalMathContent = readFileSync(mathFileInA, 'utf8');

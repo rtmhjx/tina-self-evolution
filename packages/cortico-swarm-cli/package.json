@@ -1,6 +1,6 @@
 {
   "name": "cortico-swarm-cli",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "license": "(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)",
   "type": "module",
   "description": "Step 4 · 零依赖跨平台 Cortico 多流蜂群脚手架与编排 CLI：支持主脑+双副流+Self-Mem+Self-Evo 一键拉起、进程树管理、worktree 隔离与本地只读舰队看板。",

@@ -1,9 +1,11 @@
 <!-- Owner: src/world.mjs, bin/wse.mjs -->
-# 自我进化 · 工具（cortico-world-self-evolution） (v4.0.0)
+# 自我进化 · 工具（cortico-world-self-evolution） (v4.1.0)
+桌面专用组合可用 `worlds.workspace.hotChange.enabled` 合并热加载，沿用 `world_hot_change`。先停用顶层热加载，再重启应用。独立 npm 版改用 `worlds.workspace.operator.enabled` 与 `world_operator`。两种配置互不替换。
 
-> 本目录是 Tina 4.0.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
 
-**cortico-world-self-evolution 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.5 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+> 本目录是 Tina 4.1.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
+
+**cortico-world-self-evolution 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.5 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 > 以顺手为第一原则的 Cortico 宿主机工作区 World（`workspace_read` / `workspace_edit` / `workspace_write` / `workspace_search` / `workspace_run` / `workspace_job` + `wse` 前像回滚 CLI）。
 >
@@ -48,7 +50,7 @@ Use `mode: "append"` to add the supplied text, including any desired line break,
 ## Standalone install & configuration
 
 ```bash
-npm install --save-exact cortico-world-self-evolution@4.0.0
+npm install --save-exact cortico-world-self-evolution@4.1.0
 ```
 
 ```json

@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.0
+
+- Supports Tina’s optional workspace integration. The standalone ID, rules, market lookup, temporary holds and world_hot_change calls remain available.
+
 ## 4.0.0 · Step 4
 
 Use a local registry of trusted Worlds. This package provides world_hot_change for manual and on-demand loading. Keep your current rules file when upgrading.

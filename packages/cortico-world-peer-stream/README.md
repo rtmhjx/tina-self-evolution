@@ -1,15 +1,15 @@
 <!-- Owner: src/world.mjs, src/peer-cli.mjs -->
-# 自我进化 · 反向汇报（cortico-world-peer-stream v4.0.0）
+# 自我进化 · 反向汇报（cortico-world-peer-stream v4.1.0）
 
-> 本目录是 Tina 4.0.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
+> 本目录是 Tina 4.1.0 的桌面内置构建。独立扩展由其各自的仓库发布。使用内置实例时请勿重复注册同名 World。
 
-**cortico-world-peer-stream 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.3 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-world-peer-stream 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.3 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 > 零外部依赖的 Cortico World API 6 独立副事件流回环桥：让主脑通过 `127.0.0.1` 向独立 Worker 事件流派单（`dispatch`）、插话纠偏（`steer`）与取消（`cancel`），并经 `peer_report` 结构化回报进度。
 >
 > Zero-dependency Cortico World API 6 loopback bridge for delegating work from a main brain to independent worker event streams.
 
-原生支持 Linux / macOS / Windows，使用 Node.js ≥ 24，无第三方运行时依赖。配套工作区 `cortico-world-self-evolution@4.0.0` 在 Linux 启用用户级 systemd 时可让普通后台命令跨重载保活。Windows / macOS 后台作业随宿主进程运行。
+原生支持 Linux / macOS / Windows，使用 Node.js ≥ 24，无第三方运行时依赖。配套工作区 `cortico-world-self-evolution@4.1.0` 在 Linux 启用用户级 systemd 时可让普通后台命令跨重载保活。Windows / macOS 后台作业随宿主进程运行。
 
 ## 派单和验收 / Delivery and acceptance
 
@@ -23,7 +23,7 @@ The callback acknowledges a report for an assigned task. A worker's done status 
 
 - **搭配工作区 World（按需组合）**：副脑通常同时挂载 [`cortico-world-self-evolution`](https://www.npmjs.com/package/cortico-world-self-evolution)（全权限顺手版）或 [`cortico-world-super-agent`](https://www.npmjs.com/package/cortico-world-super-agent)（沙箱版）来实际读写与执行任务；主脑无需安装本包，直接通过内置 `peer-cli` 或仓库中的 `toolkit/bin/dispatch` 向副脑派单。
 - **配套 Core 补丁（可选）**：[`deploy/allow-self-patch.patch`](https://github.com/rtmhjx/cortico-world-self-evolution/tree/main/packages/cortico-world-peer-stream/deploy) 用于在副脑剥离 `self_memory_patch` 权限；主脑侧可选应用仓库 [`runtime-patches/`](https://github.com/rtmhjx/cortico-world-self-evolution/tree/main/runtime-patches)。
-- Step 2 可选安装 `cortico-world-hot-change@4.0.0`，通过 `world_hot_change` 按需加载 World。包内含 6 张经验卡，仓库另附 `toolkit/experience-distiller/`。
+- Step 2 可选安装 `cortico-world-hot-change@4.1.0`，通过 `world_hot_change` 按需加载 World。包内含 6 张经验卡，仓库另附 `toolkit/experience-distiller/`。
 
 ## 续派、等待和退回修订
 
@@ -71,7 +71,7 @@ const expected = {
 ## Standalone install
 
 ```bash
-npm install --save-exact cortico-world-peer-stream@4.0.0
+npm install --save-exact cortico-world-peer-stream@4.1.0
 ```
 
 Full documentation and deployment templates: <https://github.com/rtmhjx/cortico-world-self-evolution>

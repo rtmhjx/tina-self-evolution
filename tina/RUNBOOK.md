@@ -129,11 +129,28 @@ pnpm run build:windows-portable
 
 ## Step 4
 
-Tina 4.0.0 的桌面源码和内置组件使用同一版号。`tina/locks` 记录引入时的历史源版本，`licensing.json` 的 `currentVersion` 记录当前构建。框架 API、独立客户端和社区组件按自己的版本维护。
+Tina 4.1.0 的桌面源码和内置组件使用同一版号。`tina/locks` 记录引入时的历史源版本，`licensing.json` 的 `currentVersion` 记录当前构建。框架 API、独立客户端和社区组件按自己的版本维护。
 
 升级前关闭要迁移的实例并保留原程序与数据目录副本。在源码目录运行 `pnpm run doctor` 和 `pnpm run verify` 做独立自检。随后将 `CORTICO_COMPANION_DATA` 指向数据副本，用新版启动并核验迁移。先用默认观察模式检查工具绑定和笔记版本。涉及设备时分别确认预演、请求被接受和设备完成。对照任务不可比时保留原做法。回退时关闭新版，使用原程序及同一时间的备份，保留新数据供核对。
 
 独立工作区、副流和 CooDock 与桌面内置副本各有自己的装配路径。同一实例只能登记一次同名 World。可选的 Step 5 回放保持关闭，按需启用。
+
+### 4.1.0 的工作区组合
+
+新装桌面登记十个 World，首次只开启控制台、桌宠和搜索。`selfMem` 和 `selfEvo` 由 Coo 提供。`selfEvo.mode` 设为 `off` 时关闭复盘。独立 `step4` 无需同时安装。旧的 `step45` 和 `step5` 只在各自原有部署开关明确为 `true` 时登记。旧配置可继续使用，原有 Step 5 组件保持 4.0.0。若要关闭兼容入口，先核对脚本对旧工具名的依赖，再关闭该项并重启。
+
+若原先同时使用工作区和热加载，可将 `worlds.hot-change` 的完整配置复制到 `worlds.workspace.hotChange`，保留原工作区的根目录和权限，关闭顶层热加载。若只要桥，务必显式给 `permissions` 空数组。下面是只启用加载桥的片段。
+
+```json
+{
+  "worlds": {
+    "workspace": { "enabled": true, "permissions": [], "hotChange": { "enabled": true } },
+    "hot-change": { "enabled": false }
+  }
+}
+```
+
+先在副本里检查注册表、保护名单、规则路径、`market`、`hold`、`status` 及自定义提示。`hotChange.enabled` 决定启动时采用哪一种组合，切换时重启。组合模式保留 `world_hot_change` 和桥的规则存储，工作区提示仍可由部署覆盖。独立 `hot-change` 的提示覆盖不会自动拼接。不能同时开启两个入口，配置冲突会使启动失败。要回退时还原原配置并重启。独立 Cortico 的 `world_operator` 使用 `worlds.workspace.operator`，请勿混用两种配置或规则文件。
 
 ## 0.3.0 候选版
 

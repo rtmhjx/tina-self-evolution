@@ -1,7 +1,9 @@
 <!-- Owner: app/main.cjs, core/companion.ts, package.json -->
 # Tina 自我进化
 
-当前版本为 **Step 4 · 4.0.0**，基于 Cortico 0.3.0-beta.0。请先阅读[版本说明](docs/releases/v4.0.0.md)和[升级与回退](tina/RUNBOOK.md#step-4)。
+当前版本为 **Step 4 · 4.1.0**，基于 Cortico 0.3.0-beta.0。请先阅读[版本说明](docs/releases/v4.1.0.md)和[升级与回退](tina/RUNBOOK.md#step-4)。
+
+从 4.1.0 起，Coo 直接用 `tina_review` 的 `advise` 操作处理传入的统计、事件和试验计数。它和独立的 [Step 4 顾问](https://github.com/rtmhjx/cortico-world-step4-advisory) 共用 `cortico-self-evo/review` 的实现。实时观察仍走原有日志和笔记修订，离线输入不能触发采纳、写入或发布。
 
 [中文首页](README.md) 提供安装命令、五件套版本、移动客户端和多进程操作说明。
 

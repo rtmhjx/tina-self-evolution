@@ -70,8 +70,9 @@ import { InstanceLockedError } from 'cortico/core/instance-lock.ts';
 import { CONSOLE } from 'cortico/worlds/console/definition.ts';
 import { desktopPetDefinition, figurePacks, type DesktopPetWorld, type PetDialogHandle } from 'cortico-world-desktop-pet';
 import COO, { CHATGPT, moveChatGPTAccounts, signedIn, usageLimited, vendorOf } from 'cortico-provider-coo';
-import { TINA_WORLDS } from './builtin-list.ts';
-import { tinaWorlds } from './tina-bundle.ts';
+import { readTextFile } from 'cortico/core/util.ts';
+import { LEGACY_ADVISORIES } from './builtin-list.ts';
+import { deploymentWorlds, tinaWorlds } from './tina-bundle.ts';
 import { installBuiltinPackages } from './builtin-packages.ts';
 import { bundledWebUiAssets } from './bundled-panels.ts';
 import { followPetLook, refreshFigureSchemes } from './console-theme.ts';
@@ -419,7 +420,8 @@ export async function main(): Promise<void> {
       };
     },
   };
-  const bundled = [CONSOLE, DESKTOP_PET, ...await tinaWorlds(() => modelLanguage(config?.language))] as WorldDefinition<WorldSection>[];
+  const entries = deploymentWorlds(JSON.parse(readTextFile(join(deployDir, 'config.json'))));
+  const bundled = [CONSOLE, DESKTOP_PET, ...await tinaWorlds(() => modelLanguage(config?.language), entries)] as WorldDefinition<WorldSection>[];
 
   const builtins = await installBuiltinPackages({
     dir: extensionsDir(repoRoot()),
@@ -428,7 +430,7 @@ export async function main(): Promise<void> {
   });
   // extension providers must be registered before endpoints are resolved
   const extensions = await loadExtensions(repoRoot(), {
-    reserved: [...bundled.map((w) => w.id), MERGED_WORLD],
+    reserved: [...new Set([...bundled.map((w) => w.id), ...LEGACY_ADVISORIES.map(w => w.id), 'hot-change', MERGED_WORLD])],
     // `coo` stays reserved while the app's own copy is the one to register.
     // `chatgpt` was Coo Pet Provider's second module up to 0.2.28; an installed package of that id stays refused
     reservedProviders: [...providerModules.map((m) => m.id), ...builtins.has(COO_PACKAGE) ? [] : [COO.id], CHATGPT.id],
@@ -439,7 +441,10 @@ export async function main(): Promise<void> {
   // before the settings page can read an endpoint's revision
   moveChatGPTAccounts(providersRoot());
   extensions.webUiAssets.push(...bundledWebUiAssets([
-    ...TINA_WORLDS.map(({ id, name }) => ({ kind: 'world' as const, id, packageName: name })),
+    ...entries.map(({ id, name }) => ({
+      kind: 'world' as const, id,
+      packageName: id === 'workspace' && !entries.some(w => w.id === 'hot-change') ? 'cortico-world-hot-change' : name,
+    })),
     { kind: 'world', id: DESKTOP_PET.id, packageName: 'cortico-world-desktop-pet' },
     ...cooLoaded ? [] : [{ kind: 'llm' as const, id: COO.id, packageName: COO_PACKAGE }],
   ]));

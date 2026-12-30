@@ -560,7 +560,7 @@
     },
     {
       "name": "tina_review",
-      "description": "summary lists results and repeated failures by tool. try pins a note for a tool. active offers references after failures. measure compares retries. adopt, retire and undo use change. Page with next as offset.",
+      "description": "summary lists results and repeated failures by tool. try pins a note for a tool. active offers references after failures. measure compares retries. adopt, retire and undo use change. Page with next as offset. advise checks supplied data offline. Pair op with one input: brief/stats, route/events or measure/metrics.",
       "tags": [
         "read",
         "write"
@@ -576,12 +576,36 @@
             "type": "string",
             "enum": [
               "summary",
+              "advise",
               "try",
               "measure",
               "adopt",
               "retire",
               "undo"
             ]
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "route",
+              "measure"
+            ]
+          },
+          "stats": {
+            "type": "object",
+            "description": "summary {totalCalls,realFailedCalls}, repairLoop {callsInLoops}, waste {duplicateCalls,emptyTail0bCount}."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Ordered receipts from one task. Include tool and receipt."
+          },
+          "metrics": {
+            "type": "object",
+            "description": "taskId, digest, topic, baseCalls, baseHits, baseFailures, calls, hits, failures, hours. For comparison include baseScope and sampleScope with stream, model, unit and build."
           },
           "offset": {
             "type": "integer",

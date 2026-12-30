@@ -1,7 +1,7 @@
 <!-- Owner: src/index.mjs -->
 # Step 4/5 · 改进建议
 
-**cortico-world-step45-advisory 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-tina.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-world-step45-advisory 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-tina.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 这是一个默认关闭的 Cortico World API 6 扩展，适合复核旧记录或比较候选版本。它只读取调用参数，既不扫描本机日志，也不改写工具、试验账本或部署配置。Coopanion 的实时 `tina_review` 可以独立运行。已有部署可通过 `worlds.step45.enabled` 选择是否加载。启动事件 `step45.started` 只记入宿主，不唤醒模型。
 

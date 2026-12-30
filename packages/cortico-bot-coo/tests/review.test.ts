@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { nullLogger } from 'cortico/core/util.ts';
 import { JsonlEventStore } from 'cortico/core/event-store.ts';
 import type { EventEnvelope } from 'cortico/core/types.ts';
 import { evaluate, type Comparison } from '../src/review/measurement.ts';
@@ -495,6 +496,40 @@ describe('Deployment review journal', () => {
     expect(third.recent).toHaveLength(2);
     expect(third.next).toBeUndefined();
     expect(new Set([...page.recent, ...second.recent, ...third.recent].map(row => row.contract)).size).toBe(14);
+  });
+
+  it('checks supplied Step 4 data only on the matching request, without opening notes or the journal', async () => {
+    const path = join(root, 'offline.sqlite');
+    const runtime = reviewRuntime(path, 'shadow', deploymentMemory(root, undefined, false));
+    const [tool] = runtime.tools;
+    const ctx = { role: 'main', round: 7, log: nullLogger() };
+    const advice = { action: 'advise', op: 'route', events: [{ tool: 'write_file', failed: true, error: 'precheck' }] };
+    const contracts = new Map<string, string>();
+    const run = (args: Record<string, unknown>) => tool.handler(args, ctx);
+    expect(await run(advice)).toMatchObject({ failed: true });
+    runtime.begin({ model: scope.model, contracts }, 'main', ctx.round);
+    expect(await run(advice)).toMatchObject({ failed: true });
+    contracts.set(tool.name, 'declared');
+    expect(await tool.handler(advice, { ...ctx, role: 'secondary' })).toMatchObject({ failed: true });
+    expect(await tool.handler(advice, { ...ctx, round: 8 })).toMatchObject({ failed: true });
+    expect(JSON.parse(String(await run(advice)))).toMatchObject({ action: 'revise-input', offline: true, onlineVerified: false });
+    expect(JSON.parse(String(await run({ action: 'advise', op: 'brief', stats: {
+      summary: { totalCalls: 12, realFailedCalls: 0 }, repairLoop: { callsInLoops: 0 },
+      waste: { duplicateCalls: 2, emptyTail0bCount: 0 },
+    } })))).toMatchObject({ topic: 'duplicate', offline: true });
+    const metrics = { taskId: 'example', digest: 'revision', topic: 'duplicate', baseCalls: 1200, baseHits: 200,
+      baseFailures: 30, calls: 1200, hits: 20, failures: 10, hours: 32 };
+    expect(JSON.parse(String(await run({ action: 'advise', op: 'measure', metrics })))).toMatchObject({
+      decision: 'incomparable_scope', requireScope: true, offline: true, onlineVerified: false,
+    });
+    const invalid = await run({ ...advice, metrics, token: 'private-sentinel' });
+    expect(invalid).toMatchObject({ failed: true });
+    expect(JSON.stringify(invalid)).not.toContain('private-sentinel');
+    expect(await run({ ...advice, action: 'adopt' })).toMatchObject({ failed: true });
+    runtime.close();
+    expect(await run(advice)).toMatchObject({ failed: true });
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(join(root, 'self-mem'))).toBe(false);
   });
 
   it('keeps disabled review out of the tool table and treats an optional database failure as local', () => {

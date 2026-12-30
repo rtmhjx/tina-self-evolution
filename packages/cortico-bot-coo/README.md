@@ -9,6 +9,7 @@ Cormini 的定义,Persona 换成 Coo 的,默认配置和声明的 World 按 Coo 
 | `src/persona.ts` | Coo 的 Persona,Cormini 的子类 |
 | `src/personas.ts` | 随包带的六份自述(`PERSONAS`),以及工作区里那份是不是其中之一(`personaOf`)、换一份(`applyPersona`)、跟随应用语言(`followLanguage`) |
 | `src/seed-history.ts` | 以前各版本带过的自述的 SHA-256,工作区里还是原样的旧自述按未改过处理 |
+| [`src/review/tool.ts`](src/review/tool.ts) | [本机复盘](../../docs/TINA-REVIEW.md) 的 `tina_review`，其中 `advise` 只分析调用者提供的 Step 4 数据 |
 | `src/cormini.ts` | 从运行本包的 Cortico 里取 Cormini |
 | `seed/persona/<id>.<语言>.md` | 六份自述,每份十一种语言 |
 | `seed/avatar.png` | 新部署的头像,也是包的图标;`pnpm run build:icons` 重画 |

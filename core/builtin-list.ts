@@ -24,8 +24,6 @@ export const TINA_WORLDS = [
   { name: 'cortico-world-self-evolution', kind: 'world', id: 'workspace' },
   { name: 'cortico-world-peer-stream', kind: 'world', id: 'peer-stream' },
   { name: 'cortico-world-hot-change', kind: 'world', id: 'hot-change' },
-  { name: 'cortico-world-step45-advisory', kind: 'world', id: 'step45' },
-  { name: 'cortico-world-step5-advisory', kind: 'world', id: 'step5' },
   { name: 'cortico-world-fast-cua', kind: 'world', id: 'fast-cua' },
   { name: 'cortico-world-free-search', kind: 'world', id: 'free-search' },
   { name: 'cortico-world-milkcoo-app', kind: 'world', id: 'milkcoo-app' },
@@ -33,5 +31,12 @@ export const TINA_WORLDS = [
   { name: 'cortico-world-bloom-kpect', kind: 'world', id: 'bloom' },
 ] as const satisfies readonly BuiltinPackage[];
 
-export const APP_PACKAGES: readonly BuiltinPackage[] = [...BUILTIN_PACKAGES, ...TINA_WORLDS];
+// Keep the old names reserved. The settings UI only presents these when the deployment
+// has a matching World. They remain bundled so an upgrade needs no registry access.
+export const LEGACY_ADVISORIES = [
+  { name: 'cortico-world-step45-advisory', kind: 'world', id: 'step45' },
+  { name: 'cortico-world-step5-advisory', kind: 'world', id: 'step5' },
+] as const satisfies readonly BuiltinPackage[];
+
+export const APP_PACKAGES: readonly BuiltinPackage[] = [...BUILTIN_PACKAGES, ...TINA_WORLDS, ...LEGACY_ADVISORIES];
 export const isBuiltinPackage = (name: string): boolean => APP_PACKAGES.some((pkg) => pkg.name === name);

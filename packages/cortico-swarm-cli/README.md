@@ -1,13 +1,13 @@
 <!-- Owner: src/index.mjs, bin/cortico-swarm.mjs -->
 # cortico-swarm-cli
 
-## Step 4 · 4.0.0
+## Step 4 · 4.1.0
 
-`npm install --save-exact cortico-swarm-cli@4.0.0`
+`npm install --save-exact cortico-swarm-cli@4.1.0`
 
 Use the Swarm CLI to create isolated streams and track peer work. Keep your current configuration and data directory when testing an upgrade.
 
-**cortico-swarm-cli 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-swarm-cli 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.1 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 Zero-dependency, cross-platform (`linux` / `darwin` / `win32`) CLI scaffolder and process-tree manager for multi-stream Cortico swarms (`1 Flagship + 2 Workers + Self-Mem + Self-Evo`) on Node.js `>=24`.
 

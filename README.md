@@ -3,7 +3,7 @@
 
 桌面整包继续使用 [AGPL-3.0-only](LICENSE)。自我进化、Fast CUA、CooDock 等组件从[各自许可清单](licensing.json)所列版本起，对权属完整的新增部分提供[双授权选项](LICENSING.md)。既有 MIT 许可继续有效。贡献者请阅读 [rtmhjx CLA](CLA.md)。
 
-**Step 4 · 4.0.0**　[版本说明](docs/releases/v4.0.0.md) · [升级与回退](tina/RUNBOOK.md#step-4) · [复盘与验证](docs/TINA-REVIEW.md)
+**Step 4 · 4.1.0**　[版本说明](docs/releases/v4.1.0.md) · [升级与回退](tina/RUNBOOK.md#step-4) · [复盘与验证](docs/TINA-REVIEW.md)
 
 这版在本机记录工具结果、任务和笔记修订。先观察重复问题，再用新任务检验候选做法。复盘与采纳由用户控制。已有 Cortico 部署也可以选择[独立工作区](https://github.com/rtmhjx/cortico-world-self-evolution)和[只读 Step 4 建议](https://github.com/rtmhjx/cortico-world-step4-advisory)。
 
@@ -38,21 +38,25 @@ pnpm start
 
 [Fast CUA](packages/cortico-world-fast-cua) 支持 X11 和单独配置的 Windows 桥。[Step 5](packages/cortico-world-step5-advisory) 支持离线规则删减和配对回放。两者均需手动启用。
 
+从 4.1.0 起，Coo 直接用 `tina_review` 的 `advise` 操作处理传入的统计、事件和试验计数。它和独立的 [Step 4 顾问](https://github.com/rtmhjx/cortico-world-step4-advisory) 共用 `cortico-self-evo/review` 的实现。实时观察仍走原有日志和笔记修订，离线输入不能触发采纳、写入或发布。
+
 ## 自我进化五件套
 
-| 功能 | 来源版本 | 用法 |
+| 功能 | 当前版本 | 用法 |
 | --- | --- | --- |
-| [工作区](packages/cortico-world-self-evolution) | 4.0.0 | 根据授权开放 `workspace_*`，文件和命令使用选定工作目录 |
-| [副事件流](packages/cortico-world-peer-stream) | 4.0.0 | 使用同一任务号派单、补充决定、取消或修订，保留每次交付的回执 |
-| [热加载](packages/cortico-world-hot-change) | 4.0.0 | 按登记表加载和卸载可信 World，按需取用已有实例 |
-| [经验反馈](packages/cortico-self-evo) | 4.0.0 | `shadow` 观察结果，`active` 可附加临时建议，`off` 停用 |
-| [长期记忆](packages/cortico-self-mem) | 4.0.0 | 显式笔记、条件写入和修订历史。默认关闭自主改写身份文档，不采集模型推理内容 |
+| [工作区](packages/cortico-world-self-evolution) | 4.1.0 | 根据授权开放 `workspace_*`，文件和命令使用选定工作目录 |
+| [副事件流](packages/cortico-world-peer-stream) | 4.1.0 | 使用同一任务号派单、补充决定、取消或修订，保留每次交付的回执 |
+| [热加载](packages/cortico-world-hot-change) | 4.1.0 | 按登记表加载和卸载可信 World，按需取用已有实例 |
+| [经验反馈](packages/cortico-self-evo) | 4.1.0 | `shadow` 观察结果，`active` 可附加临时建议，`off` 停用 |
+| [长期记忆](packages/cortico-self-mem) | 4.1.0 | 显式笔记、条件写入和修订历史。默认关闭自主改写身份文档，不采集模型推理内容 |
 
-表中列出这份源码的包版本。[Swarm CLI 4.0.0](packages/cortico-swarm-cli) 随本项目提供。[来源记录](tina/locks/series.json) 保留引入时的摘要。[Step 4/5](packages/cortico-world-step45-advisory) 可对提交的统计数据提出只读建议。这里的学习发生在工具、提示和可核验的操作步骤上，不更新模型权重。
+表中列出这份源码的包版本。[Swarm CLI 4.1.0](packages/cortico-swarm-cli) 随本项目提供。[来源记录](tina/locks/series.json) 保留引入时的摘要。[Step 4/5](packages/cortico-world-step45-advisory) 可对提交的统计数据提出只读建议。这里的学习发生在工具、提示和可核验的操作步骤上，不更新模型权重。
 
 `cortico-world-self-evolution` 包本身零外部运行时依赖、无内置遥测、无主动外连。通过 `workspace_run` 执行的 shell 命令与当前宿主账户具有相同的网络访问权限。
 
 工作区搜索按目录和规则顺序处理 `.gitignore`，支持 `!keep.log` 等重新包含规则。副事件流的 `peer-cli status` 和 `peers` 支持 `--stale-warn-sec`、`--stale-crit-sec`，默认分别在 1 小时和 24 小时提示心跳超时。
+
+需要工作区和热加载时，可以用[单一工作区入口](tina/RUNBOOK.md#step-4)保留 `world_hot_change`。默认设置不增加权限。独立算子使用另一套接口和规则文件，同一实例只选择一个加载入口。
 
 ## 多进程协作
 
@@ -87,7 +91,7 @@ pnpm start
 
 ## English
 
-**Step 4 · 4.0.0** · [Release notes](docs/releases/v4.0.0.en.md). Review comparable tasks before adopting a change. Built-in Worlds ship with this desktop. Install the standalone distributions only on a separate host.
+**Step 4 · 4.1.0** · [Release notes](docs/releases/v4.1.0.en.md). Review comparable tasks before adopting a change. Built-in Worlds ship with this desktop. Install the standalone distributions only on a separate host.
 
 Tina Self Evolution is an independent desktop distribution based on Coopanion, with a vendored Cortico runtime, local notes, procedural learning, peer workers, mobile clients and community Worlds. Install Node.js 24, Git and pnpm 11.28.6, then run the commands in [安装与运行](#安装与运行). Start with `pnpm run smoke` for a fresh, keyless Core boot. `pnpm run demo` exercises a simulated fleet. Configure your own model in Settings for conversations. Data stays in a separate deployment. A fresh profile loads the console, pet and free search. Home shows the running state of local notes and tool review. Expand it for the tool results observed since startup and errors in the review process. [Local trials](docs/TINA-REVIEW.md) bind a procedure to a Git revision and compare retry outcomes within one model and tool contract. Usage counts and signed updates are optional, each with a separate approval. Windows installations and Linux x64 AppImages can receive signed updates. Networked Worlds send requests to their configured services. The Starpost panel verifies the bundled catalog offline. Open the official web app and choose 游戏和小程序 to install or update CooDock, Mystery or Werewolf. The optional [CooLink client](mobile/coolink-ffa/README.md) includes a loopback check for pairing, chat receipts and revocation with a temporary Coo host over Cortico Link v1. Open CooLink device settings from the tray and select Other devices. CooDock remains available separately. The bundled Core keeps new hidden events out of restart delivery. Older unmarked entries retain their prior recovery behavior. Concurrent retries of a voice reply share the in-flight render.
 

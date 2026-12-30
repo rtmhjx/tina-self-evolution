@@ -1,15 +1,54 @@
 <!-- Owner: src/index.mjs, bin/self-evo.mjs -->
 # cortico-self-evo
 
-## Step 4 · 4.0.0
+## Step 4 · 4.1.0
 
-`npm install --save-exact cortico-self-evo@4.0.0`
+`npm install --save-exact cortico-self-evo@4.1.0`
 
 Compare changes against recorded tool outcomes within a task. Start in shadow mode. A retry or a hint alone cannot confirm success.
 
-**cortico-self-evo 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-self-evo 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。3.5.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 本包供 Coopanion 的 Bot 组装。它给出短期错误提示，保存本地观测，离线比较规则开销。用户权限、工具执行、任务交付、记忆内容和长期过程试验归各自的宿主组件管理。Node.js 24 及以上，ESM，内置 `node:sqlite`。本包没有网络上传或模型调用。
+
+## 直接复核一次输入
+
+```js
+import { reviewStep4 } from 'cortico-self-evo/review';
+
+const hint = reviewStep4({
+  op: 'route',
+  events: [{ tool: 'coodock_use', receipt: { state: 'claimed' } }],
+});
+console.log(hint.lastEventState); // pending
+```
+
+`reviewStep4(args, config = {})` 同步返回对象，输入无效时抛出 `TypeError`。这个子路径与 [Step 4 World](https://github.com/rtmhjx/cortico-world-step4-advisory#use-one-operation-per-call) 的 `step4_advise` 共享实现和参数。它不会启动宿主、扫描日志、打开数据库或执行变更。类型定义见 [review.d.mts](./src/step4/review.d.mts)。
+
+| 调用 | 用途 |
+| --- | --- |
+| `reviewStep4({ op: 'brief', stats })` | 为重试、重复调用、空轮询和失败计数排序。没有样本或正数线索时返回 `null`。 |
+| `reviewStep4({ op: 'route', events })` | 按时间解释同一任务的回执。排队或派发不能证明交付。输出隐藏原始回执和错误文本。 |
+| `reviewStep4({ op: 'measure', metrics }, { requireScope: true })` | 同时复核基线与试验的流、模型、计数单位、各自构建和样本量。缺失范围时保留观察。 |
+
+参考窗为 1000 次有效调用或未取整的 24 小时。还需两边均有样本、计数为安全整数、单位为 `effective_call`、来源为 `trace`、`overlap: false` 且范围匹配。来源由调用方声明，`onlineVerified` 始终为 `false`。本地默认 `minCalls: 1000`、`minHours: 24`、`policy: "either"`、`minFloor: 30`。样本下限适用于两组，`policy: "both"` 同时要求调用量与时长。调用参数只能提高本地要求。
+
+建议新接入固定 `requireScope: true`。为兼容原有 Step 4，未开启时完全缺少范围和来源字段的旧计数仍可产生本地建议，`referenceWindow.comparable` 始终为 `false`。部分缺失的新记录保持观察。满足比较条件后，目标发生率下降且失败率未增加才返回 `request-review`，否则返回 `withdraw`。这两个值都只供人工判断。输出包含传入的任务、摘要和主题，请使用不含隐私的标识。
+
+### 命令行
+
+```sh
+self-evo review --input request.json --require-scope --json
+printf '%s\n' '{"op":"route","events":[{"tool":"workspace_run","receipt":"RUN exit=1"}]}' | self-evo review --input - --json
+```
+
+每次只接受一个 JSON 请求文件或标准输入，结果为 JSON。错误退出码为 2。复核命令不会读取回放的默认输入目录，也不接受 `--out` 或 `--db`。通过本地 npm 安装时可用 `npm exec --offline -- self-evo --version` 确认版本。
+
+### 旧接口和来源
+
+原 `cortico-world-step45-advisory` 的 `step45_brief`、`step45_route` 和 `step45_measure` 保持独立。需要旧的 `compared` 结果或取消后继续分析时请保留原入口。新接口将旧比较参数放进 `metrics`，采用 Step 4 的观察、请求复核与撤回建议。取消会结束本次序列，连续三次同类失败会建议诊断。
+
+`src/step4/` 以 [cortico-world-step4-advisory](https://github.com/rtmhjx/cortico-world-step4-advisory) 为源，保留 Coopanion Self Evolution 的 [MIT 声明](./LICENSES/step4/MIT.txt)与[组件条款](./LICENSES/step4/LicenseRef-rtmhjx-Commercial.txt)，以及 Tina Step 4/5 的 [MIT 声明](./LICENSES/step4/step45/MIT.txt)与[组件条款](./LICENSES/step4/step45/LicenseRef-rtmhjx-Commercial.txt)。两份同版源码就绪后，在本包源码目录运行 `node scripts/sync-step4.mjs --check /path/to/cortico-world-step4-advisory` 核对实现、声明和许可。维护者同步已审查的源文件时可改用 `--write`，随后运行 `npm test`。
 
 ## 从真实调用到下一轮
 

@@ -1,13 +1,13 @@
 <!-- Owner: src/world.mjs -->
-# World扩展自由热加载（cortico-world-hot-change v4.0.0）
+# World扩展自由热加载（cortico-world-hot-change v4.1.0）
 
-## Step 4 · 4.0.0
+## Step 4 · 4.1.0
 
-`npm install --save-exact cortico-world-hot-change@4.0.0`
+`npm install --save-exact cortico-world-hot-change@4.1.0`
 
 Use a local registry of trusted Worlds. This package provides world_hot_change for manual and on-demand loading. Keep your current rules file when upgrading.
 
-**cortico-world-hot-change 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.6 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-world-hot-change 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.6 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 **Hot World Change**：面向 Cortico World API 6 的 World 扩展自由热加载与空闲自动卸载桥。
 
@@ -25,7 +25,7 @@ Cortico 顶层只需常驻一个 `world_hot_change` 工具；低频或重型外�
 在 Cortico 实例的 `extensions/` 目录执行：
 
 ```bash
-npm install --save-exact cortico-world-hot-change@4.0.0
+npm install --save-exact cortico-world-hot-change@4.1.0
 ```
 
 ## WebUI 可视化立规矩
