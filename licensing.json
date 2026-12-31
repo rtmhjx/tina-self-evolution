@@ -63,7 +63,7 @@
       "previousVersion": "0.1.0-beta.2",
       "firstVersion": "0.1.0-beta.2.tina.0",
       "mitSha256": "366432527253b118d9437c10d9e3e838e58ec28c8e4a4cc01b7ad56e08d79636",
-      "currentVersion": "4.0.0"
+      "currentVersion": "4.1.0"
     },
     {
       "name": "cortico-world-fast-cua",

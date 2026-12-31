@@ -22,14 +22,14 @@ test('manifest, defaults, describe.json and ENV_PROMPT.md stay aligned', () => {
   const envPrompt = readFileSync(join(PKG_DIR, 'src', 'ENV_PROMPT.md'), 'utf8');
 
   assert.equal(pkg.name, 'cortico-world-step5-advisory');
-  assert.equal(pkg.version, '4.0.0');
+  assert.equal(pkg.version, '4.1.0');
   assert.equal(pkg.license, '(AGPL-3.0-only OR LicenseRef-rtmhjx-Commercial)');
   assert.equal(pkg.author, 'Coopanion Self Evolution');
   assert.deepEqual(pkg.cortico, {
     kind: 'world',
     api: 6,
     displayName: 'Step 5 Advisory',
-    tags: [],
+    tags: ['diagnostics'],
     describe: 'describe.json',
   });
   assert.equal(STEP5.id, 'step5');
@@ -385,4 +385,28 @@ test('UI language and model language are independent and mounting is silent', as
   await world.start({ pushEvent: async (_, opts) => { options = opts; } });
   assert.deepEqual(options, { deliver: false });
   await world.stop();
+});
+
+test('previews, running jobs and cancellations cannot improve paired results', () => {
+  const records = [
+    { dryRun: true, passed: true },
+    { doneReason: 'action_planned', passed: true },
+    { tool: 'workspace_run', receipt: { cancelled: true, text: 'RUN exit=0' } },
+    { tool: 'workspace_run', receipt: { running: true, text: 'RUN exit=0' } },
+    { receipt: JSON.stringify({ cancelled: true }), passed: true },
+    { dryRun: true, receipt: { phase: 'completed', outcome: 'succeeded' } },
+  ];
+  const ids = records.map((_, i) => String(i));
+  const { trial } = replay(ids, {
+    base: () => [true, 100, 50, 2],
+    trial: id => ({ ...records[Number(id)], tokens: 1, ms: 2, rounds: 1 }),
+  }, { baseline: 'base' });
+  assert.equal(trial.unknownCases, records.length);
+  assert.equal(trial.passed, 0);
+  assert.equal(trial.pairedCosts.resolvedPairs, 0);
+  assert.equal(trial.bothPassedCosts.pairs, 0);
+  assert.equal(scoreEvidence(records[2]).state, 'cancelled');
+  assert.equal(scoreEvidence(records[3]).state, 'pending');
+  const outer = { phase: 'completed', outcome: 'succeeded', receipt: { cancelled: true } };
+  assert.equal(scoreEvidence(outer).state, 'succeeded');
 });

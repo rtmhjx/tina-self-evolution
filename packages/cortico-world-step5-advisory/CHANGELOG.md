@@ -3,7 +3,10 @@
 All notable changes to `cortico-world-step5-advisory` are documented in this file.
 Maintained by Coopanion Self Evolution.
 
-## Unreleased
+## 4.1.0
+
+- Import the pure analysis helpers from `cortico-world-step5-advisory/review` without registering a World. The optional World remains disabled by default.
+- Treat explicit dry runs, planned actions, cancellations and running jobs as unresolved even when a supplied pass flag or exit header suggests success.
 
 - Added removal of an ordered tool schema, candidate digests, UTF-8 byte counts and optional candidate output.
 - Preserved the existing tuple, object and ESM replay interfaces. Unresolved cases, receipt basis and paired cost coverage now appear separately. Both-passed costs exclude faster failures. A token total with no reported counts is now null.

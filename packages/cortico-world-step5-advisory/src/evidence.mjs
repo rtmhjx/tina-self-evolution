@@ -34,7 +34,8 @@ function typedPet(value) {
 }
 
 function readEnvelope(raw, text, tool) {
-  if (raw && typeof raw === 'object' && (raw.phase || raw.outcome || raw.state || raw.dryRun || raw.doneReason)) return raw;
+  if (raw && typeof raw === 'object' && (raw.phase || raw.outcome || raw.state || raw.dryRun || raw.doneReason ||
+      raw.cancelled === true || raw.running === true)) return raw;
   if (!text.startsWith('{')) return null;
   try {
     const end = text.indexOf('\n');
@@ -63,11 +64,12 @@ export function scoreEvidence(record, { probeExitAsPass = false } = {}) {
     source: sourceOf(record.source), onlineVerified: false,
   });
 
-  if (record.cancelled === true || phase === 'cancelled' || outcome === 'cancelled') return result('cancelled');
+  if (record.cancelled === true || envelope?.cancelled === true || phase === 'cancelled' || outcome === 'cancelled') return result('cancelled');
   if (blocked.has(phase) || blocked.has(outcome)) return result('blocked');
   if (phase === 'unknown' || outcome === 'unknown') return result('unknown');
   if (phase === 'failed' || outcome === 'failed') return result('failed');
-  if (record.running === true || pending.has(phase) || pending.has(outcome) || envelope?.dryRun === true ||
+  if (record.running === true || envelope?.running === true || record.dryRun === true ||
+      record.doneReason === 'action_planned' || pending.has(phase) || pending.has(outcome) || envelope?.dryRun === true ||
       envelope?.doneReason === 'action_planned' || /^(?:RUN|SEARCH) bg id=|^JOB \S+ running\b/.test(header)) {
     return result('pending');
   }

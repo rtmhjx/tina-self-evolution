@@ -26,9 +26,9 @@ pnpm run smoke
 pnpm start
 ```
 
-`smoke` 用临时目录启动真实桌面 Core，检查十二个 World 和开关，不需要模型密钥。启动图形界面后，在设置里选择服务商和模型，再填写自己的密钥。若首次安装未自动下载 Electron，运行 `pnpm run setup:electron` 后重试。Windows x64 便携版可通过 `pnpm run build:windows-portable` 构建。修改前端后用 `pnpm dev` 重新构建并启动。
+`smoke` 用临时目录启动真实桌面 Core，检查新装配置的十个 World 和开关，不需要模型密钥。启动图形界面后，在设置里选择服务商和模型，再填写自己的密钥。若首次安装未自动下载 Electron，运行 `pnpm run setup:electron` 后重试。Windows x64 便携版可通过 `pnpm run build:windows-portable` 构建。修改前端后用 `pnpm dev` 重新构建并启动。
 
-首次启动启用控制台、桌宠和 Free Search。其余九个 World 按需开启，已有配置继续生效。模型可以看到本次实际挂载的工具。用量共享和签名更新分别配置、单独同意，均默认关闭。
+首次启动启用控制台、桌宠和 Free Search。其余 World 按需开启，已有配置继续生效。模型可以看到本次实际挂载的工具。用量共享和签名更新分别配置、单独同意，均默认关闭。
 
 “开始”页显示本地笔记和工具复盘的实际状态。展开后可查看本次 Core 启动以来观察到的工具回执数和复盘过程的异常次数。回执数包含重试，同一项任务可以产生多条回执。
 
@@ -36,7 +36,9 @@ pnpm start
 
 **设备控制**。预演、请求排队、已受理、观察到结果和动作完成分别记录。手机等待超时后可以按原操作号查询。新安装的模型轮次默认不限，桌宠和 Fast CUA 仍各自使用选择的设备权限与隐私设置。启用联网功能前，请确认希望向哪些服务发送内容。
 
-[Fast CUA](packages/cortico-world-fast-cua) 支持 X11 和单独配置的 Windows 桥。[Step 5](packages/cortico-world-step5-advisory) 支持离线规则删减和配对回放。两者均需手动启用。
+[Fast CUA](packages/cortico-world-fast-cua) 支持 X11 和单独配置的 Windows 桥。需要手动启用。
+
+[Step 5 4.1.0](packages/cortico-world-step5-advisory) 提供离线消融和配对回放，默认关闭。Tina 已内置 `step5`，请避免重复挂载。独立 Cortico 可按需安装，也可直接导入 `cortico-world-step5-advisory/review`。参见[启用与回退](tina/RUNBOOK.md#step-5)。
 
 从 4.1.0 起，Coo 直接用 `tina_review` 的 `advise` 操作处理传入的统计、事件和试验计数。它和独立的 [Step 4 顾问](https://github.com/rtmhjx/cortico-world-step4-advisory) 共用 `cortico-self-evo/review` 的实现。实时观察仍走原有日志和笔记修订，离线输入不能触发采纳、写入或发布。
 
@@ -90,6 +92,8 @@ pnpm start
 更详细的配置、可选组件与排错见 [运行手册](tina/RUNBOOK.md)。整体按 [GNU AGPL 第 3 版](LICENSE) 提供，保留各组件原始许可和署名。上游排除的两套角色贴图未随本项目分发。参见[来源和授权](tina/UPSTREAM.md)。
 
 ## English
+
+The optional [Step 5 package](packages/cortico-world-step5-advisory) adds offline ablation and paired replay. Tina keeps `step5` disabled by default. Existing users can keep their current settings. Standalone clients can import `ablate` and `replay` from `cortico-world-step5-advisory/review` without mounting a World.
 
 **Step 4 · 4.1.0** · [Release notes](docs/releases/v4.1.0.en.md). Review comparable tasks before adopting a change. Built-in Worlds ship with this desktop. Install the standalone distributions only on a separate host.
 

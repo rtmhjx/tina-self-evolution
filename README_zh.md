@@ -5,6 +5,8 @@
 
 从 4.1.0 起，Coo 直接用 `tina_review` 的 `advise` 操作处理传入的统计、事件和试验计数。它和独立的 [Step 4 顾问](https://github.com/rtmhjx/cortico-world-step4-advisory) 共用 `cortico-self-evo/review` 的实现。实时观察仍走原有日志和笔记修订，离线输入不能触发采纳、写入或发布。
 
+[Step 5 4.1.0](packages/cortico-world-step5-advisory) 提供离线消融和配对回放，默认关闭。Tina 已内置 `step5`，请避免重复挂载。独立 Cortico 可按需安装，也可直接导入 `cortico-world-step5-advisory/review`。参见[启用与回退](tina/RUNBOOK.md#step-5)。
+
 [中文首页](README.md) 提供安装命令、五件套版本、移动客户端和多进程操作说明。
 
 使用 Windows 便携版时，在解压目录运行 `Tina Self Evolution.exe`。在同一目录打开 PowerShell，运行 `.\tina-swarm.cmd selftest` 可离线检查派单、共享记忆和退出。源码版的对应命令为 `pnpm run swarm selftest`。
