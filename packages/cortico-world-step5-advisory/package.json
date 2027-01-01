@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-step5-advisory",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "type": "module",
   "author": "Coopanion Self Evolution",
   "description": "Offline prompt and tool removal tests with paired replay and cost coverage for Cortico World API 6.",
@@ -17,12 +17,18 @@
     "node": ">=22"
   },
   "main": "./src/index.mjs",
-  "exports": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./review": "./src/core.mjs",
+    "./package.json": "./package.json"
+  },
   "cortico": {
     "kind": "world",
     "api": 6,
     "displayName": "Step 5 Advisory",
-    "tags": [],
+    "tags": [
+      "diagnostics"
+    ],
     "describe": "describe.json"
   },
   "files": [

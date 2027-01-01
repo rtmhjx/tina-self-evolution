@@ -192,7 +192,8 @@ function parseObservation(obs, adapterName, caseId, allowNullTokens, source) {
       throw new TypeError(`bad observation for adapter "${adapterName}" on case "${caseId}": invalid passed`);
     }
     const evidence = obs.tool || obs.receipt !== undefined || obs.phase || obs.outcome || obs.state ||
-      obs.cancelled || obs.running || obs.failed || obs.ok === false;
+      obs.cancelled || obs.running || obs.failed || obs.ok === false ||
+      obs.dryRun === true || obs.doneReason === 'action_planned';
     const result = evidence ? scoreEvidence(obs) : {
       passed: obs.passed, basis: obs.passed === null ? 'unresolved' : 'reported',
     };

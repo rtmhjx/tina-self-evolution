@@ -1,9 +1,23 @@
 <!-- Owner: src/index.mjs -->
 # cortico-world-step5-advisory
 
-**cortico-world-step5-advisory 4.0.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-beta.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
+**cortico-world-step5-advisory 4.1.0** · [AGPL-3.0-only](./LICENSE) 允许合规商用。权属完整的新增部分可[另签商业许可](./LICENSES/LicenseRef-rtmhjx-Commercial.txt)。0.1.0-beta.2 及更早已按 [MIT](./LICENSES/MIT.txt) 发布的内容保留原许可。
 
 Coopanion Self Evolution 维护的可选离线扩展。兼容 Cortico World API 6，默认关闭。已安装的部署可用 `worlds.step5.enabled` 选择是否挂载。工具只计算传入副本的差异和回放统计，不执行传入工具，不调用模型或设备，也不改写线上提示、配置或记忆。主 Bot 的实时 `tina_review` 可以独立运行。
+
+## 4.1.0 · 只读回放
+
+独立安装可运行 `npm install --save-exact cortico-world-step5-advisory@4.1.0`。在隔离的 Cortico 配置中设置 `worlds.step5.enabled` 为 `true` 后重启。调用下方的纯函数无需启用 World。
+
+预演、计划、执行中和已取消的样本不进入已判定配对，即使它们还带有 `passed: true` 或旧的成功退出头。已有规范状态的外层事件仍按外层判定。
+
+独立 Cortico 可以直接使用 World。已有加载器时，按需登记本地 `src/index.mjs` 作为 `step5` 即可。Tina 已开启内置旧 `step5` 的部署请保持单一入口，先备份并在副本验证。需要在本地代码中分析时，子路径无需注册 World。
+
+```js
+import { ablate, replay } from 'cortico-world-step5-advisory/review';
+```
+
+回放以已提供的同一批样本为输入。缺失、待确认的结果不算成功。删减试验仅作用于副本，需要真实任务的新证据方可决定是否保留。
 
 ## 删一行提示或一个工具，检查实际差异
 
